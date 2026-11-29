@@ -11,6 +11,7 @@ import { secLabel } from "@/lib/timeDial";
 
 export type PnlScope = "trades" | "bot" | "auto" | "modo" | "copy" | "auton" | "prompt" | "manual";
 const RANGES: [string, number | null, string, string][] = [
+  ["1m", 60, "previous minute", "last minute"], ["30m", 1800, "previous 30 min", "last 30 min"],
   ["1H", 3600, "previous hour", "this hour"], ["24H", 86_400, "previous 24h", "last 24h"], ["7D", 7 * 86_400, "previous 7 days", "this week"],
   ["30D", 30 * 86_400, "previous 30 days", "this month"], ["All", null, "", "all time"],
 ];
@@ -37,9 +38,9 @@ export function ProfitToggle({ on, onChange }: { on: boolean; onChange: (v: bool
 export function ScopePnlCard({ scope, conv, refId, title, className }: { scope: PnlScope; conv?: string | null; refId?: string; title?: string; className?: string }) {
   // Each graph (tab, filter, bot) remembers its own range; "Custom" uses the time dial (1 minute → 5 years).
   const store = `merod-pnl-range:${scope}:${conv ?? "all"}:${refId ?? ""}`;
-  const [ri, setRiState] = useState<number>(() => { try { const v = JSON.parse(localStorage.getItem(store) ?? "null"); return typeof v?.ri === "number" ? v.ri : 1; } catch { return 1; } });
+  const [ri, setRiState] = useState<number>(() => { try { const v = JSON.parse(localStorage.getItem(store) ?? "null"); return typeof v?.ri === "number" && v.v === 2 ? v.ri : 3; } catch { return 3; } });
   const [dialSec, setDialState] = useState<number>(() => { try { const v = JSON.parse(localStorage.getItem(store) ?? "null"); return typeof v?.dial === "number" ? v.dial : 3 * 3600; } catch { return 3 * 3600; } });
-  const remember = (next: { ri?: number; dial?: number }) => { try { localStorage.setItem(store, JSON.stringify({ ri: next.ri ?? ri, dial: next.dial ?? dialSec })); } catch { /* ignore */ } };
+  const remember = (next: { ri?: number; dial?: number }) => { try { localStorage.setItem(store, JSON.stringify({ v: 2, ri: next.ri ?? ri, dial: next.dial ?? dialSec })); } catch { /* ignore */ } };
   const setRi = (i: number) => { setRiState(i); remember({ ri: i }); };
   const setDial = (sec: number) => { setDialState(sec); remember({ dial: sec }); };
   const custom = ri === RANGES.length;
@@ -83,13 +84,42 @@ export function ScopePnlCard({ scope, conv, refId, title, className }: { scope: 
           )}
           <PnlLine pts={pts} color={color} height={100} overlay={profitPts} nowLabel={range ? "this period, now (incl. open)" : "now (incl. open)"} />
           {!d.orders && <div className="mt-0.5 text-[10.5px] text-faint">No trades {conv ? "from this tab" : `from ${SCOPE_TITLE[scope].toLowerCase()}`} yet — the line starts at $0 and moves with the first trade.</div>}
+          <PnlExplain d={d} period={nowLabel} prevLabel={prevLabel} what={title ?? SCOPE_TITLE[scope]} />
           <div className="mt-1 grid grid-cols-3 gap-1 text-center text-[10.5px]">
-            <div className="rounded-md bg-panel/60 py-1"><div className="text-faint">Closed</div><div className="num text-text">{d.period.closed}{prev != null ? <span className="text-faint"> / {d.previous.closed}</span> : null}</div></div>
-            <div className="rounded-md bg-panel/60 py-1"><div className="text-faint">Won</div><div className="num text-text">{d.period.closed ? Math.round((d.period.wins / d.period.closed) * 100) : 0}%{prev != null && d.previous.closed ? <span className="text-faint"> / {Math.round((d.previous.wins / d.previous.closed) * 100)}%</span> : null}</div></div>
-            <div className="rounded-md bg-panel/60 py-1"><div className="text-faint">Open</div><div className={cx("num", d.unrealized >= 0 ? "text-up" : "text-down")}>{d.unrealized >= 0 ? "+" : "−"}{usd(Math.abs(d.unrealized))}</div></div>
+            <div className="cursor-help rounded-md bg-panel/60 py-1" title="Closed = trades that were sold (finished). First number is this period, second is the previous period."><div className="text-faint">Closed</div><div className="num text-text">{d.period.closed}{prev != null ? <span className="text-faint"> / {d.previous.closed}</span> : null}</div></div>
+            <div className="cursor-help rounded-md bg-panel/60 py-1" title="Won = share of closed trades that sold for more than they cost. First is this period, second is the previous period."><div className="text-faint">Won</div><div className="num text-text">{d.period.closed ? Math.round((d.period.wins / d.period.closed) * 100) : 0}%{prev != null && d.previous.closed ? <span className="text-faint"> / {Math.round((d.previous.wins / d.previous.closed) * 100)}%</span> : null}</div></div>
+            <div className="cursor-help rounded-md bg-panel/60 py-1" title="Open = coins/stocks still held (not sold). This is how much they are up or down right now — not profit until sold, and it can change."><div className="text-faint">Open</div><div className={cx("num", d.unrealized >= 0 ? "text-up" : "text-down")}>{d.unrealized >= 0 ? "+" : "−"}{usd(Math.abs(d.unrealized))}</div></div>
           </div>
           <div className="mt-1 text-[10.5px] text-faint">All time {d.total >= 0 ? "+" : "−"}{usd(Math.abs(d.total))}{d.bots != null ? ` · ${d.bots} bot${d.bots === 1 ? "" : "s"}` : ""} · {usd(d.invested)} traded{d.open?.length ? ` · holding ${d.open.slice(0, 3).map((o: any) => o.symbol).join(", ")}` : ""}{label === "All" ? "" : ` · ${prevLabel ? "compared with the " + prevLabel : ""}`}</div>
         </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "What does this mean?" — the P&L in plain words: how much is real (sold) profit vs. paper gains on coins still held,
+ * how much money went in, the return, and how it compares with the period before.
+ */
+function PnlExplain({ d, period, prevLabel, what }: { d: any; period: string; prevLabel: string; what: string }) {
+  const [open, setOpen] = useState(false);
+  const p = d.period ?? {}, real = Number(p.realized ?? 0), openU = Number(d.unrealized ?? 0), total = Number(p.pnl ?? 0);
+  const bought = Number(p.bought ?? 0), losses = Math.max(0, (p.closed ?? 0) - (p.wins ?? 0));
+  const ret = bought > 0 ? (real / bought) * 100 : null;
+  const sgn = (n: number) => `${n >= 0 ? "+" : "−"}${usd(Math.abs(n))}`;
+  return (
+    <div className="mt-1">
+      <button onClick={() => setOpen((v) => !v)} className="text-[11px] text-accent-2 hover:underline" aria-expanded={open}>{open ? "Hide explanation" : "What does this mean?"}</button>
+      {open && (
+        <div className="mt-1 space-y-1.5 rounded-lg border border-line bg-bg-2/60 p-2.5 text-[11.5px] leading-snug text-muted">
+          <p><b className="text-text">{sgn(total)} {period}</b> for {what.toLowerCase()} is two things added together:</p>
+          <p>• <b className={real >= 0 ? "text-up" : "text-down"}>{sgn(real)} real profit</b> — from {p.closed ?? 0} trade{p.closed === 1 ? "" : "s"} that were sold ({p.wins ?? 0} won, {losses} lost). This is locked in.</p>
+          <p>• <b className={openU >= 0 ? "text-up" : "text-down"}>{sgn(openU)} on coins still held</b> — what the {d.open?.length ?? 0} open position{d.open?.length === 1 ? "" : "s"} are up or down right now{d.openCost ? ` (bought for ${usd(d.openCost)}, worth ${usd(d.openValue)} now)` : ""}. It isn't profit until they're sold and can shrink. It covers everything still held, including coins bought before this period. Very small coins can show a price you couldn't actually sell at.</p>
+          <p>• <b className="text-text">Money put in:</b> {usd(bought)} spent on buys {period}{d.openCost ? `; ${usd(d.openCost)} is still tied up in open positions` : ""}. All time: {usd(d.invested ?? 0)} traded in total (the same dollars get reused after each sale, so this is bigger than the money you actually have in).</p>
+          {ret != null && <p>• <b className="text-text">Return:</b> real profit ÷ money spent {period} = <b className={ret >= 0 ? "text-up" : "text-down"}>{ret >= 0 ? "+" : ""}{ret.toFixed(2)}%</b>.</p>}
+          {d.previous && <p>• <b className="text-text">Compared with the {prevLabel}:</b> that period made {sgn(d.previous.pnl)} in real profit from {d.previous.closed} sold trade{d.previous.closed === 1 ? "" : "s"}. The difference shown above also includes today's open positions, so it can look bigger than the real change.</p>}
+          <p>• {d.paper ? "This is paper money (practice): no real money was made or lost." : "This includes real-money trades."}</p>
+        </div>
       )}
     </div>
   );

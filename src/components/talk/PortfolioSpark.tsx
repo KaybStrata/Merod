@@ -193,6 +193,7 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
           </div>
         )}
       </div>
+      {!compact && pts.length > 1 && <PortfolioExplain change={change} first={first} last={last} breakEven={breakEven} label={rangeLabel} />}
       {/* Break-even P&L meter: what you've made after your initial investment, on a gauge centred at break-even. */}
       {beOn && !compact && breakEven != null && pts.length > 0 && (() => {
         const after = last - breakEven, p = (after / breakEven) * 100, w = 50 * Math.min(1, Math.sqrt(Math.abs(p) / 10));
@@ -307,5 +308,25 @@ function NeonProfit({ seconds, t0, t1, compact }: { seconds: number | null; t0: 
       </svg>
       {!compact && <span className="num pointer-events-none absolute left-1 top-0.5 rounded bg-bg-2/80 px-1 text-[10.5px] font-semibold text-[#39ff14] [text-shadow:0_0_8px_#39ff14]">profit {v >= 0 ? "+" : "−"}{usd(Math.abs(v))} · {data.period.closed} closed</span>}
     </>
+  );
+}
+
+/** Plain words for the portfolio chart: what the number is (value change), and what's in it. */
+function PortfolioExplain({ change, first, last, breakEven, label }: { change: number; first: number; last: number; breakEven: number | null; label: string }) {
+  const [open, setOpen] = useState(false);
+  const s = (n: number) => `${n >= 0 ? "+" : "−"}${usd(Math.abs(n))}`;
+  return (
+    <div className="mt-0.5" onClick={(e) => e.stopPropagation()}>
+      <button onClick={() => setOpen((v) => !v)} className="text-[10.5px] text-accent-2 hover:underline">{open ? "Hide explanation" : "What does this mean?"}</button>
+      {open && (
+        <div className="mt-1 space-y-1 rounded-lg border border-line bg-bg-2/60 p-2.5 text-[11.5px] leading-snug text-muted">
+          <p><b className="text-text">{s(change)}</b> is how much your whole paper account's value changed over the last {label}: from {usd(first)} to {usd(last)}.</p>
+          <p>• It counts everything: cash, plus every coin and stock you hold at today's price — so it moves with prices even when nothing is bought or sold.</p>
+          <p>• Gains on coins you still hold aren't locked in until they're sold.</p>
+          {breakEven != null && <p>• You put in {usd(breakEven)} in total (starting balance + deposits − withdrawals). Overall you're {s(last - breakEven)} against that.</p>}
+          <p>• Turn on <b className="text-[#39ff14]">Profit line</b> to see only real profit from sold trades. Pick a Trades / Bots / Auton filter below for each one's own P&L.</p>
+        </div>
+      )}
+    </div>
   );
 }

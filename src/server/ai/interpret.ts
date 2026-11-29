@@ -194,6 +194,12 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       }
     }
   }
+  // "Explain my P&L", "is this profit?", "how much did I invest?" — answered in plain words from the real numbers.
+  if (!input.part) {
+    const { explainPnl } = await import("./explain-pnl");
+    const ex = await explainPnl(userId, text).catch(() => null);
+    if (ex) return early(ex, { type: "executed", detail: "P&L explained" } as any, "info", null);
+  }
   // Master switch: "turn off bot trading", "bot trading on".
   if (!input.part) {
     const { botTradingCommand } = await import("../bots/master");

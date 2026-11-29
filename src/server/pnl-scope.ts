@@ -36,7 +36,7 @@ export function pnlFromOrders(orders: any[], rangeSec: number | null) {
   const realizedBefore = (ts: number) => { let v = 0; for (const p of all) { if (p.time >= ts) break; v = p.value; } return v; };
   const atSince = rangeSec ? realizedBefore(since) : 0, atPrev = rangeSec ? realizedBefore(prevSince) : 0;
   let unrealized = 0;
-  const open = [...held.values()].filter((h) => h.qty > 1e-12).map((h) => { const u = h.qty * h.price - h.cost; unrealized += u; return { symbol: h.symbol, qty: h.qty, value: h.qty * h.price, unrealized: u }; });
+  const open = [...held.values()].filter((h) => h.qty > 1e-12).map((h) => { const u = h.qty * h.price - h.cost; unrealized += u; return { symbol: h.symbol, qty: h.qty, value: h.qty * h.price, cost: h.cost, unrealized: u }; });
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const base = rangeSec ? atSince : 0;
   const points: { time: number; value: number; trade?: any }[] = all.filter((p) => !rangeSec || p.time >= since).map((p) => ({ ...p, value: r2(p.value - base) }));
@@ -98,7 +98,10 @@ export async function scopePnl(userId: string, scope: Scope, rangeSec: number | 
             count(*) FILTER (WHERE o.side='sell' AND o.updated_at >= $${n + 1})::int AS w_closed, count(*) FILTER (WHERE o.side='sell' AND o.updated_at >= $${n + 1} AND o.realized_pnl > 0)::int AS w_wins,
             count(*) FILTER (WHERE o.side='sell' AND o.updated_at >= $${n + 2} AND o.updated_at < $${n + 1})::int AS p_closed,
             count(*) FILTER (WHERE o.side='sell' AND o.updated_at >= $${n + 2} AND o.updated_at < $${n + 1} AND o.realized_pnl > 0)::int AS p_wins,
-            count(*)::int AS orders, COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='buy'),0) AS invested
+            count(*)::int AS orders, COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='buy'),0) AS invested,
+            COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='buy' AND o.updated_at >= $${n + 1}),0) AS w_bought,
+            COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='sell' AND o.updated_at >= $${n + 1}),0) AS w_sold,
+            COALESCE(bool_and(o.is_paper), true) AS paper
        FROM orders o WHERE o.user_id=$1 AND o.status IN ('filled','partially_filled') ${sql}`, [...params, since, prevSince]);
   const base = pnlFromOrders(orders, rangeSec);
   if (!t) return { scope, ...base, bots: c.bots ?? null, agents: c.agents ?? null };
@@ -122,7 +125,9 @@ export async function scopePnl(userId: string, scope: Scope, rangeSec: number | 
   return {
     scope, ...base,
     total: r2(realized + base.unrealized), realized: r2(realized), invested: r2(Number(t.invested)), orders: t.orders, closed: t.closed, wins: t.wins,
-    period: { pnl: period, realized: r2(winRealized), closed: rangeSec ? t.w_closed : t.closed, wins: rangeSec ? t.w_wins : t.wins },
+    period: { pnl: period, realized: r2(winRealized), closed: rangeSec ? t.w_closed : t.closed, wins: rangeSec ? t.w_wins : t.wins,
+      bought: r2(Number(rangeSec ? t.w_bought : t.invested)), sold: r2(Number(t.w_sold)) },
+    openCost: r2(base.open.reduce((x: number, o: any) => x + Number(o.cost ?? 0), 0)), openValue: r2(base.open.reduce((x: number, o: any) => x + Number(o.value ?? 0), 0)), paper: !!t.paper,
     previous: rangeSec ? { pnl: r2(Number(t.prev_realized)), closed: t.p_closed, wins: t.p_wins } : null,
     points: pts,
     bots: c.bots ?? null, agents: c.agents ?? null,

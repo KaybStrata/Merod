@@ -25,3 +25,18 @@ test("P&L per group: bots, Mimic and all trades each count only their own trades
   assert.equal((await scopePnl(u, "trades", 3600)).period.realized, 15);
   assert.equal((await scopePnl(u, "bot", 3600, null, b1)).period.realized, 4, "one bot alone");
 });
+
+test("chat: \"explain my bots P&L\" splits real profit from open positions and says how much was put in", async () => {
+  const { explainPnl } = await import("@/server/ai/explain-pnl");
+  const { randomUUID } = await import("node:crypto");
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const asset = (await one<any>("SELECT id FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  const order = (side: string, px: number, pnl: number) => q(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, source_ref, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl, updated_at) VALUES ($1,$2,$3,'paper',$4,'bot','b1',$5,'market',1,true,'filled',1,$6,$7, now() - interval '10 minutes')`, [u, acct.id, asset.id, randomUUID(), side, px, pnl]);
+  await order("buy", 100, 0); await order("sell", 110, 10);
+  const r = await explainPnl(u, "explain my bots pnl, is this profit?");
+  assert.match(r!, /Real profit: \+\$10\.00 from 1 trade/);
+  assert.match(r!, /Money put in: \$100\.00 spent on buys/);
+  assert.match(r!, /paper money/);
+  assert.equal(await explainPnl(u, "what is the profit potential of SOL"), null, "market questions go elsewhere");
+});
