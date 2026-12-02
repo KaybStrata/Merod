@@ -21,14 +21,14 @@ const KIND: Record<string, [any, string]> = {
   thought: [Brain, "text-[#c9b6ff]"], analysis: [BarChart3, "text-up"], decision: [Target, "text-[#8fbcff]"],
   execution: [CheckCircle2, "text-up"], warning: [AlertTriangle, "text-warn"], state: [Gauge, "text-muted"],
 };
-const SOURCES: [string, string][] = [["all", "All"], ["order", "Trades"], ["bot", "Bots"], ["auto", "Auto"], ["modo", "Modo"], ["copy", "Mimic"], ["auton", "Auton"], ["update", "Learning"], ["buy", "Buys"], ["sell", "Sells"], ["profit", "Profit"], ["loss", "Loss"]];
+const SOURCES: [string, string][] = [["all", "All"], ["order", "Trades"], ["bot", "Bots"], ["auto", "Auto"], ["modo", "Modo"], ["copy", "Mimic"], ["auton", "Auton"], ["switches", "Switches"], ["update", "Learning"], ["buy", "Buys"], ["sell", "Sells"], ["profit", "Profit"], ["loss", "Loss"]];
 /** Profit / Loss: closed trades by realized P&L in $ (or % for theoretical Auto/Modo trades with no order). */
 const pnlOf = (i: Item) => i.pnl ?? i.pnlPct;
 const hms = (t: string) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true });
 
 /** "Activity" button in the Talk top bar: opens a live side panel of everything trading for you, without leaving Talk. */
 /** Activity filter → which trades its P&L graph covers. */
-const FILTER_SCOPE: Record<string, PnlScope | undefined> = { order: "trades", buy: "trades", sell: "trades", profit: "trades", loss: "trades", bot: "bot", agent: "bot", auto: "auto", modo: "modo", copy: "copy", auton: "auton" };
+const FILTER_SCOPE: Record<string, PnlScope | undefined> = { order: "trades", buy: "trades", sell: "trades", profit: "trades", loss: "trades", bot: "bot", agent: "bot", auto: "auto", modo: "modo", copy: "copy", auton: "auton", switches: "switches" };
 
 export function TalkActivity() {
   const [open, setOpen] = useState(false);
@@ -96,7 +96,7 @@ export function TalkActivity() {
   }, [open, src, effConv, dialSec]); // eslint-disable-line react-hooks/exhaustive-deps
   // Switching tab (or scope): start this tab's own feed fresh.
   useEffect(() => { last.current = 0; setItems([]); setFiltered(null); pull(true); }, [effConv]); // eslint-disable-line react-hooks/exhaustive-deps
-  useRealtime((e) => { if (["agent", "bot_log", "fill", "order", "auto", "copy", "trade", "update", "advisor", "auton"].includes(e.type)) { pull(); if (openRef.current) pullFiltered(); } });
+  useRealtime((e) => { if (["agent", "bot_log", "fill", "order", "auto", "copy", "trade", "update", "advisor", "auton", "auto_modes"].includes(e.type)) { pull(); if (openRef.current) pullFiltered(); } });
   const loadingFilter = src !== "all" && filtered?.key !== src;
   const shown = src === "all" ? items : filtered?.key === src ? filtered.items : [];
   const closed = shown.filter((i) => i.pnl !== undefined);

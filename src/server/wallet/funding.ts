@@ -22,7 +22,8 @@ import { ADDRESS_RULES } from "./service";
  */
 
 export const COOLING_HOURS = 24;
-const PAPER_MAX_BALANCE = 10_000_000;
+/** Paper money is unlimited in practice; this only guards against typos that overflow (a quadrillion). */
+const PAPER_MAX_BALANCE = 1e15;
 
 const EVM_CHAIN: Record<string, number> = { ethereum: 1, base: 8453, polygon: 137, arbitrum: 42161, avalanche: 43114, bsc: 56 };
 
@@ -57,7 +58,7 @@ export async function fundingOverview(userId: string) {
 /* ───────────── Paper (simulated) ───────────── */
 export async function paperCash(userId: string, accountId: string, direction: "deposit" | "withdrawal", amount: number, idem: string) {
   if (!(await getFlags()).paper_trading) throw new HttpError(403, "Paper trading is disabled");
-  if (!(amount > 0) || amount > 1_000_000) throw new HttpError(400, "Amount must be between $0 and $1,000,000");
+  if (!(amount > 0) || amount > 1e14) throw new HttpError(400, "Amount must be more than $0 (up to $100 trillion at a time)");
   return tx(async (c) => {
     const dup = await one<any>("SELECT * FROM funding_requests WHERE user_id=$1 AND idempotency_key=$2", [userId, idem], c);
     if (dup) return dup;
@@ -65,7 +66,7 @@ export async function paperCash(userId: string, accountId: string, direction: "d
     if (!acct || acct.kind !== "paper") throw new HttpError(400, "Choose a paper trading account");
     const bal = Number(acct.cash_balance);
     if (direction === "withdrawal" && amount > bal) throw new HttpError(400, `Insufficient paper cash ($${bal.toFixed(2)} available)`);
-    if (direction === "deposit" && bal + amount > PAPER_MAX_BALANCE) throw new HttpError(400, "Paper balance cap is $10,000,000");
+    if (direction === "deposit" && bal + amount > PAPER_MAX_BALANCE) throw new HttpError(400, "That would put over $1 quadrillion in paper cash, try a smaller amount");
     const delta = direction === "deposit" ? amount : -amount;
     await c.query("UPDATE trading_accounts SET cash_balance=cash_balance+$2 WHERE id=$1", [accountId, delta]);
     const req = await one<any>(
@@ -245,4 +246,35 @@ export async function achTransfer(userId: string, b: { accountId: string; bankLi
   await q(`INSERT INTO transactions (user_id, account_id, kind, amount, amount_usd, status, reference, receipt) VALUES ($1,$2,$3,$4,$4,'pending',$5,$6)`,
     [userId, acct.id, b.direction, b.direction === "deposit" ? b.amount : -b.amount, req.id, JSON.stringify({ rail: "ach", provider: "alpaca_broker", provider_ref: j.id })]);
   return req;
+}
+
+/** "$1.5m" / "50k" / "2 million" / "10,000" → dollars. */
+export function parseMoney(t: string): number | null {
+  const m = t.toLowerCase().replace(/,/g, "").match(/\$?\s*(\d+(?:\.\d+)?)\s*(k|thousand|m|mil|million|b|bil|billion|t|trillion)?\b/);
+  if (!m) return null;
+  const mult: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, mil: 1e6, million: 1e6, b: 1e9, bil: 1e9, billion: 1e9, t: 1e12, trillion: 1e12 };
+  const v = Number(m[1]) * (m[2] ? mult[m[2]] : 1);
+  return v > 0 ? Math.round(v * 100) / 100 : null;
+}
+
+/**
+ * Chat: "add $50,000 paper money", "give me 1 million in paper cash", "top up my paper account 10k",
+ * "take out $5k paper money". Paper money is virtual and unlimited; it works for crypto and stocks alike (one paper account).
+ */
+export async function paperCashCommand(userId: string, text: string): Promise<string | null> {
+  const t = text.toLowerCase();
+  if (!/\b(paper|virtual|fake|demo|play|practice)\b/.test(t) || !/\b(money|cash|funds?|balance|dollars|usd|account|buying power)\b/.test(t)) return null;
+  const add = /\b(add|give|deposit|top ?up|put|load|fund|increase|more|grant)\b/.test(t);
+  const takeOut = /\b(remove|take|withdraw|subtract|decrease|lower)\b/.test(t);
+  if (!add && !takeOut) return null;
+  const amount = parseMoney(t);
+  if (!amount) return "How much paper money? Say e.g. “add $100,000 paper money” — any amount works.";
+  const acct = await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper' ORDER BY created_at LIMIT 1", [userId]);
+  if (!acct) return "You don't have a paper account yet.";
+  const dir = takeOut && !add ? "withdrawal" : "deposit";
+  const { randomUUID } = await import("node:crypto");
+  await paperCash(userId, acct.id, dir, amount, `chat-paper-${randomUUID()}`);
+  const now = await one<any>("SELECT cash_balance FROM trading_accounts WHERE id=$1", [acct.id]);
+  const fmt = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${dir === "deposit" ? "Added" : "Took out"} ${fmt(amount)} ${dir === "deposit" ? "to" : "from"} your paper account (virtual money — no real money moved). Paper cash is now ${fmt(Number(now!.cash_balance))}, usable for coins and stocks. Deposits count toward what you invested, so your P&L stays honest.`;
 }

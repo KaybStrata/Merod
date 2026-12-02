@@ -32,8 +32,8 @@ const uuid = z.string().uuid();
 const code = z.string().max(8).optional();
 const idem = z.string().min(8).max(100).optional();
 const Body = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("paper_deposit"), accountId: uuid, amount: z.number().positive().max(1_000_000), idempotencyKey: idem }),
-  z.object({ action: z.literal("paper_withdraw"), accountId: uuid, amount: z.number().positive().max(1_000_000), idempotencyKey: idem }),
+  z.object({ action: z.literal("paper_deposit"), accountId: uuid, amount: z.number().positive().max(1e14), idempotencyKey: idem }),
+  z.object({ action: z.literal("paper_withdraw"), accountId: uuid, amount: z.number().positive().max(1e14), idempotencyKey: idem }),
   z.object({ action: z.literal("add_address"), label: z.string().min(1).max(60), network: z.string().max(20), address: z.string().min(20).max(120), code }),
   z.object({ action: z.literal("remove_address"), id: uuid }),
   z.object({ action: z.literal("crypto_transfer"), accountId: uuid, assetId: uuid, amount: z.number().positive(), addressId: uuid, code, idempotencyKey: idem }),

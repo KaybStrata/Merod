@@ -9,14 +9,14 @@ import { getSettings } from "@/server/auto/engine";
  * your orders and fills, copy/mimic trades, and Merod itself (platform trades, worker/system events for admins).
  * Newest first; `since` (ms) returns only newer items for live polling.
  */
-type Item = { id: string; at: string; source: "agent" | "bot" | "auto" | "modo" | "order" | "copy" | "merod" | "update" | "auton"; kind: "thought" | "analysis" | "decision" | "execution" | "warning" | "state"; actor: string; title: string; body?: string; link?: string; side?: "buy" | "sell"; pnl?: number; pnlPct?: number; coin?: Coin; /** agent decision with a Why card */ eventId?: number };
+type Item = { id: string; at: string; source: "agent" | "bot" | "auto" | "modo" | "order" | "copy" | "merod" | "update" | "auton" | "switches"; kind: "thought" | "analysis" | "decision" | "execution" | "warning" | "state"; actor: string; title: string; body?: string; link?: string; side?: "buy" | "sell"; pnl?: number; pnlPct?: number; coin?: Coin; /** agent decision with a Why card */ eventId?: number };
 /** The coin a bot line is about, with its live price and move (since the bot bought it, or 24h). */
 type Coin = { symbol: string; price?: number; move?: number | null; basis?: string };
 const BOT_KIND: Record<string, Item["kind"]> = { observation: "analysis", trigger: "decision", instruction: "decision", order: "execution", result: "execution", warning: "warning", error: "warning", control: "state" };
 const AGENT_KIND: Record<string, Item["kind"]> = { thought: "thought", analysis: "analysis", decision: "decision", execution: "execution", warning: "warning", approval: "decision", training: "analysis", state: "state", message: "analysis", system: "state" };
 
 /** trades = your orders + Mimic copies; automation = Auto + Modo. */
-type Filter = "all" | "order" | "bot" | "agent" | "auto" | "modo" | "copy" | "update" | "auton" | "buy" | "sell" | "profit" | "loss" | "trades" | "automation";
+type Filter = "all" | "order" | "bot" | "agent" | "auto" | "modo" | "copy" | "update" | "auton" | "buy" | "sell" | "profit" | "loss" | "trades" | "automation" | "switches";
 // Bots and agents are one thing in the app ("Bots"): the Bots filter shows both.
 const GROUP: Partial<Record<Filter, string[]>> = { trades: ["order", "copy"], automation: ["auto", "modo"], bot: ["bot", "agent"] };
 const TRADE_FILTERS = new Set(["buy", "sell", "profit", "loss"]);
@@ -66,6 +66,7 @@ export const GET = route(async (req) => {
   const items: Item[] = [];
   for (const e of agents) items.push({ id: `ag${e.id}`, eventId: e.explainable ? Number(e.id) : undefined, at: e.created_at, source: "agent", kind: AGENT_KIND[e.kind] ?? "state", actor: e.name ?? "Agent", title: e.title, body: e.body || undefined, link: e.agent_id ? `/agents/${e.agent_id}` : "/agents" });
   for (const l of bots) {
+    if (want("switches") && /^(Auto gainer|Auto adjuster|Auto scanner|Auto-training):/.test(l.message)) continue; // shown as Switches
     // Older lines carried the coin in the text ("ZERO @ 0.000270100 (dexscreener) — …"): lift it into the header too.
     let coin: Coin | undefined = l.data?.coin ?? undefined, title = l.message as string;
     const old = !coin && /^([A-Za-z0-9$._-]{1,20}) @ ([\d.e+-]+) \(([^)]+)\)(?: — (.*))?$/s.exec(title);
@@ -108,6 +109,17 @@ export const GET = route(async (req) => {
     for (const [i, th] of (s.modo_thoughts ?? []).slice(-80).entries()) {
       const at = new Date(th.at);
       if (at > since) items.push({ id: `mt${at.getTime()}${i}`, at: at.toISOString(), source: "modo", kind: th.kind === "idea" ? "decision" : "thought", actor: "Modo", title: th.text, link: "/auto" });
+    }
+  }
+  // Auto switches (trainer / gainer / adjuster / scanner): every change they make to a bot.
+  if (want("switches") && !TRADE_FILTERS.has(filter)) {
+    const sw = await q<any>(`SELECT l.id, l.created_at, l.message, b.id AS bot_id, b.name FROM bot_activity_logs l JOIN trading_bots b ON b.id=l.bot_id
+                              WHERE b.user_id=$1 AND l.created_at > $2 AND l.message ~ '^(Auto gainer|Auto adjuster|Auto scanner|Auto-training):' ${scope ? "AND b.id::text = ANY($4::text[])" : ""} ORDER BY l.id DESC LIMIT $3`,
+      scope ? [u.id, since, lim, scope.botIds] : [u.id, since, lim]).catch(() => []);
+    for (const l of sw) {
+      const m = /^(Auto gainer|Auto adjuster|Auto scanner|Auto-training):\s*(.*)$/s.exec(l.message);
+      const who = m?.[1] === "Auto-training" ? "Auto trainer" : m?.[1] ?? "Auto switch";
+      items.push({ id: `sw${l.id}`, at: l.created_at, source: "switches", kind: "decision", actor: `${who} · ${l.name}`, title: m?.[2] || l.message, link: `/bots/${l.bot_id}` });
     }
   }
   // Auton: every thought, analysis, decision and action. ?conv= limits it to the Talk tab (conversation) Auton reports to.

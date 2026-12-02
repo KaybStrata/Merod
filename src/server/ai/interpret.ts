@@ -208,6 +208,12 @@ export async function handlePrompt(userId: string, input: PromptInput) {
     const ex = await explainPnl(userId, text).catch(() => null);
     if (ex) return early(ex, { type: "executed", detail: "P&L explained" } as any, "info", null);
   }
+  // Paper money: "add $1,000,000 paper money" (unlimited, virtual).
+  if (!input.part) {
+    const { paperCashCommand } = await import("../wallet/funding");
+    const m = await paperCashCommand(userId, text).catch((e: any) => `Couldn't change your paper money: ${e.message}`);
+    if (m) return early(m, { type: "executed", detail: "Paper money" }, "executed", null);
+  }
   // A/B test: "make 3 variants of Dip buyer".
   if (!input.part) {
     const { variantCommand } = await import("../bots/variants");
