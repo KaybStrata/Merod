@@ -56,6 +56,14 @@ export async function createBot(userId: string, cfg: BotConfig, actor: "user" | 
      cfg.stopLossPct ?? null, cfg.schedule, cfg.approvalRequired, JSON.stringify(cfg.notify), cfg.createdFromPrompt ?? null, allowRisky]);
   await q("INSERT INTO bot_activity_logs (bot_id, level, message, data) VALUES ($1,'control',$2,$3)", [bot.id, `Created by ${actor}${isPaper ? " (paper)" : ""}`, JSON.stringify({ params })]);
   await audit({ actorType: actor, actorId: userId, userId, action: "bot.create", target: bot.id, data: { strategy: cfg.strategyId, paper: isPaper } });
+  // Made from links ("make this bot"): it remembers the links it was trained on, so more can be added later.
+  if (cfg.createdFromPrompt) {
+    const pend = await one<any>("SELECT material_ids FROM bot_training_pending WHERE user_id=$1 AND prompt=$2 AND created_at > now() - interval '7 days' ORDER BY id DESC LIMIT 1", [userId, cfg.createdFromPrompt]).catch(() => null);
+    if (pend?.material_ids?.length) {
+      for (const m of pend.material_ids) await q("INSERT INTO bot_training (bot_id, material_id, user_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", [bot.id, m, userId]).catch(() => {});
+      await q("INSERT INTO bot_activity_logs (bot_id, level, message) VALUES ($1,'instruction',$2)", [bot.id, `Trained on ${pend.material_ids.length} link${pend.material_ids.length === 1 ? "" : "s"} it was made from`]).catch(() => {});
+    }
+  }
   if (cfg.start) {
     const { setBotStatus } = await import("./runner");
     await setBotStatus(userId, bot.id, "start", actor);
