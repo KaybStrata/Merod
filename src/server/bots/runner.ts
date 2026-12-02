@@ -57,6 +57,17 @@ export async function tickDueBots(workerId: string, max = 50) {
   return bots.length;
 }
 
+/** The same warning for a bot + coin at most once every 30 minutes (it used to repeat every check). */
+const warned = new Map<string, number>();
+async function warnOnce(botId: string, assetId: string, message: string) {
+  const k = `${botId}:${assetId}`, last = warned.get(k) ?? 0;
+  if (Date.now() - last < 30 * 60_000) return;
+  warned.set(k, Date.now());
+  if (warned.size > 20_000) warned.clear();
+  await log(botId, "warning", message);
+}
+const fmtAge = (s: number) => s < 3600 ? `${Math.round(s / 60)} min` : s < 172_800 ? `${Math.round(s / 3600)} hours` : `${Math.round(s / 86_400)} days`;
+
 async function tickBot(b: any) {
   // daily counters reset
   if (new Date(b.day_anchor).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10)) {
@@ -83,10 +94,25 @@ async function tickBot(b: any) {
   if (swing && multi) for (const id of b.asset_ids as string[]) if (pending(state[id])) state = { ...state, [id]: await reconcileSwing(b, state[id], true) };
 
   for (const assetId of (b.asset_ids as string[]).slice(0, 1000)) {
-    const a = await one<any>("SELECT * FROM assets WHERE id=$1", [assetId]);
-    if (!a?.last_price) { await log(b.id, "warning", `No price for asset ${assetId}`); continue; }
-    const age = (Date.now() - new Date(a.price_updated_at).getTime()) / 1000;
-    if (age > 120) { await log(b.id, "warning", `Skipping ${a.symbol}: stale price (${Math.round(age)}s) — automated execution suspended until data recovers`); continue; }
+    let a = await one<any>("SELECT * FROM assets WHERE id=$1", [assetId]);
+    if (!a?.last_price) { await warnOnce(b.id, assetId, `No price for asset ${assetId}`); continue; }
+    let age = (Date.now() - new Date(a.price_updated_at).getTime()) / 1000;
+    if (age > 120) {
+      // Try to get a fresh price right now before giving up on this coin.
+      const { refreshOnePrice } = await import("../market/prices");
+      if (await refreshOnePrice(a).catch(() => false)) { a = await one<any>("SELECT * FROM assets WHERE id=$1", [assetId]); age = (Date.now() - new Date(a.price_updated_at).getTime()) / 1000; }
+    }
+    if (age > 120) {
+      const held = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2 AND quantity > 0", [b.account_id, assetId]);
+      // A coin nobody trades any more (no price for 6h+) that this bot doesn't hold: drop it from the bot, once.
+      if (multi && !held && age > 6 * 3600) {
+        await q("UPDATE trading_bots SET asset_ids = array_remove(asset_ids, $2::uuid), updated_at=now() WHERE id=$1", [b.id, assetId]);
+        await log(b.id, "control", `Removed ${a.symbol} from this bot: its price hasn't updated for ${fmtAge(age)} (the coin looks inactive), so it can't be traded safely`);
+        continue;
+      }
+      await warnOnce(b.id, assetId, `Skipping ${a.symbol}: its price is ${fmtAge(age)} old, so it isn't traded until a fresh price arrives${held ? " (it's held: selling waits for a fresh price too)" : ""}`);
+      continue;
+    }
     if (!b.is_paper && a.price_source === "simulated") { await log(b.id, "warning", `Skipping ${a.symbol}: simulated price cannot drive a live bot`); continue; }
     const pos = await one<any>("SELECT quantity, avg_cost FROM positions WHERE account_id=$1 AND asset_id=$2", [b.account_id, assetId]);
     const bars = b.strategy_id === "technical_indicator"

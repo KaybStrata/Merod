@@ -117,6 +117,22 @@ function dexBackoff(e: any, where: string): boolean {
   return limited;
 }
 const dexOk = () => { dexPauseMs = 60_000; };
+/** Refresh one DEX coin's price right now (a bot hit a stale price). Returns true if a fresh price was stored. */
+export async function refreshOnePrice(a: AssetRow): Promise<boolean> {
+  if (a.asset_class !== "crypto" || !DEX_CHAIN[a.venue] || !a.identifier || a.identifier === "native" || !dexReady()) return false;
+  if (!(await keylessUsable("dexscreener"))) return false;
+  try {
+    const ctx = contextFor("dexscreener", "production");
+    const pairs = await readJson(await ctx.fetch(`https://api.dexscreener.com/tokens/v1/${DEX_CHAIN[a.venue]}/${a.identifier}`), "dexscreener");
+    const best = (pairs as any[]).filter((p) => p.baseToken?.address?.toLowerCase() === a.identifier.toLowerCase()).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
+    if (!best || !(Number(best.priceUsd) > 0)) return false;
+    await q(`UPDATE assets SET last_price=$2, change_24h=$3, volume_24h=$4, liquidity_usd=$5, market_cap=$6, price_source='dexscreener', price_updated_at=now() WHERE id=$1`,
+      [a.id, Number(best.priceUsd), best.priceChange?.h24 ?? 0, best.volume?.h24 ?? null, best.liquidity?.usd ?? null, best.marketCap ?? best.fdv ?? null]);
+    await recordTick(a.id, Number(best.priceUsd), "dexscreener");
+    return true;
+  } catch (e: any) { dexBackoff(e, "one_price"); return false; }
+}
+
 export async function refreshLivePrices(): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   const env = "production" as const;
