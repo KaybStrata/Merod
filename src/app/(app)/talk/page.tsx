@@ -34,41 +34,82 @@ function Talk() {
   // Talk switch: bots, agents and trades post what they do into this conversation (remembered in this browser).
   const [narrate, setNarrateState] = useState(false);
   useEffect(() => { try { setNarrateState(localStorage.getItem("merod-talk-narrate") === "1"); } catch { /* ignore */ } }, []);
+  // What Talk announces: everything happening in Merod (default) or only what this tab started.
+  const [narrScope, setNarrScopeState] = useState<"all" | "tab">("all");
+  useEffect(() => { try { if (localStorage.getItem("merod-talk-narrate-scope") === "tab") setNarrScopeState("tab"); } catch { /* ignore */ } }, []);
+  const sysNote = (content: string) => setMessages((m) => [...m, { id: `n-sys-${Date.now()}`, role: "assistant", narration: true, content }]);
+  const setNarrScope = (v: "all" | "tab") => { setNarrScopeState(v); try { localStorage.setItem("merod-talk-narrate-scope", v); } catch { /* ignore */ }
+    if (narrate) sysNote(v === "all" ? "📣 Talk now announces everything happening across Merod." : "📣 Talk now announces only what this tab started."); };
   const setNarrate = (on: boolean) => { setNarrateState(on); try { localStorage.setItem("merod-talk-narrate", on ? "1" : "0"); } catch { /* ignore */ }
-    setMessages((m) => [...m, { id: `n-sys-${Date.now()}`, role: "assistant", narration: true, content: on ? "Talk is on for this tab: the trades, bots, agents and Auton started from this tab will tell you here what they do, as it happens. Other tabs narrate their own." : "Talk is off. Everything is still in Activity." }]); };
+    sysNote(on ? (narrScope === "all"
+      ? "📣 Talk is on: I'll announce everything happening across Merod as it happens — trades from every bot, AI bot, Auton, auto trading, Modo, Mimic, signals and you; warnings; Momo tips; alerts; e-wallet deposits; schedules; Map runs; lessons learned; deposits and withdrawals; switches and settings. Busy bursts are grouped, and every 15 minutes I'll post a short recap."
+      : "📣 Talk is on for this tab: the trades, bots, agents and Auton started from this tab will tell you here what they do, as it happens.")
+      : "Talk is off. Everything is still in Activity and the Summary panel."); };
   const narrSince = useRef(0);
-  // Each tab narrates only its own activity: what that conversation started (its trades, bots, agents, Auton).
-  const narrConv = useRef<string | null>(null);
+  const narrKey = useRef<string>("");
   useEffect(() => {
-    if (!narrate || !convId) return;
+    if (!narrate || (narrScope === "tab" && !convId)) return;
     let live = true;
     narrSince.current = Date.now();
-    narrConv.current = convId;
+    const key = `${narrScope}:${convId ?? ""}`;
+    narrKey.current = key;
+    const speak = (lines: string[]) => {
+      if (!lines.length || !talk?.talkPrefs.voice || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+      for (const l of lines.slice(-2)) window.speechSynthesis.speak(new SpeechSynthesisUtterance(l.replace(/\$/g, " dollars ").slice(0, 200)));
+    };
+    const post = (msgs: { id: string; content: string; at?: string }[]) => {
+      if (!msgs.length) return;
+      setMessages((m) => {
+        const seen = new Set(m.map((x: any) => x.id));
+        const add = msgs.filter((x) => !seen.has(x.id)).map((x) => ({ id: x.id, role: "assistant", narration: true, created_at: x.at, content: x.content }));
+        speak(add.map((a) => a.content));
+        return add.length ? [...m, ...add] : m;
+      });
+    };
     const pull = async () => {
       try {
-        const c = narrConv.current;
-        const r: any = await api(`/api/live-stream?since=${narrSince.current - 1000}&conv=${c}`);
-        if (!live || narrConv.current !== c) return;
-        narrSince.current = r.now;
-        // Meaningful steps only: trades, decisions, warnings — not the per-tick "watching" lines.
-        const items = (r.items ?? []).filter((i: any) => ["execution", "decision", "warning"].includes(i.kind) && i.source !== "merod").reverse();
-        if (!items.length) return;
-        setMessages((m) => {
-          const seen = new Set(m.map((x: any) => x.id));
-          const add = items.filter((i: any) => !seen.has(`n-${i.id}`)).slice(-8).map((i: any) => ({
-            id: `n-${i.id}`, role: "assistant", narration: true, created_at: i.at,
-            content: `${i.coin?.symbol ? `${i.coin.symbol} · ` : ""}${i.actor}: ${i.title}${i.pnl != null ? ` (${i.pnl >= 0 ? "+" : "−"}$${Math.abs(i.pnl).toFixed(2)})` : ""}`,
-          }));
-          if (add.length && talk?.talkPrefs.voice && typeof window !== "undefined" && "speechSynthesis" in window) {
-            for (const a of add.slice(-2)) window.speechSynthesis.speak(new SpeechSynthesisUtterance(a.content.replace(/\$/g, " dollars ").slice(0, 200)));
-          }
-          return add.length ? [...m, ...add] : m;
-        });
+        const since = narrSince.current - 1000;
+        const [r, ann]: any[] = await Promise.all([
+          api(`/api/live-stream?since=${since}${narrScope === "tab" && convId ? `&conv=${convId}` : ""}`),
+          narrScope === "all" ? api(`/api/announcements?since=${since}`).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
+        ]);
+        if (!live || narrKey.current !== key) return;
+        narrSince.current = Math.max(r.now ?? Date.now(), ann.now ?? 0);
+        const items = (r.items ?? []).filter((i: any) => ["execution", "decision", "warning", "state"].includes(i.kind) && i.source !== "merod").reverse();
+        const line = (i: any) => `${i.coin?.symbol ? `${i.coin.symbol} · ` : ""}${i.actor}: ${i.title}${i.pnl != null ? ` (${i.pnl >= 0 ? "+" : "−"}$${Math.abs(i.pnl).toFixed(2)})` : ""}`;
+        const out: { id: string; content: string; at?: string }[] = [];
+        const trades = items.filter((i: any) => i.kind === "execution");
+        const rest = items.filter((i: any) => i.kind !== "execution");
+        // A busy burst becomes one grouped message instead of flooding the chat.
+        if (trades.length > 6) {
+          const buys = trades.filter((t: any) => t.side === "buy").length, sells = trades.filter((t: any) => t.side === "sell").length;
+          const pnl = trades.reduce((x: number, t: any) => x + (t.pnl ?? 0), 0);
+          const who = new Map<string, number>();
+          for (const t of trades) who.set(t.source, (who.get(t.source) ?? 0) + 1);
+          const W: Record<string, string> = { bot: "bots", agent: "AI bots", auton: "Auton", auto: "auto", modo: "Modo", copy: "Mimic", order: "orders" };
+          out.push({ id: `n-burst-${trades[0].id}-${trades.length}`, at: trades[trades.length - 1].at,
+            content: `📊 ${trades.length} trades just now — ${buys} buys, ${sells} sells (${[...who.entries()].map(([k, n]) => `${W[k] ?? k} ${n}`).join(", ")})${pnl ? ` · realized ${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)}` : ""}. Latest: ${trades.slice(-3).map(line).join(" | ")}` });
+        } else for (const t of trades) out.push({ id: `n-${t.id}`, at: t.at, content: line(t) });
+        // Warnings / decisions: the same message only once per burst.
+        const distinct = [...new Map(rest.map((i: any) => [String(i.title).replace(/\d+/g, "#"), i])).values()].slice(-5) as any[];
+        for (const i of distinct) out.push({ id: `n-${i.id}`, at: i.at, content: `${i.kind === "warning" ? "⚠️ " : ""}${line(i)}` });
+        for (const a of (ann.items ?? []).slice(-8)) out.push({ id: `n-a-${a.id}`, at: a.at, content: `${a.icon} ${a.text}` });
+        post(out);
       } catch { /* try again */ }
     };
+    // Every 15 minutes: a short recap of everything (money, trades, bots, switches, needs attention).
+    const recap = async () => {
+      try {
+        const r: any = await api("/api/summary?minutes=15");
+        if (!live || narrKey.current !== key) return;
+        const keep = String(r.text ?? "").split("\n").filter((l: string) => /^(💰|🔁|🤖|⚙️|⚠️)|^• (Real profit|.*filled|\d+ running|Latest|ON|off|Your|Bot trading|.*waiting|.*rejected)/.test(l.trim())).slice(0, 10);
+        if (keep.length) post([{ id: `n-recap-${Math.floor(Date.now() / 900_000)}`, content: `📣 15-minute update\n${keep.join("\n")}` }]);
+      } catch { /* skip */ }
+    };
     const t = setInterval(pull, 5000);
-    return () => { live = false; clearInterval(t); };
-  }, [narrate, convId]); // eslint-disable-line react-hooks/exhaustive-deps
+    const t2 = narrScope === "all" ? setInterval(recap, 15 * 60_000) : null;
+    return () => { live = false; clearInterval(t); if (t2) clearInterval(t2); };
+  }, [narrate, convId, narrScope]); // eslint-disable-line react-hooks/exhaustive-deps
   // Which AI answers Talk prompts (remembered in this browser). Modo = built-in rules, no key needed.
   const [ai, setAiState] = useState<"merod" | "openai" | "anthropic" | "auton">("merod");
   useEffect(() => { try { const v = localStorage.getItem("merod-talk-ai"); if (v === "openai" || v === "anthropic" || v === "merod" || v === "auton") setAiState(v); } catch { /* ignore */ } }, []);
@@ -157,7 +198,7 @@ function Talk() {
       </div>
       <div className="shrink-0 px-4 pb-4 pt-2 sm:px-6">
         <div className="mx-auto w-full max-w-[860px]">
-          <TalkComposer onSend={send} busy={busy} suggestions={suggestions} voice={!!talk?.talkPrefs.voice} book={book} onBook={setBook} ai={ai} onAi={setAi} narrate={narrate} onNarrate={setNarrate}
+          <TalkComposer onSend={send} busy={busy} suggestions={suggestions} voice={!!talk?.talkPrefs.voice} book={book} onBook={setBook} ai={ai} onAi={setAi} narrate={narrate} onNarrate={setNarrate} narrScope={narrScope} onNarrScope={setNarrScope}
             placeholder={messages.length ? "Reply, or ask Merod anything…" : "Ask Merod anything, or just talk…"} />
           <p className="mt-1.5 text-center text-[10.5px] text-faint">Every plan runs through the same preview, risk checks, approval and audit log as Classic mode.</p>
         </div>
