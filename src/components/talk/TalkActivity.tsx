@@ -12,6 +12,7 @@ import { cx } from "@/components/ui";
 import { PortfolioSpark } from "./PortfolioSpark";
 import { explainActivity } from "@/lib/explainActivity";
 import { ScopePnlCard, type PnlScope } from "@/components/ScopePnl";
+import { OptionsPanel } from "@/components/OptionsPanel";
 import { TimeDial } from "@/components/TimeDial";
 import { secLabel } from "@/lib/timeDial";
 
@@ -47,6 +48,9 @@ export function TalkActivity() {
   const convRef = useRef(effConv); convRef.current = effConv;
   const [items, setItems] = useState<Item[]>([]);
   const [src, setSrc] = useState("all");
+  // Trading | Options: the Options side shows option contracts, option trades and their own P&L.
+  const [book, setBook] = useState<"trading" | "options">(() => { try { return localStorage.getItem("merod-activity-book") === "options" ? "options" : "trading"; } catch { return "trading"; } });
+  const pickBook = (b: "trading" | "options") => { setBook(b); try { localStorage.setItem("merod-activity-book", b); } catch { /* ignore */ } };
   const [fresh, setFresh] = useState(0);
   const last = useRef(0);
   const openRef = useRef(false); openRef.current = open;
@@ -124,6 +128,16 @@ export function TalkActivity() {
                 <button onClick={() => setPick("all")} className={cx("shrink-0 rounded-md px-2 py-0.5", scope === "all" ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>Everything</button>
               </div>
             )}
+            <div className="flex gap-1 border-b border-line px-3 py-1.5 text-[12px]">
+              {(["trading", "options"] as const).map((b) => (
+                <button key={b} onClick={() => pickBook(b)} title={b === "options" ? "Calls and puts: contracts you hold, option trades and their P&L (paper)" : "Coins and stocks: everything trading for you"}
+                  className={cx("flex-1 rounded-md px-2 py-1 font-semibold", book === b ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>{b === "trading" ? "Trading" : "Options"}</button>
+              ))}
+            </div>
+            {book === "options" ? (<>
+              <ScopePnlCard key={`options-${effConv ?? "all"}`} scope="options" conv={effConv} className="border-b border-line px-4 py-3" />
+              <OptionsPanel />
+            </>) : (<>
             {/* Each filter has its own P&L graph (only that group's trades; only this tab's when "This tab only"). */}
             {FILTER_SCOPE[src]
               ? <ScopePnlCard key={`${src}-${effConv ?? "all"}`} scope={FILTER_SCOPE[src]!} conv={effConv} className="border-b border-line px-4 py-3" />
@@ -185,6 +199,7 @@ export function TalkActivity() {
                 return <li key={i.id} onMouseEnter={(e) => setTip({ item: i, rect: e.currentTarget.getBoundingClientRect() })} onMouseLeave={() => setTip(null)}>{i.link ? <Link href={i.link} onClick={() => setOpen(false)}>{row}</Link> : row}</li>;
               })}
             </ol>
+            </>)}
             {tip && <ExplainTip item={tip.item} rect={tip.rect} />}
           </aside>
         </div>

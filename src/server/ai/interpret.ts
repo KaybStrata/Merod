@@ -208,6 +208,27 @@ export async function handlePrompt(userId: string, input: PromptInput) {
     const ex = await explainPnl(userId, text).catch(() => null);
     if (ex) return early(ex, { type: "executed", detail: "P&L explained" } as any, "info", null);
   }
+  // A/B test: "make 3 variants of Dip buyer".
+  if (!input.part) {
+    const { variantCommand } = await import("../bots/variants");
+    const v = await variantCommand(userId, text).catch((e: any) => `Couldn't start the A/B test: ${e.message}`);
+    if (v) return early(v, { type: "executed", detail: "A/B test" }, "executed", null);
+  }
+  // Options: "buy 2 AAPL $200 calls expiring jan 16", "buy $500 of SPY puts", "sell my TSLA calls", "make a bot trading NVDA calls".
+  if (!input.part) {
+    const { optionCommand } = await import("../options");
+    const o = await optionCommand(userId, text).catch((e: any) => ({ summary: `Couldn't set up that option: ${e.message}` } as { summary: string; followUp?: string; assetId?: string }));
+    if (o && !o.followUp) return early(o.summary, { type: "executed", detail: "Options" }, "executed", null);
+    if (o?.followUp && o.assetId) {
+      const r: any = await handlePrompt(userId, { ...input, text: o.followUp, screenAssetId: o.assetId, conversationId: convId });
+      await q("UPDATE trading_prompts SET content=$2 WHERE id=$1", [r.userMessageId, text]).catch(() => {});
+      const name = o.summary.match(/^📄 (.+?) \(/u)?.[1] ?? "the contract";
+      const merged = `${o.summary}\n\n${String(r.message?.content ?? "").replace(/\bthis asset\b/g, name).replace(/\b(\d+(?:\.\d+)?) shares\b/g, "$1 contract(s)")}`.trim();
+      await q("UPDATE trading_prompts SET content=$2 WHERE id=$1", [r.message?.id, merged]).catch(() => {});
+      if (r.message) r.message.content = merged;
+      return r;
+    }
+  }
   // Master switch: "turn off bot trading", "bot trading on".
   if (!input.part) {
     const { botTradingCommand } = await import("../bots/master");

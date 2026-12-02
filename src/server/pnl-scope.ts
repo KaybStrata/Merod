@@ -6,8 +6,8 @@ import { one, q } from "./db";
  * the running line for a time range, that period's P&L, and the previous period of the same length to compare.
  * Realized P&L is average-cost per coin; open positions are marked at the last price.
  */
-export type Scope = "trades" | "bot" | "auto" | "modo" | "copy" | "auton" | "prompt" | "manual";
-export const SCOPES: Scope[] = ["trades", "bot", "auto", "modo", "copy", "auton", "prompt", "manual"];
+export type Scope = "trades" | "bot" | "auto" | "modo" | "copy" | "auton" | "prompt" | "manual" | "options" | "stocks_crypto";
+export const SCOPES: Scope[] = ["trades", "bot", "auto", "modo", "copy", "auton", "prompt", "manual", "options", "stocks_crypto"];
 
 export function pnlFromOrders(orders: any[], rangeSec: number | null) {
   const now = Math.floor(Date.now() / 1000);
@@ -61,6 +61,8 @@ async function scopeCond(userId: string, scope: Scope, n: number): Promise<{ sql
     case "copy": return { sql: " AND o.source='copy'", params: [] };
     case "prompt": return { sql: " AND o.source='prompt'", params: [] };
     case "manual": return { sql: " AND o.source='manual'", params: [] };
+    case "options": return { sql: " AND o.asset_id IN (SELECT id FROM assets WHERE asset_class='option')", params: [] };
+    case "stocks_crypto": return { sql: " AND o.asset_id NOT IN (SELECT id FROM assets WHERE asset_class='option')", params: [] };
     case "auton": {
       const assets = await q<{ kind: string; ref_id: string }>("SELECT kind, ref_id FROM auton_assets WHERE user_id=$1 AND kind IN ('bot','managed_bot','agent')", [userId]);
       const botIds = assets.filter((a) => a.kind !== "agent").map((a) => a.ref_id), agentIds = assets.filter((a) => a.kind === "agent").map((a) => a.ref_id);
@@ -101,7 +103,8 @@ export async function scopePnl(userId: string, scope: Scope, rangeSec: number | 
             count(*)::int AS orders, COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='buy'),0) AS invested,
             COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='buy' AND o.updated_at >= $${n + 1}),0) AS w_bought,
             COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='sell' AND o.updated_at >= $${n + 1}),0) AS w_sold,
-            COALESCE(bool_and(o.is_paper), true) AS paper
+            COALESCE(bool_and(o.is_paper), true) AS paper,
+            COALESCE(SUM(o.fees_usd) FILTER (WHERE o.updated_at >= $${n + 1}),0) AS w_fees
        FROM orders o WHERE o.user_id=$1 AND o.status IN ('filled','partially_filled') ${sql}`, [...params, since, prevSince]);
   const base = pnlFromOrders(orders, rangeSec);
   if (!t) return { scope, ...base, bots: c.bots ?? null, agents: c.agents ?? null };
@@ -126,7 +129,7 @@ export async function scopePnl(userId: string, scope: Scope, rangeSec: number | 
     scope, ...base,
     total: r2(realized + base.unrealized), realized: r2(realized), invested: r2(Number(t.invested)), orders: t.orders, closed: t.closed, wins: t.wins,
     period: { pnl: period, realized: r2(winRealized), closed: rangeSec ? t.w_closed : t.closed, wins: rangeSec ? t.w_wins : t.wins,
-      bought: r2(Number(rangeSec ? t.w_bought : t.invested)), sold: r2(Number(t.w_sold)) },
+      bought: r2(Number(rangeSec ? t.w_bought : t.invested)), sold: r2(Number(t.w_sold)), fees: r2(Number(t.w_fees ?? 0)) },
     openCost: r2(base.open.reduce((x: number, o: any) => x + Number(o.cost ?? 0), 0)), openValue: r2(base.open.reduce((x: number, o: any) => x + Number(o.value ?? 0), 0)), paper: !!t.paper,
     previous: rangeSec ? { pnl: r2(Number(t.prev_realized)), closed: t.p_closed, wins: t.p_wins } : null,
     points: pts,

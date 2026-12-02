@@ -9,6 +9,7 @@ import { CheckCircle2, XCircle, AlertTriangle, Bot, ShieldCheck, Repeat } from "
 import { api } from "@/lib/api";
 import { Badge, Button, PaperBadge, SourceBadge, cx, useToast } from "@/components/ui";
 import { price, usd, qty } from "@/lib/format";
+import { BacktestPreview } from "@/components/BacktestPreview";
 
 const CandleChart = dynamic(() => import("@/components/terminal/charts").then((m) => m.CandleChart), { ssr: false, loading: () => <div className="h-[190px] animate-pulse rounded-lg bg-panel-2" /> });
 
@@ -205,6 +206,7 @@ export function PlanCard({ message, onDone, onChip }: { message: any; onDone?: (
           <Field k="Checks every" v={c.schedule.replace("every_", "")} />
           <Field k="Approval per trade" v={c.approvalRequired ? "Yes" : "No"} />
         </div>
+        {!botId && <BacktestPreview strategyId={c.strategyId} assetId={c.assetIds?.[0]} params={c.params} />}
         {(actionable || botId) && (
           <div className={cx("mt-2 flex items-center justify-between gap-3 rounded-lg border px-2.5 py-2", c.allowRisky ? "border-down/40 bg-down-soft/30" : "border-line bg-bg/40")}>
             <div className="min-w-0 text-[11.5px]">

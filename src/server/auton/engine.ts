@@ -252,8 +252,13 @@ async function ensureExtras(userId: string, s: AutonSettings, conv: string | nul
 
 /** Ask the chosen brain(s) which of Auton's candidates to open. Returns the candidates re-ordered (AI picks first). */
 const brainWarned = new Map<string, number>();
+const brainLast = new Map<string, number>();
 async function brainRank(userId: string, brain: string, scored: any[], goals: string, take: number, L: (k: any, t: string, b?: string) => Promise<void>) {
   if (brain === "modo" || !scored.length || take <= 0) return scored;
+  // At most one AI review a minute (keeps your OpenAI / Claude bill small even with 5-second checks); Modo ranks in between.
+  const last = brainLast.get(userId) ?? 0;
+  if (Date.now() - last < 60_000) return scored;
+  brainLast.set(userId, Date.now());
   const { aiAvailable, llmAutonPick, AI_MODELS } = await import("../ai/llm") as any;
   const providers: ("openai" | "anthropic")[] = brain === "all" ? ["anthropic", "openai"] : [brain as any];
   const top = scored.slice(0, 15);

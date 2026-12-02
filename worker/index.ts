@@ -41,8 +41,9 @@ function every(name: string, ms: number, fn: () => Promise<unknown>) {
   const run = async () => {
     if (running || stopping) return;
     running = true;
-    try { await fn(); lastRun[name] = { at: Date.now(), ok: true }; }
-    catch (e: any) { lastRun[name] = { at: Date.now(), ok: false, error: e?.message }; console.error(`[${name}]`, String(e?.message ?? e).split("\n")[0].slice(0, 300)); }
+    const t0 = Date.now();
+    try { await fn(); lastRun[name] = { at: Date.now(), ok: true, ms: Date.now() - t0, every: ms } as any; }
+    catch (e: any) { lastRun[name] = { at: Date.now(), ok: false, error: e?.message, ms: Date.now() - t0, every: ms } as any; console.error(`[${name}]`, String(e?.message ?? e).split("\n")[0].slice(0, 300)); }
     finally { running = false; }
   };
   setTimeout(run, 500 + Math.random() * 1000);
@@ -164,7 +165,10 @@ const timers = [
   every("retention", 900_000, async () => (await import("@/server/retention")).pruneOldData()),
   every("real_history", 90_000, async () => { if (!(await simulationOn())) await backfillRealHistory(3); }),
   every("paper_triggers", 3000, processPaperTriggers),
-  every("bots", 5000, () => tickDueBots(WORKER_ID)),
+  every("bots", 2000, () => tickDueBots(WORKER_ID, 100)),
+  every("bot_variants", 600_000, async () => (await import("@/server/bots/variants")).decideVariants()),
+  every("hot_prices", 5000, async () => (await import("@/server/market/prices")).refreshHotPrices()),
+  every("options", 60_000, async () => (await import("@/server/options")).repriceOptions()),
   every("live_reconcile", 15000, reconcileLiveOrders),
   every("alerts", 5000, checkAlerts),
   every("live_prices", 30000, refreshLivePrices),

@@ -9,13 +9,13 @@ import { usd } from "@/lib/format";
 import { TimeDial } from "@/components/TimeDial";
 import { secLabel } from "@/lib/timeDial";
 
-export type PnlScope = "trades" | "bot" | "auto" | "modo" | "copy" | "auton" | "prompt" | "manual";
+export type PnlScope = "trades" | "bot" | "auto" | "modo" | "copy" | "auton" | "prompt" | "manual" | "options" | "stocks_crypto";
 const RANGES: [string, number | null, string, string][] = [
   ["1m", 60, "previous minute", "last minute"], ["30m", 1800, "previous 30 min", "last 30 min"],
   ["1H", 3600, "previous hour", "this hour"], ["24H", 86_400, "previous 24h", "last 24h"], ["7D", 7 * 86_400, "previous 7 days", "this week"],
   ["30D", 30 * 86_400, "previous 30 days", "this month"], ["All", null, "", "all time"],
 ];
-export const SCOPE_TITLE: Record<PnlScope, string> = { trades: "All trades", bot: "Bots", auto: "Auto trading", modo: "Modo", copy: "Mimic", auton: "Auton", prompt: "Prompts", manual: "Your orders" };
+export const SCOPE_TITLE: Record<PnlScope, string> = { trades: "All trades", bot: "Bots", auto: "Auto trading", modo: "Modo", copy: "Mimic", auton: "Auton", prompt: "Prompts", manual: "Your orders", options: "Options", stocks_crypto: "Coins & stocks" };
 
 /** Shared "Profit line" toggle (remembered): a neon green line on top of the graph with profit from closed trades only. */
 export function useProfitOnly(): [boolean, (v: boolean) => void] {
@@ -116,6 +116,7 @@ function PnlExplain({ d, period, prevLabel, what }: { d: any; period: string; pr
           <p>• <b className={real >= 0 ? "text-up" : "text-down"}>{sgn(real)} real profit</b> — from {p.closed ?? 0} trade{p.closed === 1 ? "" : "s"} that were sold ({p.wins ?? 0} won, {losses} lost). This is locked in.</p>
           <p>• <b className={openU >= 0 ? "text-up" : "text-down"}>{sgn(openU)} on coins still held</b> — what the {d.open?.length ?? 0} open position{d.open?.length === 1 ? "" : "s"} are up or down right now{d.openCost ? ` (bought for ${usd(d.openCost)}, worth ${usd(d.openValue)} now)` : ""}. It isn't profit until they're sold and can shrink. It covers everything still held, including coins bought before this period. Very small coins can show a price you couldn't actually sell at.</p>
           <p>• <b className="text-text">Money put in:</b> {usd(bought)} spent on buys {period}{d.openCost ? `; ${usd(d.openCost)} is still tied up in open positions` : ""}. All time: {usd(d.invested ?? 0)} traded in total (the same dollars get reused after each sale, so this is bigger than the money you actually have in).</p>
+          {Number(p.fees ?? 0) > 0 && <p>• <b className="text-text">Fees paid:</b> {usd(Number(p.fees))} {period} — already taken out of the real profit above, so that's what you actually kept.</p>}
           {ret != null && <p>• <b className="text-text">Return:</b> real profit ÷ money spent {period} = <b className={ret >= 0 ? "text-up" : "text-down"}>{ret >= 0 ? "+" : ""}{ret.toFixed(2)}%</b>.</p>}
           {d.previous && <p>• <b className="text-text">Compared with the {prevLabel}:</b> that period made {sgn(d.previous.pnl)} in real profit from {d.previous.closed} sold trade{d.previous.closed === 1 ? "" : "s"}. The difference shown above also includes today's open positions, so it can look bigger than the real change.</p>}
           <p>• {d.paper ? "This is paper money (practice): no real money was made or lost." : "This includes real-money trades."}</p>

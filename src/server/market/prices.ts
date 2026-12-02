@@ -133,6 +133,45 @@ export async function refreshOnePrice(a: AssetRow): Promise<boolean> {
   } catch (e: any) { dexBackoff(e, "one_price"); return false; }
 }
 
+/**
+ * Hot price feed (every few seconds): the coins running bots, AI bots and open positions use get fresh prices far more
+ * often than the 30-second sweep, and every bot on a coin whose price moved is woken up right away (event-driven).
+ */
+export async function refreshHotPrices(): Promise<number> {
+  if (!dexReady() || !(await keylessUsable("dexscreener"))) return 0;
+  const assets = await q<AssetRow>(
+    `SELECT a.* FROM assets a WHERE a.asset_class='crypto' AND a.identifier <> 'native' AND a.venue = ANY($1) AND a.coingecko_id IS NULL
+       AND (EXISTS (SELECT 1 FROM trading_bots b WHERE b.status='running' AND a.id = ANY(b.asset_ids))
+         OR EXISTS (SELECT 1 FROM agents g WHERE g.status='running' AND a.id = ANY(g.asset_ids))
+         OR EXISTS (SELECT 1 FROM positions p WHERE p.asset_id=a.id AND p.quantity > 0))
+      ORDER BY a.price_updated_at ASC NULLS FIRST LIMIT 90`, [Object.keys(DEX_CHAIN)]);
+  if (!assets.length) return 0;
+  const ctx = contextFor("dexscreener", "production");
+  const byChain = new Map<string, AssetRow[]>();
+  for (const a of assets) byChain.set(a.venue, [...(byChain.get(a.venue) ?? []), a]);
+  const moved: string[] = [];
+  for (const [chain, list] of byChain) {
+    for (let i = 0; i < list.length; i += 30) {
+      const chunk = list.slice(i, i + 30);
+      let pairs: any;
+      try { pairs = await readJson(await ctx.fetch(`https://api.dexscreener.com/tokens/v1/${DEX_CHAIN[chain]}/${chunk.map((a) => a.identifier).join(",")}`), "dexscreener"); }
+      catch (e: any) { if (dexBackoff(e, "hot_prices")) return moved.length; continue; }
+      for (const a of chunk) {
+        const best = (pairs as any[]).filter((p) => p.baseToken?.address?.toLowerCase() === a.identifier.toLowerCase()).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
+        if (!best || !(Number(best.priceUsd) > 0)) continue;
+        const px = Number(best.priceUsd);
+        await q(`UPDATE assets SET last_price=$2, change_24h=$3, volume_24h=$4, liquidity_usd=$5, market_cap=$6, price_source='dexscreener', price_updated_at=now() WHERE id=$1`,
+          [a.id, px, best.priceChange?.h24 ?? 0, best.volume?.h24 ?? null, best.liquidity?.usd ?? null, best.marketCap ?? best.fdv ?? null]);
+        if (Number(a.last_price) !== px) { moved.push(a.id); await recordTick(a.id, px, "dexscreener"); }
+      }
+    }
+  }
+  // Event-driven: bots on a coin that just moved check right away instead of waiting for their schedule.
+  if (moved.length) await q("UPDATE trading_bots SET last_tick_at = NULL WHERE status='running' AND asset_ids && $1::uuid[] AND (lease_expires_at IS NULL OR lease_expires_at < now())", [moved]).catch(() => {});
+  dexOk();
+  return moved.length;
+}
+
 export async function refreshLivePrices(): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   const env = "production" as const;

@@ -18,9 +18,9 @@ const ago = (d: string | Date | null | undefined) => {
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const safe = async <T,>(f: () => Promise<T>, d: T): Promise<T> => { try { return await f(); } catch { return d; } };
 
-export type Area = "money" | "switches" | "trades" | "bots" | "agents" | "auton" | "automodes" | "auto" | "mimic" | "signals" | "skills" | "schedules" | "ewallets" | "alerts" | "momo" | "learning" | "map" | "funding" | "notifications";
+export type Area = "system" | "money" | "switches" | "trades" | "bots" | "agents" | "auton" | "automodes" | "auto" | "mimic" | "signals" | "skills" | "schedules" | "ewallets" | "alerts" | "momo" | "learning" | "map" | "funding" | "notifications";
 const AREA_WORDS: [Area, RegExp][] = [
-  ["money", /\b(money|cash|portfolio|balance|p&l|pnl|profit|loss)\b/], ["switches", /\b(switch(es)?|settings|never[- ]block|emergency|master)\b/],
+  ["system", /\b(system|health|worker|speed|lag|regime|market mood)\b/], ["money", /\b(money|cash|portfolio|balance|p&l|pnl|profit|loss)\b/], ["switches", /\b(switch(es)?|settings|never[- ]block|emergency|master)\b/],
   ["trades", /\b(trades?|orders?|buys?|sells?|rejected|fills?)\b/], ["bots", /\bbots?\b/], ["agents", /\b(ai bots?|agents?|fleets?)\b/],
   ["auton", /\bauton\b/], ["automodes", /\bauto[\s-]?(switch|trainer|gainer|adjuster|scanner)/], ["auto", /\b(auto[\s-]?trading|modo)\b/],
   ["mimic", /\b(mimic|copy)\b/], ["signals", /\bsignals?\b/], ["skills", /\b(skills?|points?|rules?)\b/], ["schedules", /\bschedules?\b/],
@@ -39,7 +39,7 @@ export function isSummaryRequest(text: string) {
 }
 
 /** "How is Auton doing?", "what's in my e-wallets", "any alerts?" — a question about one of the areas the bot status doesn't cover. */
-const EXTRA: Area[] = ["switches", "auton", "automodes", "signals", "skills", "schedules", "ewallets", "alerts", "momo", "learning", "map", "funding", "notifications"];
+const EXTRA: Area[] = ["system", "switches", "auton", "automodes", "signals", "skills", "schedules", "ewallets", "alerts", "momo", "learning", "map", "funding", "notifications"];
 export function isAreaQuestion(text: string) {
   const t = text.toLowerCase().trim();
   if (/^(please\s+)?(buy|sell|create|make|build|set|turn|pause|resume|stop|start|cancel|delete|remove|add|enable|disable|switch|change|mimic|copy|alert me|open|run|learn|train|rule|skill|point)\b/.test(t)) return false;
@@ -296,6 +296,25 @@ export async function summarizeEverything(userId: string, text: string): Promise
     const n = await safe(() => one<any>("SELECT COUNT(*) FILTER (WHERE read_at IS NULL)::int AS unread, COUNT(*) FILTER (WHERE created_at >= $2)::int AS recent FROM notifications WHERE user_id=$1", [userId, since]), null);
     const last = await safe(() => q<any>("SELECT title FROM notifications WHERE user_id=$1 AND created_at >= $2 ORDER BY id DESC LIMIT 3", [userId, since]), [] as any[]);
     if ((n?.recent ?? 0) || focus.includes("notifications")) { out.push(`\n📨 Notifications`); out.push(`• ${n?.recent ?? 0} ${label} (${n?.unread ?? 0} unread)${last.length ? ` — ${last.map((x) => `“${String(x.title).slice(0, 60)}”`).join(" | ")}` : ""}.`); }
+  }
+
+  // ── System health + market regime
+  if (want("system")) {
+    const hb = await safe(() => one<any>("SELECT last_seen_at, info FROM worker_heartbeats ORDER BY last_seen_at DESC LIMIT 1", []), null);
+    const { marketRegime } = await import("../trade-quality");
+    const rg = await safe(() => marketRegime(), null as any);
+    out.push(`\n🩺 System & market`);
+    if (rg) out.push(`• Market: crypto ${rg.crypto}${rg.btc != null ? ` (BTC ${rg.btc >= 0 ? "+" : ""}${rg.btc.toFixed(1)}%)` : ""} · stocks ${rg.stocks}${rg.spy != null ? ` (SPY ${rg.spy >= 0 ? "+" : ""}${rg.spy.toFixed(1)}%)` : ""}.`);
+    if (!hb) out.push("• Worker: no heartbeat yet.");
+    else {
+      const age = (Date.now() - new Date(hb.last_seen_at).getTime()) / 1000;
+      const loops = Object.entries(hb.info?.loops ?? {}) as [string, any][];
+      const bad = loops.filter(([, l]) => l && (l.ok === false || (l.every && Date.now() - l.at > 3 * l.every + 15_000)));
+      const slow = loops.filter(([, l]) => l?.every && l.ms > l.every).map(([n, l]) => `${n} ${Math.round(l.ms / 1000)}s`);
+      out.push(`• Worker ${age < 60 ? "running" : `last seen ${Math.round(age / 60)} min ago`} · ${loops.length} jobs${bad.length ? ` · ${bad.length} with problems: ${bad.slice(0, 4).map(([n, l]) => `${n}${l.error ? ` (${String(l.error).slice(0, 50)})` : " (late)"}`).join(", ")}` : " · all healthy"}${slow.length ? ` · slow: ${slow.slice(0, 3).join(", ")}` : ""}.`);
+      if (age >= 120) attention.push("The trading worker hasn't checked in for over 2 minutes — bots may be paused until it restarts.");
+      if (bad.length) attention.push(`${bad.length} background job${bad.length === 1 ? "" : "s"} had problems: ${bad.slice(0, 3).map(([n]) => n).join(", ")}.`);
+    }
   }
 
   if (attention.length) { out.push(`\n⚠️ Needs attention`); for (const a of attention) out.push(`• ${a}`); }

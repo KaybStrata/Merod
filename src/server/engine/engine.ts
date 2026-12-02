@@ -188,6 +188,7 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
     add("jurisdiction", await countryAllows(user.country, isStock ? "live_brokerage_trading" : "live_crypto_trading"), "Allowed in your jurisdiction");
     if (ctx.source !== "manual" && !ctx.userConfirmed) add("auto_real_money", flags.automated_real_money, "Automated real-money execution is disabled — manual approval required", "approval");
     add("not_demo", !asset.risk_flags.includes("demo_data"), "Demo assets cannot be traded with real money");
+    if (asset.asset_class === "option") add("options_paper_only", false, "Options are paper-only for now (priced with Black-Scholes; no options broker is connected)");
   }
   add("asset_class_permitted", perms.allowed_asset_classes.includes(asset.asset_class), `${asset.asset_class} trading permitted by your settings`);
   const sourcePerm = ctx.source === "prompt" ? perms.allow_ai_prompts : ctx.source === "bot" || ctx.source === "copy" || ctx.source === "auto" || ctx.source === "agent" || ctx.source === "signal" ? perms.allow_bots : ctx.source === "shortcut" ? perms.allow_shortcuts : true;
@@ -229,10 +230,12 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
     } else {
       const cands = (await candidateProviders(asset, account)).filter((c) => !intent.providerId || c.id === intent.providerId);
       add("provider_available", cands.length > 0, cands.length ? `Route via ${cands.map((c) => c.id).join(" / ")}` : "No connected, enabled execution provider supports this asset");
-      for (const c of cands) {
-        try { quote = await adapterById(c.id)!.quote(adapterContext(c.id, c.env, account), req); providerId = c.id; providerEnv = c.env; break; }
-        catch (e: any) { add(`quote_${c.id}`, false, `Quote failed on ${c.id}: ${e.message}`, "warn"); }
-      }
+      // Ask every candidate venue at once and take the best price (lowest to buy, highest to sell).
+      const quotes = await Promise.allSettled(cands.map((c) => adapterById(c.id)!.quote(adapterContext(c.id, c.env, account), req).then((qt) => ({ c, qt }))));
+      quotes.forEach((r, i) => { if (r.status === "rejected") add(`quote_${cands[i].id}`, false, `Quote failed on ${cands[i].id}: ${(r.reason as any)?.message ?? r.reason}`, "warn"); });
+      const ok = quotes.filter((r): r is PromiseFulfilledResult<any> => r.status === "fulfilled").map((r) => r.value);
+      ok.sort((x, y) => intent.side === "buy" ? Number(x.qt.price) - Number(y.qt.price) : Number(y.qt.price) - Number(x.qt.price));
+      if (ok[0]) { quote = ok[0].qt; providerId = ok[0].c.id; providerEnv = ok[0].c.env; }
       if (cands.length) add("quote_obtained", !!quote, quote ? `Quote from ${providerId}` : "No provider returned a valid quote");
     }
     if (quote) { quantity = quote.quantity; notional = intent.orderType === "market" ? quote.notionalUsd : notional; }

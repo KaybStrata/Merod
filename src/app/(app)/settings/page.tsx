@@ -189,6 +189,8 @@ function RiskTab({ data, refresh }: any) {
   const r = data.risk;
   const [v, setV] = useState({ max_order_usd: +r.max_order_usd, max_daily_spend_usd: +r.max_daily_spend_usd, max_daily_loss_usd: +r.max_daily_loss_usd, max_slippage_bps: +r.max_slippage_bps,
     min_liquidity_usd: +r.min_liquidity_usd, max_price_age_sec: +r.max_price_age_sec, block_risky_tokens: r.block_risky_tokens, trading_halted: r.trading_halted, never_block: !!r.never_block,
+    entry_filters: r.entry_filters !== false, coin_memory: r.coin_memory !== false, regime_aware: r.regime_aware !== false, news_aware: r.news_aware !== false, vol_sizing: r.vol_sizing !== false,
+    liquidity_pct: Number(r.liquidity_pct ?? 1), auto_pause_losers: !!r.auto_pause_losers, pause_after_losses: Number(r.pause_after_losses ?? 5),
     sell_only_in_profit: !!r.sell_only_in_profit, min_profit_pct: Number(r.min_profit_pct ?? 0.5) });
   const { save, busy } = useSave(refresh);
   const num = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: Number(e.target.value) });
@@ -209,6 +211,22 @@ function RiskTab({ data, refresh }: any) {
           <Input label="Max slippage (basis points)" type="number" value={v.max_slippage_bps} onChange={num("max_slippage_bps")} hint="100 bps = 1%" />
           <Input label="Min token liquidity (USD)" type="number" value={v.min_liquidity_usd} onChange={num("min_liquidity_usd")} />
           <Input label="Reject prices older than (seconds)" type="number" value={v.max_price_age_sec} onChange={num("max_price_age_sec")} />
+        </div>
+        <div className="mt-5 rounded-xl border border-line p-3">
+          <div className="text-[13px] font-semibold">Trade quality (bots)</div>
+          <p className="mb-2 text-[11.5px] text-muted">Checks every bot buy goes through. Each one skips or resizes a buy — it never stops prompts or your own orders.</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Toggle checked={!!v.entry_filters} onChange={(b) => setV({ ...v, entry_filters: b })} label="Entry filters: skip coins up 80%+ in 24h or flagged rug / honeypot / scam" />
+            <Toggle checked={!!v.coin_memory} onChange={(b) => setV({ ...v, coin_memory: b })} label="Coin memory: skip coins that lost on your last 3 sells" />
+            <Toggle checked={!!v.regime_aware} onChange={(b) => setV({ ...v, regime_aware: b })} label="Market regime: no new buys while the market crashes (BTC −8% / SPY −3%)" />
+            <Toggle checked={!!v.news_aware} onChange={(b) => setV({ ...v, news_aware: b })} label="News mood: skip buys on clearly bad news" />
+            <Toggle checked={!!v.vol_sizing} onChange={(b) => setV({ ...v, vol_sizing: b })} label="Volatility sizing: smaller buys on wild coins, bigger on steady ones" />
+            <Toggle checked={!!v.auto_pause_losers} onChange={(b) => setV({ ...v, auto_pause_losers: b })} label={`Auto-pause losers: pause a bot after ${v.pause_after_losses ?? 5} losing sells in a row`} />
+          </div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <Input label="Liquidity sizing: max % of a coin's liquidity per buy (0 = off)" type="number" value={v.liquidity_pct} onChange={num("liquidity_pct")} />
+            <Input label="Losing sells in a row before auto-pause" type="number" value={v.pause_after_losses} onChange={num("pause_after_losses")} />
+          </div>
         </div>
         <div className="mt-4"><Toggle checked={!!v.never_block} onChange={(b) => setV({ ...v, never_block: b })} label="Never block bots and prompts: limits, risk screening and approval waits can't stop them from buying and selling (paper orders bigger than your cash are resized to what you have). Manual orders, your emergency stop, your own skills and real-money legal checks still apply." /></div>
         <div className="mt-4"><Toggle checked={v.block_risky_tokens} onChange={(b) => setV({ ...v, block_risky_tokens: b })} label="Block or require approval for tokens with risk flags (new, unverified, low liquidity)" /></div>

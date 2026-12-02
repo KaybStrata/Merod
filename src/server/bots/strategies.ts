@@ -32,6 +32,7 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "dip_pct", label: "Buy on dip (%)", type: "number", default: 3 },
       { key: "take_profit_pct", label: "Sell at gain (%)", type: "number", default: 5 },
       { key: "stop_loss_pct", label: "Stop-loss (%) — optional", type: "number" },
+      { key: "trailing_stop_pct", label: "Trailing stop (%) — optional: once the gain target is hit, keep riding and sell when it falls this much from the top", type: "number" },
       { key: "repeat", label: "Rinse and repeat", type: "boolean", default: true },
       { key: "max_cycles", label: "Max cycles (blank = unlimited)", type: "number" },
     ],
@@ -48,6 +49,15 @@ export const STRATEGIES: StrategyDef[] = [
       if (st.phase === "holding") {
         const entry = st.entry ?? o.avgCost ?? o.price;
         const g = pct(o.price, entry);
+        // Trailing stop: once the gain target is reached, ride it up and sell when it drops trailing_stop_pct from the top.
+        if (Number(p.trailing_stop_pct) > 0) {
+          const peak = Math.max(Number(st.peak ?? entry), o.price);
+          const armed = st.trailArmed || g >= p.take_profit_pct;
+          const fromTop = pct(o.price, peak);
+          if (armed && fromTop <= -Number(p.trailing_stop_pct)) return { decision: { action: "sell", quantity: st.qty, reason: `Trailing stop: peaked at ${usdPx(peak)} (${moveTxt(pct(peak, entry))}), now ${usdPx(o.price)} — fell ${Math.abs(fromTop).toFixed(2)}% from the top (limit ${p.trailing_stop_pct}%)`, tag: `c${st.cycles}:ts` }, state: { ...st, phase: "sell_pending", peak, trailArmed: armed } };
+          if (p.stop_loss_pct && g <= -p.stop_loss_pct) return { decision: { action: "sell", quantity: st.qty, reason: `Stop-loss: bought at ${usdPx(entry)}, now ${usdPx(o.price)} (${moveTxt(g)}, limit down ${p.stop_loss_pct}%)`, tag: `c${st.cycles}:sl` }, state: { ...st, phase: "sell_pending" } };
+          return { decision: { action: "none", note: armed ? `Riding the gain: bought at ${usdPx(entry)}, top ${usdPx(peak)}, now ${usdPx(o.price)} (${moveTxt(g)}). Sells if it falls ${p.trailing_stop_pct}% from the top (${usdPx(peak * (1 - Number(p.trailing_stop_pct) / 100))}).` : `Holding: bought at ${usdPx(entry)}, now ${usdPx(o.price)} (${moveTxt(g)}). Starts trailing at up ${p.take_profit_pct}% (${usdPx(entry * (1 + p.take_profit_pct / 100))}).` }, state: { ...st, peak, trailArmed: armed } };
+        }
         if (g >= p.take_profit_pct) return { decision: { action: "sell", quantity: st.qty, reason: `Take-profit: bought at ${usdPx(entry)}, now ${usdPx(o.price)} (${moveTxt(g)}, target up ${p.take_profit_pct}%)`, tag: `c${st.cycles}:tp` }, state: { ...st, phase: "sell_pending" } };
         if (p.stop_loss_pct && g <= -p.stop_loss_pct) return { decision: { action: "sell", quantity: st.qty, reason: `Stop-loss: bought at ${usdPx(entry)}, now ${usdPx(o.price)} (${moveTxt(g)}, limit down ${p.stop_loss_pct}%)`, tag: `c${st.cycles}:sl` }, state: { ...st, phase: "sell_pending" } };
         return { decision: { action: "none", note: `Holding: bought at ${usdPx(entry)}, now ${usdPx(o.price)} (${moveTxt(g)}). Sells at ${usdPx(entry * (1 + p.take_profit_pct / 100))} (up ${p.take_profit_pct}%)${p.stop_loss_pct ? ` or stop-loss at ${usdPx(entry * (1 - p.stop_loss_pct / 100))} (down ${p.stop_loss_pct}%)` : "; no stop-loss set, so it waits for the target"}` }, state: st };

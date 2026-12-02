@@ -44,7 +44,8 @@ export async function tickDueBots(workerId: string, max = 50) {
                  WHEN 'every_15s' THEN 15 WHEN 'every_5m' THEN 300 WHEN 'every_15m' THEN 900 WHEN 'every_1h' THEN 3600 ELSE 60 END))
          ORDER BY last_tick_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
       RETURNING *`, [workerId, max]);
-  for (const b of bots) {
+  // Up to 8 bots at once, so a busy account's bots don't queue behind each other.
+  const one1 = async (b: any) => {
     try { await tickBot(b); }
     catch (e: any) {
       await log(b.id, "error", `Tick failed: ${e.message}`);
@@ -53,7 +54,9 @@ export async function tickDueBots(workerId: string, max = 50) {
     } finally {
       await q("UPDATE trading_bots SET last_tick_at=now(), lease_owner=NULL, lease_expires_at=NULL WHERE id=$1", [b.id]);
     }
-  }
+  };
+  const queue = [...bots];
+  await Promise.all(Array.from({ length: Math.min(8, queue.length) }, async () => { while (queue.length) await one1(queue.shift()!); }));
   return bots.length;
 }
 
@@ -162,8 +165,16 @@ async function executeDecision(b: any, a: any, d: Exclude<Decision, { action: "n
   if (!nb && b.max_trades_per_day != null && b.trades_today >= b.max_trades_per_day) { await log(b.id, "warning", `Max trades per day (${b.max_trades_per_day}) reached`); return { ok: false }; }
   // No bot budget, daily spend or daily loss caps (removed at the owner's request); the engine still checks real buying power.
   const cap = (x: unknown) => (Number(x) > 0 ? Number(x) : Infinity);
-  const notional = d.action === "buy" ? (d.notionalUsd ?? (d.quantity ?? 0) * a.last_price) : 0;
+  let notional = d.action === "buy" ? (d.notionalUsd ?? (d.quantity ?? 0) * a.last_price) : 0;
   if (d.action === "buy" && notional <= 0) { await log(b.id, "warning", "No amount configured"); return { ok: false }; }
+  // Trade quality (Settings → Trade quality): skip bad entries, size by volatility and liquidity.
+  if (d.action === "buy") {
+    const { preBuyCheck } = await import("../trade-quality");
+    const chk = await preBuyCheck(b.user_id, a, notional).catch(() => ({ notional, notes: [] as string[] } as any));
+    if (chk.skip) { await warnOnce(b.id, `${a.id}:q`, `Skipped buying ${a.symbol}: ${chk.skip}`); return { ok: false }; }
+    if (chk.notes.length) await log(b.id, "observation", `Buy ${a.symbol}: ${chk.notes.join("; ")}`);
+    notional = chk.notional;
+  }
   const intent: any = d.action === "buy"
     ? { asset: { assetId: a.id }, side: "buy", orderType: "market", notionalUsd: Math.min(notional, cap(b.max_position_usd)), accountId: b.account_id, maxSlippageBps: b.max_slippage_bps, timeInForce: "gtc" }
     : { asset: { assetId: a.id }, side: "sell", orderType: "market", ...(d.quantity ? { quantity: d.quantity } : { percentOfPosition: d.percent ?? 100 }), accountId: b.account_id, maxSlippageBps: b.max_slippage_bps, timeInForce: "gtc" };
@@ -173,6 +184,27 @@ async function executeDecision(b: any, a: any, d: Exclude<Decision, { action: "n
       userId: b.user_id, source: "bot", sourceRef: b.id, idempotencyKey: `bot:${b.id}:${a.id}:${d.tag}`, actor: { type: "bot", id: b.id },
       botLimits: { approvalRequired: b.approval_required, maxSlippageBps: b.max_slippage_bps, minLiquidityUsd: Number(b.min_liquidity_usd), maxPositionUsd: Number(b.max_position_usd), allowRisky: !!b.allow_risky },
     });
+    // Smart retry: a rejection with a fixable reason gets one retry (smaller size / wider slippage / fresh price).
+    if (["rejected", "failed"].includes(order.status) && !d.tag.endsWith(":r")) {
+      const why = String(order.status_reason ?? "");
+      const fix = /funds|available|cash/i.test(why) && d.action === "buy" ? { notionalUsd: Math.max(1, Number(intent.notionalUsd) / 2), note: "half the size" }
+        : /slippage/i.test(why) ? { maxSlippageBps: Math.min(5000, Number(intent.maxSlippageBps ?? 100) * 3), note: "wider slippage" }
+        : /stale|price/i.test(why) ? { fresh: true, note: "a fresh price" } : null;
+      if (fix) {
+        if ((fix as any).fresh) { const { refreshOnePrice } = await import("../market/prices"); await refreshOnePrice(a).catch(() => false); }
+        await log(b.id, "instruction", `Order rejected (${why.slice(0, 120)}) — retrying once with ${fix.note}`);
+        const retryIntent = { ...intent, ...("notionalUsd" in fix ? { notionalUsd: fix.notionalUsd } : {}), ...("maxSlippageBps" in fix ? { maxSlippageBps: fix.maxSlippageBps } : {}) };
+        const r2 = await place(retryIntent, {
+          userId: b.user_id, source: "bot", sourceRef: b.id, idempotencyKey: `bot:${b.id}:${a.id}:${d.tag}:r`, actor: { type: "bot", id: b.id },
+          botLimits: { approvalRequired: b.approval_required, maxSlippageBps: Number(retryIntent.maxSlippageBps ?? b.max_slippage_bps), minLiquidityUsd: Number(b.min_liquidity_usd), maxPositionUsd: Number(b.max_position_usd), allowRisky: !!b.allow_risky },
+        }).catch(() => null);
+        if (r2?.order && !["rejected", "failed", "cancelled", "expired"].includes(r2.order.status)) {
+          await q("UPDATE trading_bots SET trades_today=trades_today+1 WHERE id=$1", [b.id]);
+          await log(b.id, r2.order.status === "filled" ? "result" : "order", `Retry ${r2.order.status}`, { orderId: r2.order.id });
+          return { ok: true, order: r2.order };
+        }
+      }
+    }
     await q("UPDATE trading_bots SET trades_today=trades_today+1 WHERE id=$1", [b.id]);
     await log(b.id, order.status === "filled" ? "result" : "order", `Order ${order.status}${order.status_reason ? `: ${order.status_reason}` : ""}`, { orderId: order.id, qty: order.filled_quantity, price: order.avg_fill_price });
     // A cancelled or expired order (e.g. an old one handed back for the same key) is not a success: the bot retries with a fresh key.
@@ -195,6 +227,8 @@ async function reconcileSwing(b: any, state: any, multi: boolean) {
     }
     const cycles = (state.cycles ?? 0) + 1;
     const p = b.params;
+    // Auto-pause losers (if switched on): N losing sells in a row pauses the bot.
+    void import("../trade-quality").then((m) => m.afterSellCheck(b)).catch(() => {});
     await log(b.id, "result", `Exit filled @ ${Number(o.avg_fill_price).toPrecision(6)} — cycle ${cycles} complete`);
     if (!p.repeat || (p.max_cycles && cycles >= p.max_cycles)) {
       await log(b.id, "control", p.repeat ? `Reached max cycles (${p.max_cycles})` : "Single cycle complete");
