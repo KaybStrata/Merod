@@ -66,3 +66,11 @@ test("A/B variants: 'make 3 variants of <bot>' clones it at half size; the best 
   assert.equal(Number((await one<any>("SELECT params FROM trading_bots WHERE id=$1", [win]))!.params.amount_usd), 100, "winner back to full size");
   assert.equal((await one<any>("SELECT status FROM trading_bots WHERE id=$1", [b.id]))!.status, "paused", "the others are paused");
 });
+
+test("never block: quality skips become notes and the buy still goes ahead", async () => {
+  const u = await newUser();
+  await q("UPDATE risk_settings SET never_block=true, news_aware=false, regime_aware=false WHERE user_id=$1", [u]); clearQualityCache(u);
+  const r = await preBuyCheck(u, asset({ change_24h: 120 }), 100);
+  assert.equal(r.skip, undefined);
+  assert.ok(r.notes.some((n) => /not blocking.*already up 120%/.test(n)));
+});

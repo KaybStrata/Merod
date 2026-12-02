@@ -19,7 +19,7 @@ const qCache = new Map<string, { at: number; v: Quality }>();
 export async function getQuality(userId: string): Promise<Quality> {
   const c = qCache.get(userId);
   if (c && Date.now() - c.at < 30_000) return c.v;
-  const r = await one<any>("SELECT entry_filters, coin_memory, regime_aware, news_aware, vol_sizing, liquidity_pct, auto_pause_losers, pause_after_losses FROM risk_settings WHERE user_id=$1", [userId]).catch(() => null);
+  const r = await one<any>("SELECT never_block, entry_filters, coin_memory, regime_aware, news_aware, vol_sizing, liquidity_pct, auto_pause_losers, pause_after_losses FROM risk_settings WHERE user_id=$1", [userId]).catch(() => null);
   const v: Quality = r ? { ...DEFAULTS, ...Object.fromEntries(Object.entries(r).filter(([, x]) => x != null)), liquidity_pct: Number(r.liquidity_pct ?? 1), pause_after_losses: Number(r.pause_after_losses ?? 5) } as Quality : DEFAULTS;
   qCache.set(userId, { at: Date.now(), v });
   return v;
@@ -69,6 +69,12 @@ async function coinLosing(userId: string, assetId: string) {
 
 /** Before a bot buy: skip it (with a reason) or return the adjusted dollar size. */
 export async function preBuyCheck(userId: string, a: any, notional: number): Promise<{ skip?: string; notional: number; notes: string[] }> {
+  const r = await preBuyCheckRaw(userId, a, notional);
+  // "Never block" (Settings): nothing stops a bot from trading — a skip becomes a note and the buy goes ahead.
+  if (r.skip && (await getQuality(userId) as any).never_block) return { notional: r.notional, notes: [...r.notes, `Heads-up (not blocking): ${r.skip}`] };
+  return r;
+}
+async function preBuyCheckRaw(userId: string, a: any, notional: number): Promise<{ skip?: string; notional: number; notes: string[] }> {
   const qy = await getQuality(userId);
   const notes: string[] = [];
   const chg = a.change_24h != null ? Number(a.change_24h) : null;

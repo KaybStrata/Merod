@@ -125,12 +125,34 @@ export async function refreshOnePrice(a: AssetRow): Promise<boolean> {
     const ctx = contextFor("dexscreener", "production");
     const pairs = await readJson(await ctx.fetch(`https://api.dexscreener.com/tokens/v1/${DEX_CHAIN[a.venue]}/${a.identifier}`), "dexscreener");
     const best = (pairs as any[]).filter((p) => p.baseToken?.address?.toLowerCase() === a.identifier.toLowerCase()).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
-    if (!best || !(Number(best.priceUsd) > 0)) return false;
+    if (!best || !(Number(best.priceUsd) > 0)) return a.venue === "solana" ? jupiterPrice(a) : false;
     await q(`UPDATE assets SET last_price=$2, change_24h=$3, volume_24h=$4, liquidity_usd=$5, market_cap=$6, price_source='dexscreener', price_updated_at=now() WHERE id=$1`,
       [a.id, Number(best.priceUsd), best.priceChange?.h24 ?? 0, best.volume?.h24 ?? null, best.liquidity?.usd ?? null, best.marketCap ?? best.fdv ?? null]);
     await recordTick(a.id, Number(best.priceUsd), "dexscreener");
     return true;
-  } catch (e: any) { dexBackoff(e, "one_price"); return false; }
+  } catch (e: any) { dexBackoff(e, "one_price"); return a.venue === "solana" ? jupiterPrice(a) : false; }
+}
+
+/**
+ * Backup price for Solana coins DEX Screener has no pair for (pump.fun bonding-curve coins, delisted pairs): Jupiter's
+ * keyless Price v3. Without it a held coin can sit "price is 2 days old" forever and its bot can't sell it.
+ */
+let jupNext = 0;
+export async function jupiterPrice(a: AssetRow): Promise<boolean> {
+  if (Date.now() < jupNext) return false;
+  jupNext = Date.now() + 2100; // keyless tier: 0.5 requests/second
+  try {
+    const key = process.env.JUPITER_API_KEY;
+    const r = await fetch(`https://api.jup.ag/price/v3?ids=${a.identifier}`, { headers: key ? { "x-api-key": key } : {}, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return false;
+    const j: any = await r.json();
+    const px = Number(j?.[a.identifier]?.usdPrice);
+    if (!(px > 0)) return false;
+    const chg = j?.[a.identifier]?.priceChange24h;
+    await q(`UPDATE assets SET last_price=$2, change_24h=COALESCE($3, change_24h), price_source='jupiter', price_updated_at=now() WHERE id=$1`, [a.id, px, Number.isFinite(Number(chg)) ? Number(chg) : null]);
+    await recordTick(a.id, px, "jupiter");
+    return true;
+  } catch { return false; }
 }
 
 /**
@@ -149,7 +171,7 @@ export async function refreshHotPrices(): Promise<number> {
   const ctx = contextFor("dexscreener", "production");
   const byChain = new Map<string, AssetRow[]>();
   for (const a of assets) byChain.set(a.venue, [...(byChain.get(a.venue) ?? []), a]);
-  const moved: string[] = [];
+  const moved: string[] = [], noPair: AssetRow[] = [];
   for (const [chain, list] of byChain) {
     for (let i = 0; i < list.length; i += 30) {
       const chunk = list.slice(i, i + 30);
@@ -158,7 +180,7 @@ export async function refreshHotPrices(): Promise<number> {
       catch (e: any) { if (dexBackoff(e, "hot_prices")) return moved.length; continue; }
       for (const a of chunk) {
         const best = (pairs as any[]).filter((p) => p.baseToken?.address?.toLowerCase() === a.identifier.toLowerCase()).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
-        if (!best || !(Number(best.priceUsd) > 0)) continue;
+        if (!best || !(Number(best.priceUsd) > 0)) { if (chain === "solana") noPair.push(a); continue; }
         const px = Number(best.priceUsd);
         await q(`UPDATE assets SET last_price=$2, change_24h=$3, volume_24h=$4, liquidity_usd=$5, market_cap=$6, price_source='dexscreener', price_updated_at=now() WHERE id=$1`,
           [a.id, px, best.priceChange?.h24 ?? 0, best.volume?.h24 ?? null, best.liquidity?.usd ?? null, best.marketCap ?? best.fdv ?? null]);
@@ -166,6 +188,8 @@ export async function refreshHotPrices(): Promise<number> {
       }
     }
   }
+  // Coins DEX Screener has no pair for: Jupiter backup price for the stalest one each pass (keyless rate limit).
+  if (noPair[0] && await jupiterPrice(noPair[0])) moved.push(noPair[0].id);
   // Event-driven: bots on a coin that just moved check right away instead of waiting for their schedule.
   if (moved.length) await q("UPDATE trading_bots SET last_tick_at = NULL WHERE status='running' AND asset_ids && $1::uuid[] AND (lease_expires_at IS NULL OR lease_expires_at < now())", [moved]).catch(() => {});
   dexOk();
