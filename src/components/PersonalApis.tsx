@@ -4,6 +4,7 @@ import { Building2, Bitcoin, Link2, Database, UserRound, ArrowDown, Wallet } fro
 import { useApi } from "@/lib/api";
 import { useShell } from "@/components/shell/context";
 import { cx } from "@/components/ui";
+import { MoneyBadge, moneyKind } from "@/components/MoneyBadge";
 
 const GROUPS = [
   { title: "Stock brokers", icon: Building2, cats: ["stock_execution"] },
@@ -52,8 +53,8 @@ export function PersonalApis() {
               <ul className="space-y-1">
                 {list.map((e) => { const [l, cls] = ST[e.status] ?? [e.status, "bg-panel-2 text-muted"]; return (
                   <li key={`${e.provider_id}${e.environment}`} className="flex items-center justify-between gap-2 text-[12.5px]">
-                    <span className="truncate">{e.provider?.name ?? e.provider_id} <span className="text-[11px] text-faint">{e.environment === "sandbox" ? "paper / sandbox" : "live"}</span></span>
-                    <span className={cx("shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium", cls)}>{l}</span>
+                    <span className="truncate">{e.provider?.name ?? e.provider_id}</span>
+                    <span className="flex shrink-0 items-center gap-1.5"><MoneyBadge kind={moneyKind(e.provider?.category, e.environment)} short /><span className={cx("rounded-md px-1.5 py-0.5 text-[10.5px] font-medium", cls)}>{l}</span></span>
                   </li>
                 ); })}
                 {!list.length && <li className="text-[11.5px] text-faint">No keys yet.</li>}
@@ -65,7 +66,7 @@ export function PersonalApis() {
       <div className="mt-3 rounded-xl border border-line bg-bg-2/50 p-3">
         <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><Wallet className="size-4 text-up" /> Connected trading accounts</div>
         {accounts.length ? (
-          <ul className="grid gap-1 sm:grid-cols-2">{accounts.map((a) => <li key={a.id} className="flex items-center justify-between gap-2 text-[12.5px]"><span className="truncate">{a.label}</span><span className={cx("shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px]", a.environment === "sandbox" ? "bg-panel-2 text-muted" : "bg-down-soft text-down")}>{a.environment === "sandbox" ? "Paper" : "Real money"}</span></li>)}</ul>
+          <ul className="grid gap-1 sm:grid-cols-2">{accounts.map((a) => <li key={a.id} className="flex items-center justify-between gap-2 text-[12.5px]"><span className="truncate">{a.label}</span><MoneyBadge kind={a.environment === "sandbox" ? "paper" : "real"} /></li>)}</ul>
         ) : <p className="text-[11.5px] text-faint">No accounts connected yet. After your keys pass the check, connect the account on <Link href="/wallet" className="underline">Wallet & Funds</Link> (or with the Connect button in any trade box).</p>}
       </div>
       <a href="#my-keys" className="mt-3 inline-flex items-center gap-1 text-[12px] text-up hover:underline"><ArrowDown className="size-3.5" /> Add or edit my keys below</a>

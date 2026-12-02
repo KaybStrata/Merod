@@ -8,6 +8,7 @@ import { PersonalApis } from "@/components/PersonalApis";
 import { useShell, usePageTitle } from "@/components/shell/context";
 import { UserRound } from "lucide-react";
 import { Card } from "@/components/ui";
+import { MoneyLegend } from "@/components/MoneyBadge";
 
 const SECTIONS = [
   { id: "services", title: "AI & data services (Claude, ChatGPT, Birdeye, Helius…)", icon: Sparkles, note: "Claude and ChatGPT read your prompts. Birdeye shows which wallets are trading (World trades → Who's trading). Helius lets copy bots follow Solana wallets. Pick your AI model on the AI keys tab." },
@@ -30,6 +31,7 @@ export default function BrokerKeysPage() {
       <div>
         <p className="mt-1 max-w-3xl text-sm text-muted">Two separate sets of keys: <b className="text-text">Merod&apos;s platform APIs</b>, which serve Merod and all its users, and <b className="text-text">your own trading APIs</b>, which only ever trade your personal accounts.</p>
       </div>
+      <MoneyLegend />
       <PlatformApis />
       <PersonalApis />
       <h2 id="my-keys" className="flex scroll-mt-24 items-center gap-2 pt-2 text-[1.1rem] font-semibold"><UserRound className="size-5 text-up" /> {owner ? "Add or edit my personal keys" : "Add or edit my keys"}</h2>
@@ -52,7 +54,9 @@ export default function BrokerKeysPage() {
           <Card title="What the labels mean">
             <ul className="space-y-1.5 text-xs text-muted">
               <li><b className="text-text">PERSONAL</b>: your own verified account.</li>
-              <li><b className="text-text">SANDBOX</b>: test or simulated trading only.</li>
+              <li><b className="text-[#8fbcff]">🧪 PAPER</b>: sandbox keys, practice money only.</li>
+              <li><b className="text-warn">💵 REAL MONEY</b>: live keys, your actual funds.</li>
+              <li><b className="text-text">DATA</b>: prices, news or AI. Can&apos;t move money.</li>
               <li><b className="text-text">KEY / PUBLIC</b>: a developer key or open SDK.</li>
               <li><b className="text-text">REQUEST</b>: the provider must approve your API access first.</li>
               <li><b className="text-warn">keys only</b>: Merod stores and checks the keys, but can&apos;t send orders through that provider yet.</li>

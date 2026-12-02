@@ -5,6 +5,7 @@ import { KeyRound, ExternalLink, CheckCircle2, XCircle, Trash2, ShieldCheck, Che
 import { api, useApi } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { Badge, Button, Card, Empty, Pills, Skeleton, cx, useToast } from "@/components/ui";
+import { MoneyBadge, MoneyBanner, moneyKind } from "@/components/MoneyBadge";
 
 const CATEGORY: Record<string, string> = {
   market_data: "Market data", blockchain_infra: "Blockchain infrastructure", wallet: "Wallets", crypto_execution: "On-chain swaps", crypto_exchange: "Crypto exchange", ai: "AI", stock_execution: "Brokerage",
@@ -77,19 +78,24 @@ function ProviderKeys({ p, keys, onChange }: { p: any; keys: any[]; onChange: ()
         </span>
         {p.directory?.access && <Badge className="hidden sm:inline-flex" title="Access type from the Merod API directory">{p.directory.access}</Badge>}
         {p.routing === false && TRADING.has(p.category) && <Badge tone="warn" title={`Merod saves and checks your ${p.name} keys, but placing orders through ${p.name} isn't built yet.`}>keys only</Badge>}
+        {/* Which money each saved key touches: paper (sandbox) or real (live); data keys can't move money. */}
+        {TRADING.has(p.category)
+          ? [...new Set(keys.map((k) => k.environment))].map((e) => <MoneyBadge key={e} kind={moneyKind(p.category, e)} className="hidden sm:inline-flex" />)
+          : keys.length > 0 && <MoneyBadge kind="data" short className="hidden sm:inline-flex" />}
         {keys.length > 0 && <Badge tone={anyConnected ? "up" : keys.some((k) => k.status === "error") ? "down" : "accent"}>{anyConnected ? "Connected" : keys.some((k) => k.status === "error") ? "Error" : "Saved · untested"}</Badge>}
       </button>
       {open && (
         <div className="space-y-3 border-t border-line px-3 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {p.environments.length > 1
-              ? <Pills size="sm" value={env} onChange={(v) => { setEnv(v); setResult(null); }} options={p.environments.map((e: string) => ({ value: e, label: e === "sandbox" ? "Sandbox / paper" : "Production" }))} />
-              : <span className="text-xs text-faint">{env}</span>}
+              ? <Pills size="sm" value={env} onChange={(v) => { setEnv(v); setResult(null); }} options={p.environments.map((e: string) => ({ value: e, label: TRADING.has(p.category) ? (e === "sandbox" ? "🧪 Paper / sandbox" : "💵 Real money (live)") : e === "sandbox" ? "Sandbox" : "Production" }))} />
+              : <MoneyBadge kind={moneyKind(p.category, env)} />}
             <span className="flex gap-3 text-xs">
               <a href={p.signupUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent-2 hover:underline">Get a key <ExternalLink className="size-3" /></a>
               <a href={p.docsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent-2 hover:underline">Docs <ExternalLink className="size-3" /></a>
             </span>
           </div>
+          <MoneyBanner kind={moneyKind(p.category, env)} provider={p.name} />
           {p.credentials.map((c: any) => {
             const saved = envKeys.find((k) => k.name === c.name);
             return (

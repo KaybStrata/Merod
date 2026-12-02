@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Building2, Bitcoin, Link2, Database, Plug, ArrowRight, Landmark, Plus, X, ExternalLink } from "lucide-react";
 import { useApi } from "@/lib/api";
 import { cx } from "@/components/ui";
+import { MoneyBadge, TRADING_CATS } from "@/components/MoneyBadge";
 
 const GROUPS = [
   { title: "Stock brokers", icon: Building2, cats: ["stock_execution"], why: "Needed for real-money stock trades (paper works without one)." },
@@ -79,7 +80,7 @@ export function PlatformApis() {
                   {shown.map((p) => { const b = best(p); const [l, cls] = LABEL[b?.status ?? "not_configured"] ?? LABEL.not_configured; return (
                     <li key={p.id} className="flex items-center justify-between gap-2 text-[12.5px]">
                       <span className="truncate">{p.name}</span>
-                      <span className="flex shrink-0 items-center gap-1.5">{b?.stats?.requests_24h > 0 && <span className="text-[10px] text-faint">{b.stats.requests_24h} calls/24h</span>}<span className={cx("rounded-md px-1.5 py-0.5 text-[10.5px] font-medium", cls)}>{l}</span></span>
+                      <span className="flex shrink-0 items-center gap-1.5">{b?.stats?.requests_24h > 0 && <span className="text-[10px] text-faint">{b.stats.requests_24h} calls/24h</span>}{TRADING_CATS.has(p.category) && (RANK[b?.status] ?? 0) >= 3 && <MoneyBadge kind={b?.environment === "sandbox" ? "paper" : "real"} />}<span className={cx("rounded-md px-1.5 py-0.5 text-[10.5px] font-medium", cls)}>{l}</span></span>
                     </li>
                   ); })}
                   {!shown.length && <li className="text-[11.5px] text-faint">None set up.</li>}
