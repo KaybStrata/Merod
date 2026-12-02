@@ -8,33 +8,60 @@ import { cx } from "@/components/ui";
 
 const fmt = (n: number) => `${n >= 0 ? "+" : "−"}$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2, minimumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2 })}`;
 
-/** The grid: real profit (sold trades only) for each source × time frame. */
+const money = (n: number) => `$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2, minimumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2 })}`;
+
+/**
+ * The grid: the whole truth for each source × time frame. Big number = net of sold trades; under it, what the winners
+ * made and what the losers lost, so a small net never hides a big loss. Open positions (not sold) are shown below.
+ */
 export function ProfitMapGrid() {
   const { data, refresh } = useApi<any>("/api/pnl/map", { refreshMs: 15_000 });
   const kick = useRef(0);
   useRealtime((e) => { if (e.type === "fill" && Date.now() - kick.current > 5000) { kick.current = Date.now(); refresh(); } });
   if (!data) return <div className="p-4 text-[12px] text-faint">Loading…</div>;
   const frames: string[] = data.frames;
+  const allRow = data.rows.find((r: any) => r.key === "all");
+  const life = allRow?.cells[allRow.cells.length - 1];
+  const h = data.held;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] border-separate border-spacing-1 text-[11.5px]">
+      {life && life.sold > 0 && (
+        <div className="mb-2 rounded-lg border border-line bg-panel/50 px-3 py-2 text-[12px] leading-relaxed text-muted">
+          <b className="text-text">All time, sold trades:</b> winners made <b className="text-up">+{money(life.gains)}</b> on {life.wins} sell{life.wins === 1 ? "" : "s"}, losers lost <b className="text-down">−{money(life.losses)}</b> on {life.losers} sell{life.losers === 1 ? "" : "s"}
+          {life.fees > 0 && <>, fees <b className="text-down">−{money(life.fees)}</b> (already taken out)</>} → net <b className={life.profit >= 0 ? "text-up" : "text-down"}>{fmt(life.profit)}</b>.
+        </div>
+      )}
+      <table className="w-full min-w-[720px] border-separate border-spacing-1 text-[11.5px]">
         <thead><tr><th className="text-left text-[10.5px] font-medium text-faint">Source</th>{frames.map((f) => <th key={f} className="text-[10.5px] font-medium text-faint">{f}</th>)}</tr></thead>
         <tbody>
           {data.rows.map((r: any) => (
             <tr key={r.key}>
               <td className={cx("whitespace-nowrap pr-2 font-medium", r.key === "all" ? "text-[#39ff14]" : "text-text")}>{r.label}</td>
               {r.cells.map((c: any, i: number) => (
-                <td key={i} title={`${r.label}, ${frames[i]}: ${c.sold} sold trade${c.sold === 1 ? "" : "s"}`}
-                  className={cx("num rounded px-1.5 py-1 text-center font-semibold", c.sold === 0 ? "bg-panel/40 text-faint" : c.profit > 0 ? "bg-up/10 text-up" : c.profit < 0 ? "bg-down/10 text-down" : "bg-panel/60 text-muted",
+                <td key={i} title={c.sold === 0 ? `${r.label}, ${frames[i]}: nothing sold in this window, so no profit or loss yet` :
+                    `${r.label}, ${frames[i]}: ${c.sold} sold trade${c.sold === 1 ? "" : "s"}\n• ${c.wins} winner${c.wins === 1 ? "" : "s"} made +${money(c.gains)}\n• ${c.losers} loser${c.losers === 1 ? "" : "s"} lost −${money(c.losses)}${c.fees > 0 ? `\n• fees −${money(c.fees)} (already taken out)` : ""}\n= net ${fmt(c.profit)}`}
+                  className={cx("num rounded px-1.5 py-1 text-center", c.sold === 0 ? "bg-panel/40 text-faint" : c.profit > 0 ? "bg-up/10" : c.profit < 0 ? "bg-down/10" : "bg-panel/60",
                     r.key === "all" && "ring-1 ring-[#39ff14]/30")}>
-                  {c.sold === 0 ? "—" : fmt(c.profit)}
+                  {c.sold === 0 ? "—" : (
+                    <>
+                      <div className={cx("font-semibold", c.profit > 0 ? "text-up" : c.profit < 0 ? "text-down" : "text-muted")}>{fmt(c.profit)}</div>
+                      {(c.gains !== 0 || c.losses !== 0) && <div className="text-[9.5px] leading-tight"><span className="text-up">+{money(c.gains)}</span> <span className="text-down">−{money(c.losses)}</span></div>}
+                    </>
+                  )}
                 </td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="mt-1 text-[10.5px] text-faint">Real profit only: what sold trades made or lost. Coins and stocks you still hold aren't counted. Hover a cell for how many trades it covers.</p>
+      {h && h.positions > 0 && (
+        <div className="mt-2 rounded-lg border border-line bg-panel/50 px-3 py-2 text-[12px] leading-relaxed text-muted">
+          <b className="text-text">Still held (not sold, so not in the grid above):</b> {h.positions - h.stuck} position{h.positions - h.stuck === 1 ? "" : "s"} cost {money(h.cost)}, worth {money(h.value)} now →{" "}
+          <b className={h.unrealized >= 0 ? "text-up" : "text-down"}>{fmt(h.unrealized)}</b> if sold now (<span className="text-up">+{money(h.up)}</span> on the ones up, <span className="text-down">−{money(h.down)}</span> on the ones down).
+          {h.stuck > 0 && <> <span className="text-warn">{h.stuck} more ({money(h.stuckCost)} paid) have a price over 6 hours old, so their real value is unknown and could be much lower.</span></>}
+        </div>
+      )}
+      <p className="mt-1 text-[10.5px] text-faint">Big number = net of trades sold in that window. Small numbers = what the winners made (+) and the losers lost (−). Fees are already taken out. Hover any cell for the full breakdown.</p>
     </div>
   );
 }

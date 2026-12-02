@@ -340,12 +340,16 @@ function ProfitFrames({ seconds, label }: { seconds: number | null; label: strin
   return (
     <div className="rounded-md border border-[#39ff14]/30 bg-[#39ff14]/5 p-2">
       <div className="text-[11px] font-semibold text-[#39ff14]">Profit made — sold trades only (no coin/stock value)</div>
-      {sel && <p className="mt-0.5 text-[11.5px]">Last {label}: <b className={sel.profit >= 0 ? "text-up" : "text-down"}>{sel.profit >= 0 ? "+" : "−"}{usd(Math.abs(sel.profit))}</b> from {sel.sold} sold trade{sel.sold === 1 ? "" : "s"} ({sel.won} won).</p>}
+      {sel && (sel.sold === 0
+        ? <p className="mt-0.5 text-[11.5px]">Last {label}: nothing was sold, so no profit or loss yet (coins still held aren&apos;t counted here).</p>
+        : <p className="mt-0.5 text-[11.5px]">Last {label}: net <b className={sel.profit >= 0 ? "text-up" : "text-down"}>{sel.profit >= 0 ? "+" : "−"}{usd(Math.abs(sel.profit))}</b> from {sel.sold} sold trade{sel.sold === 1 ? "" : "s"}: {sel.won} winner{sel.won === 1 ? "" : "s"} made <b className="text-up">+{usd(sel.gains ?? 0)}</b>, {sel.lost ?? 0} loser{sel.lost === 1 ? "" : "s"} lost <b className="text-down">−{usd(Math.abs(sel.losses ?? 0))}</b>.</p>)}
       <div className="mt-1 grid grid-cols-3 gap-1 sm:grid-cols-5">
         {frames.filter((f) => f.label !== "selected").map((f) => (
-          <div key={f.label} className={cx("rounded px-1.5 py-1 text-center", sel === f ? "bg-[#39ff14]/15 ring-1 ring-[#39ff14]/50" : "bg-panel/60")} title={`${f.sold} sold trades, ${f.won} won`}>
+          <div key={f.label} className={cx("rounded px-1.5 py-1 text-center", sel === f ? "bg-[#39ff14]/15 ring-1 ring-[#39ff14]/50" : "bg-panel/60")}
+            title={f.sold === 0 ? `${f.label}: nothing sold, so no profit or loss yet` : `${f.label}: ${f.sold} sold trades\n• ${f.won} winners made +${usd(f.gains ?? 0)}\n• ${f.lost ?? 0} losers lost −${usd(Math.abs(f.losses ?? 0))}\n= net ${f.profit >= 0 ? "+" : "−"}${usd(Math.abs(f.profit))}`}>
             <div className="text-[10px] text-faint">{f.label}</div>
-            <div className={cx("num text-[11.5px] font-semibold", f.profit > 0 ? "text-up" : f.profit < 0 ? "text-down" : "text-muted")}>{f.profit >= 0 ? "+" : "−"}{usd(Math.abs(f.profit))}</div>
+            <div className={cx("num whitespace-nowrap text-[11.5px] font-semibold", f.profit > 0 ? "text-up" : f.profit < 0 ? "text-down" : "text-muted")}>{f.sold === 0 ? "—" : `${f.profit >= 0 ? "+" : "−"}${usd(Math.abs(f.profit))}`}</div>
+            {f.sold > 0 && <div className="num whitespace-nowrap text-[9.5px] leading-tight"><span className="text-up">+{usd(f.gains ?? 0)}</span> <span className="text-down">−{usd(Math.abs(f.losses ?? 0))}</span></div>}
           </div>
         ))}
       </div>
