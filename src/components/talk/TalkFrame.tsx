@@ -14,6 +14,7 @@ import { TalkTabs } from "./TalkTabs";
 import { api, useApi } from "@/lib/api";
 import { Button, Modal, cx, useToast } from "@/components/ui";
 import { SummaryPanel } from "./SummaryPanel";
+import { ProfitMapButton } from "@/components/ProfitMap";
 
 type Conv = { id: string; title: string | null; created_at: string; last_at: string | null };
 const GROUPS = ["Today", "Yesterday", "This week", "Earlier"] as const;
@@ -148,6 +149,7 @@ function TalkTopBar({ onMenu }: { onMenu: () => void }) {
       </div>
       <TalkActivity />
       <MapLink onOpen={() => openFloat("map")} />
+      <ProfitMapButton />
       <ModeSwitch force />
       <span className={cx("rounded-md border px-2 py-1 text-[10px] font-bold tracking-wider", live || user.tradingMode === "live" ? "border-down/40 bg-down-soft text-down" : "border-warn/40 bg-warn-soft text-warn")}
         title="Shown only. Change real-money trading in Classic mode.">{live ? "REAL MONEY ON" : user.tradingMode === "live" ? "LIVE" : "PAPER"}</span>

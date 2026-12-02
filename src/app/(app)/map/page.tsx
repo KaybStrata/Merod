@@ -254,11 +254,19 @@ function MapEditor() {
           <div className="absolute left-3 right-3 top-3 z-10 flex flex-wrap items-center gap-2">
             <MapIcon className="size-4 text-accent-2" />
             <input value={name} onChange={(e) => setName(e.target.value)} className="w-44 rounded-md border border-transparent bg-transparent px-1 py-0.5 text-[14px] font-semibold outline-none hover:border-line focus:border-accent/60" />
-            <select value={mapId ?? ""} onChange={(e) => load(e.target.value)} className="rounded-lg border border-line bg-bg-2 px-2 py-1 text-[12px]">
-              {maps.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.node_count})</option>)}
-            </select>
-            <button onClick={async () => { const n = prompt("Name the new map", "New map"); if (!n) return; const r = await api("/api/map", { method: "POST", json: { name: n } }); load(r.map.id); }} className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[12px] text-muted hover:text-text"><Plus className="size-3.5" />New map</button>
-            {maps.length > 1 && <button onClick={async () => { if (!mapId || !confirm(`Delete map “${name}”? Bots, agents, skills and points themselves are not deleted.`)) return; await api(`/api/map/${mapId}`, { method: "DELETE" }); load(); }} className="rounded-lg border border-line p-1.5 text-faint hover:text-down" title="Delete this map"><Trash2 className="size-3.5" /></button>}
+            {/* Map tabs: as many maps as you like. Click to switch, double-click to rename, ✕ to delete, + for a new one. */}
+            <div className="flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-bg-2/70 p-0.5" role="tablist" aria-label="Maps">
+              {maps.map((m) => (
+                <span key={m.id} role="tab" aria-selected={m.id === mapId} className={cx("group flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[12px]", m.id === mapId ? "bg-panel-2 text-text" : "text-muted hover:text-text")}>
+                  <button onClick={async () => { if (m.id === mapId) return; if (saved !== "saved") await flush().catch(() => {}); load(m.id); }} title={`${m.name} · ${m.node_count} items (double-click to rename)`}
+                    onDoubleClick={async () => { const n = prompt("Rename map", m.name); if (!n || n === m.name) return; await api(`/api/map/${m.id}`, { method: "PATCH", json: { name: n.slice(0, 80) } }); if (m.id === mapId) setName(n.slice(0, 80)); setMaps((all) => all.map((x) => (x.id === m.id ? { ...x, name: n.slice(0, 80) } : x))); }}
+                    className="max-w-[140px] truncate">{m.id === mapId ? name || m.name : m.name}<span className="ml-1 text-[10px] text-faint">{m.node_count}</span></button>
+                  {maps.length > 1 && <button onClick={async () => { if (!confirm(`Delete map “${m.name}”? Bots, agents, skills and points themselves are not deleted.`)) return; await api(`/api/map/${m.id}`, { method: "DELETE" }); load(m.id === mapId ? undefined : mapId ?? undefined); }}
+                    className="rounded text-faint opacity-0 hover:text-down group-hover:opacity-100" title="Delete this map" aria-label={`Delete ${m.name}`}><X className="size-3" /></button>}
+                </span>
+              ))}
+              <button onClick={async () => { if (saved !== "saved") await flush().catch(() => {}); const r = await api("/api/map", { method: "POST", json: { name: `Map ${maps.length + 1}` } }); load(r.map.id); }} className="flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[12px] text-muted hover:bg-panel-2 hover:text-text" title="New map tab"><Plus className="size-3.5" /></button>
+            </div>
             <span className="text-[11px] text-faint">{saved === "saved" ? "Saved" : saved === "saving" ? "Saving…" : "Unsaved changes"}</span>
             <button onClick={() => setShowPal((v) => !v)} className={cx("inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[12px]", showPal ? "border-accent/50 text-accent-2" : "border-line text-muted hover:text-text")} title="Show or hide the list of bots, agents, skills and points"><Plus className="size-3.5" />{showPal ? "Hide items" : "Add items"}</button>
             {!history && <button onClick={() => { setHistory(true); try { localStorage.setItem("merod-map-history", "1"); } catch { /* ignore */ } }} className="ml-auto inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[12px] text-muted hover:text-text"><History className="size-3.5" />History & advice</button>}

@@ -34,8 +34,6 @@ export async function getMap(userId: string, id?: string | null) {
   return m;
 }
 export async function createMap(userId: string, name: string) {
-  const n = await one<{ n: number }>("SELECT count(*)::int AS n FROM strategy_maps WHERE user_id=$1", [userId]);
-  if ((n?.n ?? 0) >= 50) throw new HttpError(400, "You can have up to 50 maps.");
   return one<any>("INSERT INTO strategy_maps (user_id, name) VALUES ($1,$2) RETURNING *", [userId, name.slice(0, 80) || "New map"]);
 }
 export async function saveMap(userId: string, id: string, b: { name?: string; nodes?: MapNode[]; edges?: MapEdge[]; viewport?: unknown }) {
