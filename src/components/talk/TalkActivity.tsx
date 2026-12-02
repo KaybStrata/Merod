@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Activity, X, Brain, Target, CheckCircle2, AlertTriangle, BarChart3, Gauge } from "lucide-react";
+import { Activity, X, Maximize2, Minimize2, Brain, Target, CheckCircle2, AlertTriangle, BarChart3, Gauge } from "lucide-react";
 import { api, useApi } from "@/lib/api";
 import { capFeed } from "@/lib/feed";
 import { ItemHeader, type FeedCoin } from "@/components/activity/ItemHeader";
@@ -48,6 +48,9 @@ export function TalkActivity() {
   const convRef = useRef(effConv); convRef.current = effConv;
   const [items, setItems] = useState<Item[]>([]);
   const [src, setSrc] = useState("all");
+  // Wide view: the panel opens out — P&L and filters stay on the left, the activity list gets the rest of the screen.
+  const [wide, setWide] = useState(() => { try { return localStorage.getItem("merod-activity-wide") === "1"; } catch { return false; } });
+  const toggleWide = () => setWide((w) => { try { localStorage.setItem("merod-activity-wide", w ? "0" : "1"); } catch { /* ignore */ } return !w; });
   // Trading | Options: the Options side shows option contracts, option trades and their own P&L.
   const [book, setBook] = useState<"trading" | "options">(() => { try { return localStorage.getItem("merod-activity-book") === "options" ? "options" : "trading"; } catch { return "trading"; } });
   const pickBook = (b: "trading" | "options") => { setBook(b); try { localStorage.setItem("merod-activity-book", b); } catch { /* ignore */ } };
@@ -108,14 +111,20 @@ export function TalkActivity() {
       </button>
       {open && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={() => setOpen(false)}>
-          <aside className="flex h-full w-full max-w-[420px] flex-col border-l border-line bg-bg-2 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <aside className={cx("flex h-full w-full flex-col border-l border-line bg-bg-2 shadow-2xl transition-[max-width] duration-200", wide ? "max-w-[1180px]" : "max-w-[420px]")} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <span className="flex items-center gap-2 text-sm font-semibold"><Activity className="size-4 text-accent-2" /> Activity <span className="flex items-center gap-1 rounded-full border border-up/40 px-2 py-0.5 text-[10px] font-semibold text-up"><span className="size-1.5 rounded-full bg-up pulse-dot" />LIVE</span></span>
               <div className="flex items-center gap-2">
+                <button onClick={toggleWide} title={wide ? "Back to the narrow panel" : "Open the panel out: P&L stays on the left, activity gets the full width"}
+                  className="flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[11.5px] text-muted hover:border-accent/50 hover:text-text">
+                  {wide ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}{wide ? "Narrow" : "Wider"}
+                </button>
                 <Link href="/live" className="text-[11.5px] text-accent-2 hover:underline">Full screen →</Link>
                 <button onClick={() => setOpen(false)} className="rounded-md p-1 text-muted hover:text-text" aria-label="Close"><X className="size-4" /></button>
               </div>
             </div>
+            <div className={cx("flex min-h-0 flex-1", wide ? "flex-row" : "flex-col")}>
+            <div className={wide ? "flex w-[400px] shrink-0 flex-col overflow-y-auto border-r border-line" : "contents"}>
             {(conv || tabsShown.length > 0) && (
               <div className="flex items-center gap-1 overflow-x-auto border-b border-line px-3 py-1.5 text-[11.5px]">
                 <span className="mr-1 shrink-0 text-faint">Showing</span>
@@ -134,10 +143,9 @@ export function TalkActivity() {
                   className={cx("flex-1 rounded-md px-2 py-1 font-semibold", book === b ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>{b === "trading" ? "Trading" : "Options"}</button>
               ))}
             </div>
-            {book === "options" ? (<>
+            {book === "options" ? (
               <ScopePnlCard key={`options-${effConv ?? "all"}`} scope="options" conv={effConv} className="border-b border-line px-4 py-3" />
-              <OptionsPanel />
-            </>) : (<>
+            ) : (<>
             {/* Each filter has its own P&L graph (only that group's trades; only this tab's when "This tab only"). */}
             {FILTER_SCOPE[src]
               ? <ScopePnlCard key={`${src}-${effConv ?? "all"}`} scope={FILTER_SCOPE[src]!} conv={effConv} className="border-b border-line px-4 py-3" />
@@ -173,7 +181,10 @@ export function TalkActivity() {
                 <span className={cx("num font-semibold", net >= 0 ? "text-up" : "text-down")}>Net {net >= 0 ? "+" : "−"}${Math.abs(net).toFixed(2)}</span>
               </div>
             )}
-            <ol className="flex-1 overflow-y-auto">
+            </>)}
+            </div>
+            {book === "options" ? <OptionsPanel /> : (
+            <ol className="min-h-0 flex-1 overflow-y-auto">
               {loadingFilter && <li className="p-8 text-center text-[12px] text-faint">Loading…</li>}
               {!shown.length && !loadingFilter && src !== "all" && <li className="p-8 text-center text-[12px] text-faint">{src === "profit" ? "No profitable closed trades" : src === "loss" ? "No losing closed trades" : "Nothing here"} in the last {src === "profit" || src === "loss" ? secLabel(dialSec) : "30 days"}{src === "profit" || src === "loss" ? ". Drag the dial for a longer window." : "."}{effConv ? <> Only this tab is shown — <button onClick={() => setPick("all")} className="text-accent-2 hover:underline">show everything</button>.</> : null}</li>}
               {!shown.length && src === "all" && <li className="p-8 text-center text-[12px] text-faint">Waiting for activity… Bots, agents, auto trading, Modo and your orders stream here the moment they think, decide or trade.</li>}
@@ -199,7 +210,8 @@ export function TalkActivity() {
                 return <li key={i.id} onMouseEnter={(e) => setTip({ item: i, rect: e.currentTarget.getBoundingClientRect() })} onMouseLeave={() => setTip(null)}>{i.link ? <Link href={i.link} onClick={() => setOpen(false)}>{row}</Link> : row}</li>;
               })}
             </ol>
-            </>)}
+            )}
+            </div>
             {tip && <ExplainTip item={tip.item} rect={tip.rect} />}
           </aside>
         </div>
