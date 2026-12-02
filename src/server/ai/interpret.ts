@@ -197,7 +197,7 @@ export async function handlePrompt(userId: string, input: PromptInput) {
   // "Summarize everything", "what's happening?", "status update", "how is Auton doing?" — every part of Merod, from the database.
   if (!input.part) {
     const ev = await import("./everything");
-    if (ev.isSummaryRequest(text) || ev.isAreaQuestion(text)) {
+    if (ev.isSummaryRequest(text)) {
       const sum = await ev.summarizeEverything(userId, text);
       return early(sum, { type: "research", text: sum } as any, "info", null);
     }
@@ -265,6 +265,11 @@ export async function handlePrompt(userId: string, input: PromptInput) {
   }
   const sc = input.part ? null : await scheduleCommand(userId, text);
   if (sc) return early(sc, { type: "executed", detail: "Schedules" }, "executed", null);
+  // A question about one area ("how is Auton doing?", "any alerts?") — after each area's own commands had their turn.
+  if (!input.part) {
+    const ev = await import("./everything");
+    if (ev.isAreaQuestion(text)) { const sum = await ev.summarizeEverything(userId, text); return early(sum, { type: "research", text: sum } as any, "info", null); }
+  }
   if (!input.part) {
     const sched = parseSchedule(text, input.tz || "UTC");
     if (sched) {

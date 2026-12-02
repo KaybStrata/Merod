@@ -43,7 +43,9 @@ const EXTRA: Area[] = ["switches", "auton", "automodes", "signals", "skills", "s
 export function isAreaQuestion(text: string) {
   const t = text.toLowerCase().trim();
   if (/^(please\s+)?(buy|sell|create|make|build|set|turn|pause|resume|stop|start|cancel|delete|remove|add|enable|disable|switch|change|mimic|copy|alert me|open|run|learn|train|rule|skill|point)\b/.test(t)) return false;
-  if (!/\?|^(how|how's|hows|what|what's|whats|which|any|is|are|did|does|has|have|show|list|tell me|give me|status|check)\b/.test(t)) return false;
+  // "show my schedules / points / e-wallets" is answered by that area's own command, not the summary.
+  if (/^(please\s+)?(show|list|view|see|open)\b/.test(t)) return false;
+  if (!/\?|^(how|how's|hows|what|what's|whats|which|any|is|are|did|does|has|have|status|check)\b/.test(t)) return false;
   const a = areasOf(t);
   return a.length > 0 && a.some((x) => EXTRA.includes(x));
 }
