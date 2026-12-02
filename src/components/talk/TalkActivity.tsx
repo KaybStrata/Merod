@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Activity, X, Brain, Target, CheckCircle2, AlertTriangle, BarChart3, Gauge } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, useApi } from "@/lib/api";
 import { capFeed } from "@/lib/feed";
 import { ItemHeader, type FeedCoin } from "@/components/activity/ItemHeader";
 import { WhyLine } from "@/components/agents/Why";
@@ -35,8 +35,15 @@ export function TalkActivity() {
   // Each Talk tab (conversation) has its own Activity and P&L: only what that tab started. "Everything" = all of Merod.
   const sp = useSearchParams(), pathname = usePathname();
   const conv = pathname === "/talk" ? sp.get("c") : null;
-  const [scope, setScope] = useState<"tab" | "all">("tab");
-  const effConv = scope === "tab" ? conv : null;
+  // Which tab's activity to show: the open tab (default), any other Talk tab by name, or everything.
+  const [pick, setPick] = useState<string | null>(null); // null = the tab you're in; "all" = everything
+  useEffect(() => { setPick(null); }, [conv]);
+  const effConv = pick === "all" ? null : pick ?? conv;
+  const scope: "tab" | "all" = effConv ? "tab" : "all";
+  const convList = useApi<any>(open ? "/api/ai/conversations" : null);
+  const tabIds: string[] = (() => { try { const v = JSON.parse(localStorage.getItem("merod-talk-tabs") ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } })();
+  const titleOf = (id: string) => (convList.data?.conversations ?? []).find((c: any) => c.id === id)?.title || "Conversation";
+  const tabsShown = [...new Set([...(conv ? [conv] : []), ...tabIds])].filter((id) => !convList.data || (convList.data.conversations ?? []).some((c: any) => c.id === id));
   const convRef = useRef(effConv); convRef.current = effConv;
   const [items, setItems] = useState<Item[]>([]);
   const [src, setSrc] = useState("all");
@@ -105,18 +112,23 @@ export function TalkActivity() {
                 <button onClick={() => setOpen(false)} className="rounded-md p-1 text-muted hover:text-text" aria-label="Close"><X className="size-4" /></button>
               </div>
             </div>
-            {conv && (
-              <div className="flex items-center gap-1 border-b border-line px-3 py-1.5 text-[11.5px]">
-                <span className="mr-1 text-faint">Showing</span>
-                <button onClick={() => setScope("tab")} className={cx("rounded-md px-2 py-0.5", scope === "tab" ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>This tab only</button>
-                <button onClick={() => setScope("all")} className={cx("rounded-md px-2 py-0.5", scope === "all" ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>Everything</button>
+            {(conv || tabsShown.length > 0) && (
+              <div className="flex items-center gap-1 overflow-x-auto border-b border-line px-3 py-1.5 text-[11.5px]">
+                <span className="mr-1 shrink-0 text-faint">Showing</span>
+                {tabsShown.map((id) => (
+                  <button key={id} onClick={() => setPick(id === conv ? null : id)} title={`Only what the “${titleOf(id)}” tab started`}
+                    className={cx("max-w-[150px] shrink-0 truncate rounded-md px-2 py-0.5", effConv === id ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>
+                    {id === conv ? "● " : ""}{titleOf(id)}
+                  </button>
+                ))}
+                <button onClick={() => setPick("all")} className={cx("shrink-0 rounded-md px-2 py-0.5", scope === "all" ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>Everything</button>
               </div>
             )}
             {/* Each filter has its own P&L graph (only that group's trades; only this tab's when "This tab only"). */}
             {FILTER_SCOPE[src]
               ? <ScopePnlCard key={`${src}-${effConv ?? "all"}`} scope={FILTER_SCOPE[src]!} conv={effConv} className="border-b border-line px-4 py-3" />
               : effConv
-              ? <ScopePnlCard key={`tab-${effConv}`} scope="trades" conv={effConv} title="This tab" className="border-b border-line px-4 py-3" />
+              ? <ScopePnlCard key={`tab-${effConv}`} scope="trades" conv={effConv} title={effConv === conv ? "This tab" : `Tab “${titleOf(effConv).slice(0, 30)}”`} className="border-b border-line px-4 py-3" />
               : <div className="border-b border-line px-4 py-3"><div className="mb-1 text-[11px] font-semibold text-muted">Portfolio · P&L</div><PortfolioSpark height={70} /></div>}
             <div className="flex flex-wrap gap-1 border-b border-line px-3 py-2">
               {SOURCES.map(([k, l]) => (
