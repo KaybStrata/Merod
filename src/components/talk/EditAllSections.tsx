@@ -6,6 +6,7 @@ import { cx, useToast } from "@/components/ui";
 import { ago } from "@/lib/format";
 import { AutoModesBar } from "@/components/AutoModesBar";
 import { SkillText } from "@/components/SkillText";
+import { AutonBrainPicker } from "@/components/auton/AutonBrain";
 
 const inp = "rounded-md border border-line bg-bg px-2 py-1 text-[12px] outline-none focus:border-accent/60";
 const btn = "rounded-lg border border-line px-2.5 py-1 text-[12px] text-muted hover:text-text disabled:opacity-50";
@@ -71,6 +72,7 @@ export function AutonSection() {
       <label className="block text-[10.5px] text-muted">Goals (what Auton should focus on)
         <textarea defaultValue={s.goals} rows={2} onBlur={(e) => e.target.value !== s.goals && save({ goals: e.target.value })} placeholder="e.g. solana meme coins, safe large caps, NVDA and TSLA…" className={cx(inp, "mt-0.5 w-full resize-none")} />
       </label>
+      <AutonBrainPicker label="Brain" />
       <label className="flex items-center gap-2 text-[11.5px] text-muted"><input type="checkbox" checked={!!s.real_money} onChange={(e) => { if (e.target.checked && !confirm("Let Auton trade REAL money? The real-money switch, 2FA and the order engine's checks still apply.")) return; void save({ realMoney: e.target.checked }); }} />Allow real money</label>
       <div className="rounded-lg border border-teal-400/25 bg-teal-400/5 p-2">
         <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-teal-300">Auto switches (Auton's bots follow these too)</div>

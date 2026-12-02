@@ -11,6 +11,7 @@ import { SkillsMenu } from "@/components/shell/SkillsMenu";
 import { UpdateRecord } from "./UpdateRecord";
 import { MicButton } from "@/components/shell/MicButton";
 import { droppedLinks } from "@/components/shell/AdvisorPanel";
+import { AutonBrainPicker } from "@/components/auton/AutonBrain";
 
 /** Talk composer: text (and optional browser speech-to-text), Attach, Paper badge, @Agents, suggestion pills. Sends via the existing prompt API. */
 export function TalkComposer({ onSend, busy, suggestions, placeholder, voice, book = "paper", onBook, ai = "merod", onAi, narrate = false, onNarrate }: { onSend: (t: string, attachmentIds?: string[]) => void; busy: boolean; suggestions: string[]; placeholder: string; voice: boolean; book?: "paper" | "live"; onBook?: (b: "paper" | "live") => void; ai?: "merod" | "openai" | "anthropic" | "auton"; onAi?: (a: "merod" | "openai" | "anthropic" | "auton") => void; narrate?: boolean; onNarrate?: (on: boolean) => void }) {
@@ -85,6 +86,7 @@ export function TalkComposer({ onSend, busy, suggestions, placeholder, voice, bo
             <Seg on={ai === "anthropic"} onClick={() => onAi?.("anthropic")} icon={Brain} title="Answers and plans from Claude, using your own Claude key (Broker & AI keys).">Claude</Seg>
             <Seg on={ai === "auton"} onClick={() => onAi?.("auton")} icon={Cpu} title="Auton: Merod's autonomous trader. Tell it a goal (or just “start”) and it studies all your trades, bots, agents, skills, prompts and the whole market, then creates and runs its own bots, agents, skills, e-wallets, map and prompts within its budget (paper by default). Everything it does shows in Activity → Auton.">Auton</Seg>
           </ControlGroup>
+          {ai === "auton" && <AutonBrainPicker label="Auton +" />}
           {/* Talk: every bot, agent and trade (current and future) reports to you in this conversation as it happens */}
           {onNarrate && (
             <ControlGroup label="Talk">

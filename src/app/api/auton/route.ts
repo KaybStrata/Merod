@@ -18,7 +18,8 @@ export const GET = route(async () => {
 export const POST = route(async (req) => {
   const u = await requireUser();
   const b = await parse(req, z.object({ active: z.boolean().optional(), maxCapitalUsd: z.number().min(0).max(1e9).optional(), maxBots: z.number().int().min(0).max(50).optional(),
-    everySec: z.number().int().min(5).max(86_400).optional(), realMoney: z.boolean().optional(), goals: z.string().max(1000).optional(), tradeUsd: z.number().min(1).max(1e7).optional(), runNow: z.boolean().optional() }));
+    everySec: z.number().int().min(5).max(86_400).optional(), realMoney: z.boolean().optional(), goals: z.string().max(1000).optional(), tradeUsd: z.number().min(1).max(1e7).optional(), runNow: z.boolean().optional(),
+    brain: z.enum(["modo", "openai", "anthropic", "all"]).optional() }));
   if (b.tradeUsd) {
     const s = await getAuton(u.id);
     await q("INSERT INTO auton_settings (user_id, memory) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET memory = auton_settings.memory || $2::jsonb", [u.id, JSON.stringify({ ...(s.memory ?? {}), trade_usd: b.tradeUsd })]);

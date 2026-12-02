@@ -13,6 +13,7 @@ import { FloatingPages, openFloat } from "./FloatingPages";
 import { TalkTabs } from "./TalkTabs";
 import { api, useApi } from "@/lib/api";
 import { Button, Modal, cx, useToast } from "@/components/ui";
+import { SummaryPanel } from "./SummaryPanel";
 
 type Conv = { id: string; title: string | null; created_at: string; last_at: string | null };
 const GROUPS = ["Today", "Yesterday", "This week", "Earlier"] as const;
@@ -101,6 +102,7 @@ function Rail({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       <div className="shrink-0 border-t border-line px-3 pb-3 pt-2.5">
         <AdvisorPanel className="mb-2.5" onOpenAll={() => openFloat("advisor")} />
+        <SummaryPanel className="mb-2.5" />
         <div className="flex items-center justify-between px-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-faint">Open in a floating window <ArrowUpRight className="size-3" /></div>
         <div className="mt-1.5 grid grid-cols-2 gap-1">
           {([["map", "Map", MapIcon], ["trade", "Trade", CandlestickChart], ["portfolio", "Portfolio", PieChart], ["bots", "Bots", Bot], ["auton", "Auton", Cpu], ...(user.role === "super_admin" ? [["mimic", "Mimic", Repeat] as const] : []), ["edit", "Edit all", SlidersHorizontal], ["ewallets", "E-wallets", PiggyBank], ["settings", "Settings", Settings]] as const).map(([tab, label, I]) => (

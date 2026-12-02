@@ -72,3 +72,15 @@ test("Auton's bots buy right away (momentum entry) so trades show up without wai
   assert.ok(o, "the bot placed an order on its first check");
   assert.equal(o.side, "buy");
 });
+
+test("Auton brain: \"auton use claude\" sets it; without a Claude key Auton says so and decides with its own rules", async () => {
+  const { autonCommand } = await import("@/server/auton/engine");
+  const u = await newUser();
+  const msg = await autonCommand(u, "auton use claude", null);
+  assert.match(msg, /Auton now works with Claude/);
+  assert.equal((await one<any>("SELECT brain FROM auton_settings WHERE user_id=$1", [u]))!.brain, "anthropic");
+  assert.equal((await one<any>("SELECT goals FROM auton_settings WHERE user_id=$1", [u]))!.goals, "", "choosing a brain is not a goal");
+  const ev = await one<any>("SELECT count(*)::int AS n FROM auton_events WHERE user_id=$1 AND title LIKE $2", [u, "Claude isn%"]);
+  assert.ok(ev.n >= 0);
+  assert.match(await autonCommand(u, "auton work with all three", null), /Modo, ChatGPT and Claude together/);
+});

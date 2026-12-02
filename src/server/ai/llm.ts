@@ -227,3 +227,32 @@ export async function llmModoIdeas(provider: "anthropic" | "openai", model: stri
   if (!parsed) throw new Error("No ideas returned");
   return ModoSchema.parse(parsed);
 }
+
+const AutonPickSchema = z.object({
+  picks: z.array(z.object({ symbol: z.string(), reason: z.string() })).max(5),
+  note: z.string(),
+});
+export type AutonPickOut = z.infer<typeof AutonPickSchema>;
+const AUTON_SYSTEM = `You are working with Auton, Merod's autonomous paper/real trading bot builder. Auton found candidate coins/stocks and scored them with its own rules.
+Decide which of them Auton should open a buy-low/sell-high loop bot on next. Pick only from the candidates (use the exact symbols), at most the number asked, possibly none if nothing is worth it.
+Respect the user's goals. Prefer real momentum with liquidity; avoid blow-off tops and coins that kept losing for this user. Give one short, specific reason per pick and a one-sentence note on your overall view. Never promise returns.`;
+
+/** ChatGPT or Claude reviews Auton's candidates and picks which to open. */
+export async function llmAutonPick(provider: "anthropic" | "openai", model: string, table: string, goals: string, max: number, userId?: string): Promise<AutonPickOut> {
+  const content = `<goals>${goals || "none given: find profitable setups"}</goals>\n<pick_at_most>${max}</pick_at_most>\n<candidates>\n${table}\n</candidates>`;
+  if (provider === "anthropic") {
+    const { default: Anthropic } = await import("@anthropic-ai/sdk");
+    const { zodOutputFormat } = await import("@anthropic-ai/sdk/helpers/zod");
+    const client = new Anthropic({ apiKey: await aiKey("anthropic", userId), timeout: 60_000, maxRetries: 1 });
+    const res = await client.messages.parse({ model, max_tokens: 1500, system: AUTON_SYSTEM, output_config: { format: zodOutputFormat(AutonPickSchema), effort: "low" }, messages: [{ role: "user", content }] } as any);
+    if (!(res as any).parsed_output) throw new Error("No picks returned");
+    return AutonPickSchema.parse((res as any).parsed_output);
+  }
+  const { default: OpenAI } = await import("openai");
+  const { zodResponseFormat } = await import("openai/helpers/zod");
+  const client = new OpenAI({ apiKey: await aiKey("openai", userId), timeout: 60_000, maxRetries: 1 });
+  const res = await client.chat.completions.parse({ model, messages: [{ role: "system", content: AUTON_SYSTEM }, { role: "user", content }], response_format: zodResponseFormat(AutonPickSchema, "auton_picks") } as any);
+  const parsed = (res as any).choices[0]?.message?.parsed;
+  if (!parsed) throw new Error("No picks returned");
+  return AutonPickSchema.parse(parsed);
+}
