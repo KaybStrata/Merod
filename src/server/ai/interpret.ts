@@ -194,6 +194,14 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       }
     }
   }
+  // "Summarize everything", "what's happening?", "status update", "how is Auton doing?" — every part of Merod, from the database.
+  if (!input.part) {
+    const ev = await import("./everything");
+    if (ev.isSummaryRequest(text) || ev.isAreaQuestion(text)) {
+      const sum = await ev.summarizeEverything(userId, text);
+      return early(sum, { type: "research", text: sum } as any, "info", null);
+    }
+  }
   // "Explain my P&L", "is this profit?", "how much did I invest?" — answered in plain words from the real numbers.
   if (!input.part) {
     const { explainPnl } = await import("./explain-pnl");
@@ -368,7 +376,9 @@ export async function handlePrompt(userId: string, input: PromptInput) {
   }
   if (!instruction && isStatusQuestion(text)) {
     const snap = await statusSnapshot(userId);
-    const packet = statusPacket(snap);
+    // Claude / ChatGPT also get the full picture of everything else in Merod (Auton, switches, e-wallets, schedules…).
+    const everything = await import("./everything").then((m) => m.summarizeEverything(userId, "everything today")).catch(() => "");
+    const packet = `${statusPacket(snap)}${everything ? `\n\nmerod_everything (exact, from the database):\n${everything}` : ""}`;
     const { provider } = await userAI(userId, input);
     for (const b of await brains(userId, provider)) {
       try {

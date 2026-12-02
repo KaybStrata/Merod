@@ -193,7 +193,7 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
           </div>
         )}
       </div>
-      {!compact && pts.length > 1 && <PortfolioExplain change={change} first={first} last={last} breakEven={breakEven} label={rangeLabel} />}
+      {!compact && pts.length > 1 && <PortfolioExplain change={change} first={first} last={last} breakEven={breakEven} label={rangeLabel} seconds={windowSec} />}
       {/* Break-even P&L meter: what you've made after your initial investment, on a gauge centred at break-even. */}
       {beOn && !compact && breakEven != null && pts.length > 0 && (() => {
         const after = last - breakEven, p = (after / breakEven) * 100, w = 50 * Math.min(1, Math.sqrt(Math.abs(p) / 10));
@@ -312,7 +312,7 @@ function NeonProfit({ seconds, t0, t1, compact }: { seconds: number | null; t0: 
 }
 
 /** Plain words for the portfolio chart: what the number is (value change), and what's in it. */
-function PortfolioExplain({ change, first, last, breakEven, label }: { change: number; first: number; last: number; breakEven: number | null; label: string }) {
+function PortfolioExplain({ change, first, last, breakEven, label, seconds }: { change: number; first: number; last: number; breakEven: number | null; label: string; seconds: number | null }) {
   const [open, setOpen] = useState(false);
   const s = (n: number) => `${n >= 0 ? "+" : "−"}${usd(Math.abs(n))}`;
   return (
@@ -324,9 +324,32 @@ function PortfolioExplain({ change, first, last, breakEven, label }: { change: n
           <p>• It counts everything: cash, plus every coin and stock you hold at today's price — so it moves with prices even when nothing is bought or sold.</p>
           <p>• Gains on coins you still hold aren't locked in until they're sold.</p>
           {breakEven != null && <p>• You put in {usd(breakEven)} in total (starting balance + deposits − withdrawals). Overall you're {s(last - breakEven)} against that.</p>}
+          <ProfitFrames seconds={seconds} label={label} />
           <p>• Turn on <b className="text-[#39ff14]">Profit line</b> to see only real profit from sold trades. Pick a Trades / Bots / Auton filter below for each one's own P&L.</p>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Real profit only (sold trades, no coin/stock value) for each time frame; the selected window is highlighted. */
+function ProfitFrames({ seconds, label }: { seconds: number | null; label: string }) {
+  const { data } = useApi<any>(`/api/pnl/frames${seconds ? `?seconds=${Math.round(seconds)}` : ""}`, { refreshMs: 15_000 });
+  const frames: any[] = data?.frames ?? [];
+  const sel = frames.find((f) => (seconds == null ? f.seconds == null : f.seconds === Math.round(seconds)));
+  return (
+    <div className="rounded-md border border-[#39ff14]/30 bg-[#39ff14]/5 p-2">
+      <div className="text-[11px] font-semibold text-[#39ff14]">Profit made — sold trades only (no coin/stock value)</div>
+      {sel && <p className="mt-0.5 text-[11.5px]">Last {label}: <b className={sel.profit >= 0 ? "text-up" : "text-down"}>{sel.profit >= 0 ? "+" : "−"}{usd(Math.abs(sel.profit))}</b> from {sel.sold} sold trade{sel.sold === 1 ? "" : "s"} ({sel.won} won).</p>}
+      <div className="mt-1 grid grid-cols-3 gap-1 sm:grid-cols-5">
+        {frames.filter((f) => f.label !== "selected").map((f) => (
+          <div key={f.label} className={cx("rounded px-1.5 py-1 text-center", sel === f ? "bg-[#39ff14]/15 ring-1 ring-[#39ff14]/50" : "bg-panel/60")} title={`${f.sold} sold trades, ${f.won} won`}>
+            <div className="text-[10px] text-faint">{f.label}</div>
+            <div className={cx("num text-[11.5px] font-semibold", f.profit > 0 ? "text-up" : f.profit < 0 ? "text-down" : "text-muted")}>{f.profit >= 0 ? "+" : "−"}{usd(Math.abs(f.profit))}</div>
+          </div>
+        ))}
+      </div>
+      {!frames.length && <div className="text-[11px] text-faint">Loading…</div>}
     </div>
   );
 }
