@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Plug, ExternalLink, KeyRound, ShieldCheck, Activity, AlertTriangle, CheckCircle2, XCircle, Trash2, Plus, Search, ChevronDown, ChevronRight, Package, Info, Loader2,
@@ -36,7 +36,10 @@ function IntegrationStatus({ status }: { status: Status }) {
 export default function IntegrationsPage() {
   const { data, loading, error, refresh } = useApi<{ providers: any[]; liveFlagsAllowed: boolean }>("/api/admin/integrations");
   const [filter, setFilter] = useState<"all" | "connected" | "attention" | "unconfigured">("all");
+  // ?provider=<id> (from the "Add" buttons): show that provider, opened, ready for its keys.
+  const [focus] = useState(() => { try { return new URLSearchParams(window.location.search).get("provider") ?? ""; } catch { return ""; } });
   const [term, setTerm] = useState("");
+  useEffect(() => { if (focus && data) { const p = data.providers.find((x) => x.id === focus); if (p) setTerm(p.name); } }, [focus, data]);
   const [addOpen, setAddOpen] = useState(false);
 
   const groups = useMemo(() => {
@@ -108,7 +111,7 @@ export default function IntegrationsPage() {
         <section key={phase} className="space-y-3">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-faint">Phase {phase} · {PHASE[phase] ?? ""}</h2>
           <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-            {providers.map((p) => <ProviderCard key={p.id} p={p} onChange={refresh} />)}
+            {providers.map((p) => <ProviderCard key={p.id} p={p} onChange={refresh} focused={p.id === focus} />)}
           </div>
         </section>
       ))}
@@ -118,8 +121,8 @@ export default function IntegrationsPage() {
   );
 }
 
-function ProviderCard({ p, onChange }: { p: any; onChange: () => void }) {
-  const [open, setOpen] = useState(false);
+function ProviderCard({ p, onChange, focused }: { p: any; onChange: () => void; focused?: boolean }) {
+  const [open, setOpen] = useState(!!focused);
   const [envName, setEnvName] = useState<string>(p.envs[0]?.environment ?? "production");
   const env = p.envs.find((e: any) => e.environment === envName) ?? p.envs[0];
   return (
