@@ -37,8 +37,8 @@ export function TalkActivity() {
   const sp = useSearchParams(), pathname = usePathname();
   const conv = pathname === "/talk" ? sp.get("c") : null;
   // Which tab's activity to show: the open tab (default), any other Talk tab by name, or everything.
-  const [pick, setPick] = useState<string | null>(null); // null = the tab you're in; "all" = everything
-  useEffect(() => { setPick(null); }, [conv]);
+  const [pick, setPick] = useState<string | null>("all"); // null = the tab you're in; "all" = everything (default)
+  useEffect(() => { setPick("all"); }, [conv]);
   const effConv = pick === "all" ? null : pick ?? conv;
   const scope: "tab" | "all" = effConv ? "tab" : "all";
   const convList = useApi<any>(open ? "/api/ai/conversations" : null);
@@ -119,13 +119,13 @@ export function TalkActivity() {
             {(conv || tabsShown.length > 0) && (
               <div className="flex items-center gap-1 overflow-x-auto border-b border-line px-3 py-1.5 text-[11.5px]">
                 <span className="mr-1 shrink-0 text-faint">Showing</span>
+                <button onClick={() => setPick("all")} className={cx("shrink-0 rounded-md px-2 py-0.5", scope === "all" ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>Everything</button>
                 {tabsShown.map((id) => (
                   <button key={id} onClick={() => setPick(id === conv ? null : id)} title={`Only what the “${titleOf(id)}” tab started`}
                     className={cx("max-w-[150px] shrink-0 truncate rounded-md px-2 py-0.5", effConv === id ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>
                     {id === conv ? "● " : ""}{titleOf(id)}
                   </button>
                 ))}
-                <button onClick={() => setPick("all")} className={cx("shrink-0 rounded-md px-2 py-0.5", scope === "all" ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>Everything</button>
               </div>
             )}
             <div className="flex gap-1 border-b border-line px-3 py-1.5 text-[12px]">
@@ -175,7 +175,7 @@ export function TalkActivity() {
             )}
             <ol className="flex-1 overflow-y-auto">
               {loadingFilter && <li className="p-8 text-center text-[12px] text-faint">Loading…</li>}
-              {!shown.length && !loadingFilter && src !== "all" && <li className="p-8 text-center text-[12px] text-faint">{src === "profit" ? "No profitable closed trades" : src === "loss" ? "No losing closed trades" : "Nothing here"} in the last {src === "profit" || src === "loss" ? secLabel(dialSec) : "30 days"}{src === "profit" || src === "loss" ? ". Drag the dial for a longer window." : "."}</li>}
+              {!shown.length && !loadingFilter && src !== "all" && <li className="p-8 text-center text-[12px] text-faint">{src === "profit" ? "No profitable closed trades" : src === "loss" ? "No losing closed trades" : "Nothing here"} in the last {src === "profit" || src === "loss" ? secLabel(dialSec) : "30 days"}{src === "profit" || src === "loss" ? ". Drag the dial for a longer window." : "."}{effConv ? <> Only this tab is shown — <button onClick={() => setPick("all")} className="text-accent-2 hover:underline">show everything</button>.</> : null}</li>}
               {!shown.length && src === "all" && <li className="p-8 text-center text-[12px] text-faint">Waiting for activity… Bots, agents, auto trading, Modo and your orders stream here the moment they think, decide or trade.</li>}
               {shown.map((i) => {
                 const [I, cls] = KIND[i.kind] ?? KIND.state;

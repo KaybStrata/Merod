@@ -83,7 +83,7 @@ export function ScopePnlCard({ scope, conv, refId, title, className }: { scope: 
             </div>
           )}
           <PnlLine pts={pts} color={color} height={100} overlay={profitPts} nowLabel={range ? "this period, now (incl. open)" : "now (incl. open)"} />
-          {!d.orders && <div className="mt-0.5 text-[10.5px] text-faint">No trades {conv ? "from this tab" : `from ${SCOPE_TITLE[scope].toLowerCase()}`} yet — the line starts at $0 and moves with the first trade.</div>}
+          {!d.orders && <div className="mt-0.5 text-[10.5px] text-faint">No trades {conv ? "from this tab" : `from ${SCOPE_TITLE[scope].toLowerCase()}`} yet — the line starts at $0 and moves with the first trade.{conv ? " Trades started elsewhere (other tabs, bots page, Auton) show under “Everything”." : ""}</div>}
           <PnlExplain d={d} period={nowLabel} prevLabel={prevLabel} what={title ?? SCOPE_TITLE[scope]} />
           <div className="mt-1 grid grid-cols-3 gap-1 text-center text-[10.5px]">
             <div className="cursor-help rounded-md bg-panel/60 py-1" title="Closed = trades that were sold (finished). First number is this period, second is the previous period."><div className="text-faint">Closed</div><div className="num text-text">{d.period.closed}{prev != null ? <span className="text-faint"> / {d.previous.closed}</span> : null}</div></div>
