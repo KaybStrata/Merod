@@ -53,6 +53,9 @@ function moneyEdit(t: string, words: string): { set?: number; add?: number; mult
   if (m && (up || down)) { const v = money(m); return v ? { add: down ? -v : v } : null; }
   m = t.match(new RegExp(`\\b${W}\\b[^.]{0,30}?\\bby\\s*([\\d,]+(?:\\.\\d+)?k?)\\b(?!\\s*%)`));
   if (m && (up || down)) { const v = money([m[0], m[1]] as any); return v ? { add: down ? -v : v } : null; }
+  // "raise all budgets 7%", "increase budgets 10 percent", "cut trade sizes 25%"
+  m = t.match(new RegExp(`\\b${W}\\b[^.]{0,30}?(\\d+(?:\\.\\d+)?)\\s*(?:%|percent\\b)`)) ?? t.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:%|percent\\b)[^.]{0,30}\\b${W}\\b`));
+  if (m && (up || down)) return { mult: 1 + (down ? -1 : 1) * Number(m[1]) / 100 };
   if (/\b(double|twice)\b/.test(t)) return { mult: 2 };
   if (/\btriple\b/.test(t)) return { mult: 3 };
   if (/\b(halve|half)\b/.test(t)) return { mult: 0.5 };
@@ -88,7 +91,10 @@ export async function parseTargets(userId: string, raw: string): Promise<Target[
   const all = /\b(all|every|each|my)\b/.test(t);
   const wantBots = /\bbots?\b/.test(t), wantAgents = /\bagents?\b/.test(t);
   const out: Target[] = [];
-  if (all && (wantBots || wantAgents) || /\b(everything|all of them)\b/.test(t)) {
+  // "increase all budgets by 7%", "stop loss 5% on everything", "all trade sizes $50": a change to every bot/agent
+  // even without the word "bot" or "agent".
+  const editWords = new RegExp(`\\b(?:${AMT}|${CAP}|stop.?loss(?:es)?|take.?profits?|targets?)\\b`).test(t);
+  if (all && (wantBots || wantAgents) || (/\b(all|every|each)\b/.test(t) && editWords) || /\b(everything|all of them)\b/.test(t)) {
     if (wantBots || !wantAgents) out.push(...bots.map((b) => ({ kind: "bot" as const, id: b.id, name: b.name })));
     if (wantAgents || !wantBots) out.push(...agents.map((a) => ({ kind: "agent" as const, id: a.id, name: a.name })));
   }
