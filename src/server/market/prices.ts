@@ -269,14 +269,22 @@ export async function refreshLivePrices(): Promise<Record<string, number>> {
     const penv = (await providerUsable(pid, "production")) ? "production" : (await providerUsable(pid, "sandbox")) ? "sandbox" : null;
     if (!penv) continue;
     const ctx = contextFor(pid, penv);
-    const stocks = await q<AssetRow>("SELECT * FROM assets WHERE asset_class IN ('stock','etf') AND venue IN ('XNAS','XNYS','ARCX','BATS')");
+    // Alpaca lists thousands of tickers; asking for all of them in one request gets refused. Each pass prices, in
+    // batches of 200: stocks you hold or bots trade first, then the 1,000 with the oldest prices.
+    const stocks = await q<AssetRow>(`SELECT a.* FROM assets a WHERE a.asset_class IN ('stock','etf') AND a.venue IN ('XNAS','XNYS','ARCX','BATS')
+      ORDER BY (EXISTS (SELECT 1 FROM positions p WHERE p.asset_id=a.id AND p.quantity > 0) OR EXISTS (SELECT 1 FROM trading_bots b WHERE b.status='running' AND a.id = ANY(b.asset_ids))) DESC,
+               a.price_updated_at ASC NULLS FIRST LIMIT 1000`);
     const headers: Record<string, string> = pid === "alpaca_trading"
       ? { "APCA-API-KEY-ID": (await ctx.cred("ALPACA_API_KEY"))!, "APCA-API-SECRET-KEY": (await ctx.cred("ALPACA_API_SECRET"))! }
       : { Authorization: `Basic ${Buffer.from(`${await ctx.cred("ALPACA_BROKER_API_KEY")}:${await ctx.cred("ALPACA_BROKER_API_SECRET")}`).toString("base64")}` };
     // Free Alpaca market data is the IEX feed — real-time for IEX only, so label it.
     const feed = (await ctx.setting("data_feed")) ?? "iex";
     const base = pid === "alpaca_trading" ? "https://data.alpaca.markets" : (penv === "sandbox" ? "https://data.sandbox.alpaca.markets" : "https://data.alpaca.markets");
-    const snap = await readJson(await ctx.fetch(`${base}/v2/stocks/snapshots?symbols=${stocks.map((s) => s.symbol).join(",")}&feed=${feed}`, { headers }), pid);
+    const snap: Record<string, any> = {};
+    for (let i = 0; i < stocks.length; i += 200) {
+      const syms = stocks.slice(i, i + 200).map((s) => encodeURIComponent(s.symbol)).join(",");
+      Object.assign(snap, await readJson(await ctx.fetch(`${base}/v2/stocks/snapshots?symbols=${syms}&feed=${feed}`, { headers }), pid));
+    }
     let n = 0;
     for (const s of stocks) {
       const d = snap?.[s.symbol];
