@@ -44,6 +44,9 @@ const PHRASES: [RegExp, string][] = [
 /** Common English words that also happen to be tickers. Never read these as assets unless written $LIKE or in caps. */
 const ENGLISH = new Set(["ema", "sma", "rsi", "macd", "vwap", "atr", "ath", "atl", "ipo", "ceo", "eps", "etf", "otc", "dca", "fomo", "hodl", "a", "i", "all", "am", "an", "are", "at", "be", "by", "can", "do", "for", "go", "has", "have", "he", "hi", "how", "if", "in", "is", "it", "low", "me", "my", "new", "no", "now", "of", "on", "one", "or", "out", "see", "so", "the", "to", "two", "up", "us", "we", "well", "you", "big", "cat", "key", "real", "open", "true", "fast", "love", "life", "run", "play", "very", "good", "get", "coin", "and", "then", "when", "some", "any", "more", "less", "next", "best", "sure", "fun", "car", "hot", "own", "nice", "safe", "grow", "pump", "moon", "dip", "buy", "sell", "loop", "stop", "half", "max", "min", "am", "pm", "day", "week", "net", "fee", "tax", "cash", "gold", "bond", "rent", "it's", "lets", "let", "want", "need", "like", "just", "please", "much", "many", "ok", "okay"]);
 
+/** Everyday words that must never be "typo-corrected" into an asset name ("market" is not Markel, "does" is not Dots). */
+const COMMON_WORDS = new Set(["about", "above", "account", "after", "again", "against", "already", "always", "america", "american", "another", "anyone", "anything", "asia", "ask", "asked", "been", "before", "being", "below", "better", "between", "bigger", "both", "came", "chart", "charts", "china", "close", "closed", "closes", "closing", "come", "coming", "could", "daily", "did", "does", "doing", "done", "during", "each", "early", "either", "end", "ended", "ends", "europe", "evening", "ever", "every", "everyone", "everything", "explain", "find", "first", "from", "gain", "gains", "give", "global", "going", "had", "happen", "happened", "happening", "has", "have", "held", "help", "here", "hers", "high", "higher", "highest", "his", "hold", "holding", "hour", "hours", "how's", "india", "into", "its", "japan", "keep", "kept", "know", "last", "late", "later", "least", "left", "less", "limit", "limits", "long", "look", "loss", "losses", "lower", "lowest", "make", "many", "market", "markets", "may", "mean", "means", "meant", "might", "mine", "minute", "minutes", "money", "month", "monthly", "more", "morning", "most", "much", "must", "neither", "never", "news", "next", "night", "noon", "nothing", "often", "open", "opened", "opening", "opens", "order", "orders", "other", "others", "ours", "over", "price", "prices", "profit", "profits", "right", "said", "say", "second", "seconds", "shall", "share", "shares", "short", "should", "show", "smaller", "someone", "something", "sometimes", "soon", "start", "started", "starts", "status", "still", "stock", "stocks", "take", "tell", "term", "that", "their", "them", "there", "these", "they", "thing", "things", "think", "this", "those", "time", "times", "today", "tomorrow", "tonight", "total", "trade", "trader", "traders", "trades", "trading", "under", "until", "update", "updates", "value", "wallet", "was", "week", "weekday", "weekend", "weekly", "went", "were", "what", "what's", "when", "where", "where's", "which", "while", "who", "whom", "whose", "why", "will", "with", "within", "without", "work", "worked", "working", "works", "world", "worse", "worst", "worth", "would", "year", "years", "yesterday", "your", "yours"]);
+
 let CATALOG: { symbols: Set<string>; names: Map<string, string> } = { symbols: new Set(), names: new Map() };
 /** Feed the live asset catalog (symbols + company/coin names) to the parser. Called by the server before parsing. */
 export function setCatalog(symbols: Iterable<string>, names: Iterable<[string, string]>) {
@@ -94,7 +97,7 @@ export function normalize(raw: string): string {
   const names = assetNameKeys();
   t = t.replace(/[a-z][a-z'-]*/g, (w) => {
     if (w in SHORT_FIXES) return SHORT_FIXES[w];
-    if (VOCAB_SET.has(w) || ENGLISH.has(w) || w in NAME_ALIASES || CATALOG.names.has(w) || CATALOG.symbols.has(w.toUpperCase())) return w;
+    if (VOCAB_SET.has(w) || ENGLISH.has(w) || COMMON_WORDS.has(w) || w in NAME_ALIASES || CATALOG.names.has(w) || CATALOG.symbols.has(w.toUpperCase())) return w;
     const deduped = w.replace(/([a-z])\1+/g, "$1");
     if (VOCAB_SET.has(deduped) || deduped in NAME_ALIASES) return deduped;
     const v = closest(w, VOCAB), a = closest(w, names);
@@ -128,7 +131,7 @@ export function extractAsset(text: string): { symbol: string | null; contract: s
   for (const [name, sym] of CATALOG.names) if (name.includes(" ") && n.includes(name)) return { symbol: sym, contract: null, network };
   for (const w of n.match(/[a-z][a-z0-9.-]*/g) ?? []) {
     if (CATALOG.names.has(w)) return { symbol: CATALOG.names.get(w)!, contract: null, network };
-    if (!ENGLISH.has(w) && !STOP_WORDS.has(w) && !VOCAB_SET.has(w) && CATALOG.symbols.has(w.toUpperCase())) return { symbol: w.toUpperCase(), contract: null, network };
+    if (!ENGLISH.has(w) && !COMMON_WORDS.has(w) && !STOP_WORDS.has(w) && !VOCAB_SET.has(w) && CATALOG.symbols.has(w.toUpperCase())) return { symbol: w.toUpperCase(), contract: null, network };
   }
   const upper = text.match(/\b[A-Z]{2,6}\b/g)?.filter((w) => !["USD", "AND", "THE", "ETF", "TP", "SL", "OK", "AM", "PM"].includes(w) && !ENGLISH.has(w.toLowerCase()));
   if (upper?.length) return { symbol: upper[0], contract: null, network };

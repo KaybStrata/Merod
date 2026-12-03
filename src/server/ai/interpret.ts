@@ -226,6 +226,12 @@ export async function handlePrompt(userId: string, input: PromptInput) {
     const ex = await explainPnl(userId, text).catch(() => null);
     if (ex) return early(ex, { type: "executed", detail: "P&L explained" } as any, "info", null);
   }
+  // Market hours: "when does the stock market open?", "is the market open", "what time does nasdaq close".
+  if (!input.part) {
+    const { marketHoursAnswer } = await import("./market-hours");
+    const m = marketHoursAnswer(text);
+    if (m) return early(m, { type: "research", text: m }, "info", null);
+  }
   // Paper money: "add $1,000,000 paper money" (unlimited, virtual).
   if (!input.part) {
     const { paperCashCommand } = await import("../wallet/funding");
