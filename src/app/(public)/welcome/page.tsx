@@ -5,7 +5,7 @@ import { Logo } from "@/components/shell/Logo";
 
 export const metadata: Metadata = { title: "Merod — Trade everything. Just say it.", description: "Stocks, crypto and meme coins in one terminal. Type what you want; Merod drafts a risk-checked plan and waits for your approval." };
 
-const NAV = [["Product", "#product"], ["Agents", "#agents"], ["Mimic", "#mimic"], ["Security", "#security"], ["Pricing", "#pricing"], ["Docs", "#how"]] as const;
+const NAV = [["All features", "/features"], ["Product", "#product"], ["Agents", "#agents"], ["Mimic", "#mimic"], ["Security", "#security"], ["Pricing", "#pricing"], ["Docs", "#how"]] as const;
 const LOGOS = ["alpaca", "coinbase", "BINANCE", "Solana", "jupiter", "Anthropic", "OpenAI"];
 
 /** Deterministic illustrative candles for the hero preview (not market data). */
@@ -90,6 +90,7 @@ export default function Landing() {
               <a href="#how" className="flex h-11 items-center gap-2 rounded-xl border border-line-2 px-5 text-[14px] text-muted hover:text-text">See how it works</a>
             </div>
             <p className="mt-4 text-[12px] text-faint">Paper trading with virtual funds by default. No card required.</p>
+            <p className="mt-2 text-[12.5px] text-muted">Bots, Auton, Talk mode, Mimic, options, profit maps and more: <Link href="/features" className="text-accent-2 underline-offset-2 hover:underline">see every feature →</Link></p>
           </div>
           <HeroPreview />
         </section>
