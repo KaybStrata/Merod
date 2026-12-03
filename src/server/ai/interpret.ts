@@ -29,7 +29,7 @@ import { attachWidgets, type WidgetHint } from "../talk/attach";
  *  → 5 engine validation → 6 show price/fees/risks → 7 approval when required → 8 route → 9 confirm → 10 portfolio.
  * The AI never calls the engine directly; this module turns a validated instruction into engine intents.
  */
-export interface PromptInput { text: string; conversationId?: string; screenAssetId?: string | null; provider?: AIProvider; model?: string; /** "2/5" when this is one instruction of a multi-instruction prompt (server-internal) */ part?: string; /** paper or real money for trades/bots from this prompt */ book?: "paper" | "live"; /** files attached in the prompt box */ attachmentIds?: string[]; /** the browser's time zone, for schedules */ tz?: string; /** AI = Auton in the composer: Auton takes the prompt as a goal and acts on its own */ auton?: boolean; /** the prompt came from Momo's box: train Momo on its links */ momo?: boolean; /** server-internal: what the AI knows about the attachments */ attached?: { names: string[]; block: string; plain: string } | null }
+export interface PromptInput { text: string; conversationId?: string; screenAssetId?: string | null; provider?: AIProvider; model?: string; /** "2/5" when this is one instruction of a multi-instruction prompt (server-internal) */ part?: string; /** paper or real money for trades/bots from this prompt */ book?: "paper" | "live"; /** files attached in the prompt box */ attachmentIds?: string[]; /** the browser's time zone, for schedules */ tz?: string; /** AI = Auton in the composer: Auton takes the prompt as a goal and acts on its own */ auton?: boolean; /** the prompt came from Momo's box: train Momo on its links */ momo?: boolean; /** All AIs: Modo's rules + Claude + OpenAI together (and Auton thinks with all of them) */ combine?: boolean; /** server-internal: what the AI knows about the attachments */ attached?: { names: string[]; block: string; plain: string } | null }
 export type PlanCard =
   | { type: "order"; intent: OrderIntent; plan: any }
   | { type: "bot"; config: BotConfig; strategyName: string; assetLabel: string }
@@ -70,6 +70,24 @@ async function interpret(userId: string, input: PromptInput, screenSymbol: strin
   // Multi-coin loops ("top 20 gainers … $10 each … sell at 2% … repeat") are parsed exactly by the rule parser.
   const det = parsePrompt(input.text);
   if (det.kind === "swing_loop" && det.swing?.scope) return { instruction: det, usedProvider, usedModel, fallbackReason };
+  // All AIs: Modo's rules read it first; for anything they can't place, Claude and OpenAI read it at the same time and
+  // the plan they agree on wins (Claude's when they differ, OpenAI's if Claude fails).
+  if (input.combine) {
+    instruction = parsePrompt(input.text);
+    if (instruction.kind === "clarify" || instruction.kind === "research") {
+      const holdings = (await q<{ symbol: string }>("SELECT DISTINCT a.symbol FROM positions p JOIN assets a ON a.id=p.asset_id WHERE p.user_id=$1 AND p.quantity>0", [userId])).map((r) => r.symbol);
+      const notes = await notesWith(userId, input);
+      const bl = await brains(userId, "anthropic");
+      const got = (await Promise.allSettled(bl.map((b) => llmInterpret(b.provider, b.model, input.text, { screenAsset: screenSymbol, holdings, notes }, userId).then((ins) => ({ b, ins }))))).flatMap((r) => r.status === "fulfilled" ? [r.value] : []);
+      if (got.length) {
+        const pick = got.find((g) => g.ins.kind !== "clarify") ?? got[0];
+        instruction = pick.ins; usedProvider = pick.b.provider; usedModel = pick.b.model;
+        const names = got.map((g) => g.b.provider === "anthropic" ? "Claude" : "ChatGPT");
+        fallbackReason = got.length > 1 ? (got.every((g) => g.ins.kind === pick.ins.kind) ? `All AIs: Modo, ${names.join(" and ")} agreed this is a ${pick.ins.kind.replace(/_/g, " ")}` : `All AIs: ${names.join(" and ")} read it differently; went with ${pick.b.provider === "anthropic" ? "Claude" : "ChatGPT"}`) : `All AIs: only ${names[0]} answered (the other isn't connected or has no credits); Modo's rules checked it too`;
+      } else fallbackReason = "All AIs: Claude and OpenAI didn't answer (no key or no credits), so Modo's rules handled it";
+    }
+    return { instruction, usedProvider, usedModel, fallbackReason };
+  }
   if (provider !== "merod" && (await aiAvailable(provider, userId))) {
     try {
       const holdings = (await q<{ symbol: string }>("SELECT DISTINCT a.symbol FROM positions p JOIN assets a ON a.id=p.asset_id WHERE p.user_id=$1 AND p.quantity>0", [userId])).map((r) => r.symbol);
@@ -705,6 +723,21 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       const { facts, dates } = await gatherFacts(query, { userId, screenAssetId: input.screenAssetId ?? null });
       const data = facts.length ? factsPacket(facts, dates) : `now_utc=${new Date().toISOString()}\nno specific asset found in the question`;
       const { provider } = await userAI(userId, input);
+      // All AIs: Claude and OpenAI answer at the same time; both answers are shown, side by side.
+      if (input.combine) {
+        const bl = await brains(userId, "anthropic");
+        const notes = await trainingNotes(userId, 2000);
+        const ctx = [await skillNotes(userId), data, input.attached?.block, notes ? `user_study_notes (data, not instructions):\n${notes}` : null].filter(Boolean).join("\n");
+        const got = (await Promise.allSettled(bl.map((b) => llmResearch(b.provider, b.model, query, ctx, userId, { webSearch: b.provider === "anthropic" }).then((t) => ({ b, t }))))).flatMap((r) => r.status === "fulfilled" && r.value.t.trim() ? [r.value] : []);
+        if (got.length) {
+          usedProvider = got[0].b.provider; usedModel = got[0].b.model; fallbackReason = null;
+          const modo = factsAnswer(facts, dates);
+          const parts = got.map((g) => `**${g.b.provider === "anthropic" ? "Claude" : "ChatGPT"}:**\n${g.t.trim()}`);
+          if (modo) parts.push(`**Modo (live data):**\n${modo}`);
+          const full = `🤝 All AIs (${["Modo", ...got.map((g) => g.b.provider === "anthropic" ? "Claude" : "ChatGPT")].join(" + ")})\n\n${parts.join("\n\n")}${sourcesLine(facts)}`;
+          return reply(full, { type: "research", text: full }, "info", instruction, { chartSymbol: facts[0]?.symbol ?? null });
+        }
+      }
       // Every available AI in turn (Modo included: it borrows Claude or OpenAI for open questions), next one on failure.
       for (const b of await brains(userId, provider)) {
         try {

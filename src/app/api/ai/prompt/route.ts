@@ -7,7 +7,8 @@ const Body = z.object({
   text: z.string().max(2000),
   conversationId: z.string().uuid().nullable().optional(),
   screenAssetId: z.string().uuid().nullable().optional(),
-  provider: z.enum(["anthropic", "openai", "merod", "auton"]).optional(),
+  /** "all" = every AI together: Modo's rules, Claude and OpenAI side by side, and Auton thinking with all of them. */
+  provider: z.enum(["anthropic", "openai", "merod", "auton", "all"]).optional(),
   model: z.string().max(60).optional(),
   /** Sent from Momo (the Advisor): train Momo on the links in the text. */
   momo: z.boolean().optional(),
@@ -23,7 +24,8 @@ export const POST = route(async (req) => {
   const u = await requireUser();
   await rateLimit(`prompt:${u.id}`, 30, 60);
   const b = await parse(req, Body);
-  const r = await handlePrompt(u.id, { text: b.text, conversationId: b.conversationId ?? undefined, screenAssetId: b.screenAssetId, provider: b.provider === "auton" ? undefined : b.provider, auton: b.provider === "auton", model: b.model, book: b.book, attachmentIds: b.attachmentIds, tz: b.tz, momo: b.momo });
+  if (b.provider === "all") { const { setAuton } = await import("@/server/auton/engine"); await setAuton(u.id, { brain: "all" }).catch(() => {}); }
+  const r = await handlePrompt(u.id, { text: b.text, conversationId: b.conversationId ?? undefined, screenAssetId: b.screenAssetId, provider: b.provider === "auton" || b.provider === "all" ? undefined : b.provider, auton: b.provider === "auton", combine: b.provider === "all", model: b.model, book: b.book, attachmentIds: b.attachmentIds, tz: b.tz, momo: b.momo });
   return ok(r);
 });
 
