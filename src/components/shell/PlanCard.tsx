@@ -200,11 +200,12 @@ export function PlanCard({ message, onDone, onChip }: { message: any; onDone?: (
               } catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
             }} />
         )}
-        <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
-          {Object.entries(c.params ?? {}).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => <Field key={k} k={k.replace(/_/g, " ")} v={String(v)} />)}
-          <Field k="Per coin buy" v={Number(c.maxPositionUsd) > 0 ? usd(c.maxPositionUsd) : "No limit"} />
-          <Field k="Checks every" v={c.schedule.replace("every_", "")} />
-          <Field k="Approval per trade" v={c.approvalRequired ? "Yes" : "No"} />
+        <p className="mt-2 rounded-lg bg-panel/50 px-2.5 py-2 text-[12.5px] leading-relaxed text-text">{planSentence(c, card.assetLabel)}</p>
+        <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
+          {friendlyParams(c.params ?? {}).map(([k, v, tip]) => <Field key={k} k={k} v={v} tip={tip} />)}
+          <Field k="Most in one coin" v={Number(c.maxPositionUsd) > 0 ? usd(c.maxPositionUsd) : "No limit"} tip="The most this bot will ever have in a single coin at once" />
+          <Field k="Checks prices" v={!SCANNERS.has(c.strategyId) ? "every 0.5 seconds" : `every ${c.schedule.replace("every_", "").replace("s", " seconds").replace("m", " minutes").replace("h", " hour")}`} />
+          <Field k="Asks you before each trade" v={c.approvalRequired ? "Yes" : "No, trades on its own"} />
         </div>
         {!botId && <BacktestPreview strategyId={c.strategyId} assetId={c.assetIds?.[0]} params={c.params} />}
         {(actionable || botId) && (
@@ -277,8 +278,38 @@ export function PlanCard({ message, onDone, onChip }: { message: any; onDone?: (
   return null;
 }
 
-function Field({ k, v }: { k: string; v: string }) {
-  return <div className="min-w-0"><span className="text-faint">{k}: </span><span className="num truncate text-text">{v}</span></div>;
+function Field({ k, v, tip }: { k: string; v: string; tip?: string }) {
+  return <div className="min-w-0" title={tip}><span className="text-faint">{k}: </span><span className="num truncate text-text">{v}</span></div>;
+}
+
+/** Scanning bots keep their own schedule; every other bot is checked twice a second (see tickDueBots). */
+const SCANNERS = new Set(["watchlist_monitor", "meme_discovery", "volume_liquidity_monitor"]);
+const money = (n: number) => `$${Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+
+/** Bot settings in plain words: [label, value, hover tip]. Unknown settings fall back to their name. */
+function friendlyParams(p: Record<string, any>): [string, string, string?][] {
+  const out: [string, string, string?][] = [];
+  const skip = new Set(["amount_usd", "dip_pct", "take_profit_pct", "stop_loss_pct", "trailing_stop_pct", "repeat", "max_cycles"]);
+  if (p.amount_usd != null) out.push(["$ per trade", money(p.amount_usd), "How much each buy spends"]);
+  if (p.dip_pct != null) out.push(["When to buy", Number(p.dip_pct) > 0 ? `after the price drops ${p.dip_pct}%` : "right away", "Buy now, or wait for the price to dip first"]);
+  if (p.take_profit_pct != null) out.push(["When to sell", `when it's up ${p.take_profit_pct}%`, "Take-profit: sells once the coin is this much above what it paid"]);
+  out.push(["Safety sell", Number(p.stop_loss_pct) > 0 ? `if it falls ${p.stop_loss_pct}%` : "none (it waits as long as it takes)", "Stop-loss: sells to cap the loss if the coin keeps falling"]);
+  if (Number(p.trailing_stop_pct) > 0) out.push(["Trailing stop", `rides gains, sells if it drops ${p.trailing_stop_pct}% from the top`]);
+  if (p.repeat != null) out.push(["Repeat", p.repeat === true || p.repeat === "true" ? `yes, buys again after each sale${p.max_cycles ? ` (up to ${p.max_cycles} times)` : ""}` : "no, one round only"]);
+  for (const [k, v] of Object.entries(p)) if (!skip.has(k) && v !== null && v !== undefined && typeof v !== "object") out.push([k.replace(/_/g, " "), String(v)]);
+  return out;
+}
+
+/** One sentence: what this bot will actually do. */
+function planSentence(c: any, assetLabel: string) {
+  const p = c.params ?? {};
+  if (c.strategyId !== "dip_rebound_loop") return `${c.description || c.name}. ${Number(p.amount_usd) > 0 ? `Each trade spends ${money(p.amount_usd)}. ` : ""}It runs on ${assetLabel} with ${c.isPaper ? "paper (practice) money" : "REAL money"}.`;
+  const coins = (c.assetIds?.length ?? 0) > 1 ? `each of ${c.assetIds.length} coins (${assetLabel})` : assetLabel;
+  const buy = Number(p.dip_pct) > 0 ? `waits for a ${p.dip_pct}% dip, then buys` : "buys right away";
+  const sell = p.take_profit_pct != null ? `sells when it's up ${p.take_profit_pct}%` : "sells on its exit signal";
+  const stop = Number(p.stop_loss_pct) > 0 ? `, or sells early if it falls ${p.stop_loss_pct}%` : ". There's no safety sell, so if a coin keeps falling it holds it until it recovers";
+  const rep = p.repeat === true || p.repeat === "true" ? " Then it starts over and repeats." : "";
+  return `This bot ${buy} ${money(p.amount_usd ?? 0)} of ${coins}, ${sell}${stop}.${rep} It uses ${c.isPaper ? "paper (practice) money" : "REAL money"}.`;
 }
 function Actions({ status, actionable, busy, onApprove, onDismiss, label, danger, result }: any) {
   if (status === "approved") return <div className="mt-2 flex items-center gap-1 text-xs text-up"><CheckCircle2 className="size-3.5" /> Approved {result && <>· {result}</>}</div>;
