@@ -106,7 +106,9 @@ export async function scopePnl(userId: string, scope: Scope, rangeSec: number | 
             COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='buy' AND o.updated_at >= $${n + 1}),0) AS w_bought,
             COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='sell' AND o.updated_at >= $${n + 1}),0) AS w_sold,
             COALESCE(bool_and(o.is_paper), true) AS paper,
-            COALESCE(SUM(o.fees_usd) FILTER (WHERE o.updated_at >= $${n + 1}),0) AS w_fees
+            COALESCE(SUM(o.fees_usd) FILTER (WHERE o.updated_at >= $${n + 1}),0) AS w_fees,
+            COALESCE(SUM(o.realized_pnl) FILTER (WHERE o.side='sell' AND o.updated_at >= $${n + 1} AND o.realized_pnl > 0),0) AS w_gains,
+            COALESCE(SUM(o.realized_pnl) FILTER (WHERE o.side='sell' AND o.updated_at >= $${n + 1} AND o.realized_pnl < 0),0) AS w_losses
        FROM orders o WHERE o.user_id=$1 AND o.status IN ('filled','partially_filled') ${sql}`, [...params, since, prevSince]);
   const base = pnlFromOrders(orders, rangeSec);
   if (!t) return { scope, ...base, bots: c.bots ?? null, agents: c.agents ?? null };
@@ -131,7 +133,7 @@ export async function scopePnl(userId: string, scope: Scope, rangeSec: number | 
     scope, ...base,
     total: r2(realized + base.unrealized), realized: r2(realized), invested: r2(Number(t.invested)), orders: t.orders, closed: t.closed, wins: t.wins,
     period: { pnl: period, realized: r2(winRealized), closed: rangeSec ? t.w_closed : t.closed, wins: rangeSec ? t.w_wins : t.wins,
-      bought: r2(Number(rangeSec ? t.w_bought : t.invested)), sold: r2(Number(t.w_sold)), fees: r2(Number(t.w_fees ?? 0)) },
+      bought: r2(Number(rangeSec ? t.w_bought : t.invested)), sold: r2(Number(t.w_sold)), fees: r2(Number(t.w_fees ?? 0)), gains: r2(Number(t.w_gains ?? 0)), losses: r2(Number(t.w_losses ?? 0)) },
     openCost: r2(base.open.reduce((x: number, o: any) => x + Number(o.cost ?? 0), 0)), openValue: r2(base.open.reduce((x: number, o: any) => x + Number(o.value ?? 0), 0)), paper: !!t.paper,
     previous: rangeSec ? { pnl: r2(Number(t.prev_realized)), closed: t.p_closed, wins: t.p_wins } : null,
     points: pts,
