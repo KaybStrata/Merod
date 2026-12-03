@@ -48,6 +48,8 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
   useEffect(() => { setZoom(null); }, [range, dialSec, seconds]);
   const zData = useApi<any>(zoomQ ? `/api/portfolio/history?from=${Math.floor(zoomQ.a)}&to=${Math.ceil(zoomQ.b)}` : null).data;
   const [mode, setMode] = useState<"auto" | "line" | "candles">("auto");
+  const [toolsOpen, setToolsOpen] = useState(() => { try { return localStorage.getItem("merod-chart-tools") === "1"; } catch { return false; } });
+  const toggleTools = () => setToolsOpen((v) => { try { localStorage.setItem("merod-chart-tools", v ? "0" : "1"); } catch { /* ignore */ } return !v; });
   const candles = mode === "candles" || (mode === "auto" && !!zoom);
   const pts: Pt[] = useMemo(() => {
     if (!zoom) return allPts;
@@ -244,9 +246,14 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
           ))}
           {!compact && (
             <div className="absolute right-1 top-1 z-20 flex items-center gap-0.5 rounded-md border border-line bg-bg-2/80 p-0.5 text-[10px] backdrop-blur" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+              {/* Chart tools fold away so they don't cover the line; the choice is remembered. */}
+              <button onClick={(e) => { e.stopPropagation(); toggleTools(); }} className="rounded px-1 text-muted hover:text-text" aria-expanded={toolsOpen}
+                aria-label={toolsOpen ? "Hide chart tools" : "Show chart tools (zoom, line / candles)"} title={toolsOpen ? "Hide chart tools" : "Chart tools: zoom, line / candles"}>{toolsOpen ? "›" : "‹ ⚲"}</button>
+              {toolsOpen && <>
               <button onClick={(e) => { e.stopPropagation(); zoomBy(0.5); }} className="rounded px-1 text-muted hover:text-text" aria-label="Zoom in" title="Zoom in (or scroll)">＋</button>
               <button onClick={(e) => { e.stopPropagation(); zoomBy(2); }} disabled={!zoom} className="rounded px-1 text-muted hover:text-text disabled:opacity-40" aria-label="Zoom out" title="Zoom out">−</button>
               <button onClick={(e) => { e.stopPropagation(); setMode(candles ? "line" : "candles"); }} className={cx("rounded px-1", candles ? "text-accent-2" : "text-muted hover:text-text")} title="Line / candlesticks">{candles ? "Candles" : "Line"}</button>
+              </>}
               {zoom && <button onClick={(e) => { e.stopPropagation(); setZoom(null); }} className="rounded px-1 text-accent-2 hover:underline" title="Back to the full range">Reset</button>}
             </div>
           )}
