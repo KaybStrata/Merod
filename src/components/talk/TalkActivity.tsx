@@ -123,7 +123,7 @@ export function TalkActivity() {
                 <button onClick={() => setOpen(false)} className="rounded-md p-1 text-muted hover:text-text" aria-label="Close"><X className="size-4" /></button>
               </div>
             </div>
-            <div className={cx("flex min-h-0 flex-1", wide ? "flex-row" : "flex-col")}>
+            <div className={cx("flex min-h-0 flex-1", wide ? "flex-row" : "flex-col overflow-y-auto overscroll-contain")}>
             <div className={wide ? "flex w-[400px] shrink-0 flex-col overflow-y-auto border-r border-line" : "contents"}>
             {(conv || tabsShown.length > 0) && (
               <div className="flex items-center gap-1 overflow-x-auto border-b border-line px-3 py-1.5 text-[11.5px]">
@@ -183,8 +183,8 @@ export function TalkActivity() {
             )}
             </>)}
             </div>
-            {book === "options" ? <OptionsPanel /> : (
-            <ol className="min-h-0 flex-1 overflow-y-auto">
+            {book === "options" ? <OptionsPanel wide={wide} /> : (
+            <ol className={wide ? "min-h-0 flex-1 overflow-y-auto" : "shrink-0"}>
               {loadingFilter && <li className="p-8 text-center text-[12px] text-faint">Loading…</li>}
               {!shown.length && !loadingFilter && src !== "all" && <li className="p-8 text-center text-[12px] text-faint">{src === "profit" ? "No profitable closed trades" : src === "loss" ? "No losing closed trades" : "Nothing here"} in the last {src === "profit" || src === "loss" ? secLabel(dialSec) : "30 days"}{src === "profit" || src === "loss" ? ". Drag the dial for a longer window." : "."}{effConv ? <> Only this tab is shown — <button onClick={() => setPick("all")} className="text-accent-2 hover:underline">show everything</button>.</> : null}</li>}
               {!shown.length && src === "all" && <li className="p-8 text-center text-[12px] text-faint">Waiting for activity… Bots, agents, auto trading, Modo and your orders stream here the moment they think, decide or trade.</li>}

@@ -6,11 +6,11 @@ import { cx } from "@/components/ui";
 const usd = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Options side of the activity bar: contracts you hold (value, P&L, days left) and recent option trades. */
-export function OptionsPanel() {
+export function OptionsPanel({ wide = true }: { wide?: boolean }) {
   const { data } = useApi<any>("/api/options", { refreshMs: 8000 });
   const pos: any[] = data?.positions ?? [], trades: any[] = data?.trades ?? [];
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-3 text-[12.5px]">
+    <div className={wide ? "min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[12.5px]" : "shrink-0 px-4 py-3 text-[12.5px]"}>
       <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-faint">Contracts you hold</div>
       {!pos.length && <div className="mb-3 text-muted">No options yet. Try “buy 1 AAPL call expiring next month”, “buy $300 of SPY puts 5% OTM” or “make a bot that trades NVDA calls on dips”.</div>}
       {pos.map((p) => (
