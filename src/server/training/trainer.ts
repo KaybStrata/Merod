@@ -219,6 +219,11 @@ export async function runTraining() {
     const scs = await q<any>("SELECT * FROM trading_shortcuts WHERE user_id=$1", [user_id]);
     for (const sc of scs) if (effective(sc.auto_training, s.enabled && s.scope_shortcuts)) { await trainShortcut(sc, s); n++; }
     if (s.enabled && s.scope_prompts) { await trainPrompts(user_id, s); n++; }
+    // Show the Auto trainer switch what it just did.
+    const today = await one<any>("SELECT count(*)::int AS n FROM training_adjustments WHERE user_id=$1 AND status='applied' AND created_at > now() - interval '24 hours'", [user_id]).catch(() => null);
+    const note = `Checked ${bots.length} bot${bots.length === 1 ? "" : "s"}${today?.n ? ` · ${today.n} tune-up${today.n === 1 ? "" : "s"} in the last 24h` : " · no tune-ups needed (it changes settings after losses or rejected orders)"}`;
+    await q(`INSERT INTO auto_modes (user_id, mode, scope, scope_ref, active, last_run_at, last_note) VALUES ($1,'trainer','all','',$2,now(),$3)
+             ON CONFLICT (user_id, mode, scope, scope_ref) DO UPDATE SET last_run_at=now(), last_note=$3`, [user_id, s.enabled, note]).catch(() => {});
   }
   return n;
 }

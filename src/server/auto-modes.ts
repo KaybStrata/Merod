@@ -136,7 +136,8 @@ export async function runGainer(row: any) {
     }
   }
   state.since = newest > since ? newest : new Date().toISOString();
-  await finish(row, notes.length ? notes.slice(0, 4).join(", ") : null, state);
+  const n = bots.length + agents.length;
+  await finish(row, notes.length ? notes.slice(0, 4).join(", ") : `Watching ${n} bot${n === 1 ? "" : "s"}: no new sells to grow from yet`, state);
   return notes;
 }
 
@@ -154,7 +155,8 @@ export async function runAdjuster(row: any) {
     const p = b.params ?? {};
     const edit: any = {};
     const tp = r2(clamp(vol * 0.6, 1.5, 25)), sl = r2(clamp(vol * 0.5, 1, 15)), dip = r2(clamp(vol * 0.3, 0.5, 10));
-    if (p.take_profit_pct != null && Math.abs(Number(p.take_profit_pct) - tp) >= 0.25) edit.takeProfitPct = tp;
+    const swing = b.strategy_id === "dip_rebound_loop";
+    if ((p.take_profit_pct != null || swing) && Math.abs(Number(p.take_profit_pct ?? 0) - tp) >= 0.25) edit.takeProfitPct = tp;
     if (p.stop_loss_pct != null && Number(p.stop_loss_pct) > 0 && Math.abs(Number(p.stop_loss_pct) - sl) >= 0.25) edit.stopLossPct = sl;
     if (p.dip_pct != null && Number(p.dip_pct) > 0 && Math.abs(Number(p.dip_pct) - dip) >= 0.25) edit.dipPct = dip;
     if (!Object.keys(edit).length) continue;
@@ -163,7 +165,7 @@ export async function runAdjuster(row: any) {
     await botLog(b.id, msg, { vol, edit });
     notes.push(`${b.name}: ${Object.keys(edit).length} setting(s)`);
   }
-  await finish(row, notes.length ? notes.slice(0, 4).join(", ") : null, state);
+  await finish(row, notes.length ? notes.slice(0, 4).join(", ") : `Checked ${bots.length} bot${bots.length === 1 ? "" : "s"}: settings already fit how much their coins are moving`, state);
   return notes;
 }
 
@@ -180,10 +182,17 @@ export async function runScanner(row: any) {
   const movers = await topMovers(8);
   state.top = movers.map((m) => ({ symbol: m.symbol, change: r2(Number(m.change_24h)) }));
   const notes: string[] = [];
-  if (row.scope === "bot") {
+  {
     const { bots } = await targetsFor(row);
     for (const b of bots) {
       if (Date.now() - (state.last[b.id] ?? 0) < 10 * 60_000) continue;
+      // For "all bots": only single-coin buy-low/sell-high bots that have sat idle (no buy) for 30+ minutes get moved.
+      if (row.scope === "all") {
+        if (b.strategy_id !== "dip_rebound_loop" || (b.asset_ids ?? []).length !== 1) continue;
+        if (Date.now() - new Date(b.created_at).getTime() < 30 * 60_000) continue;
+        const recent = await one<any>(`SELECT 1 FROM orders WHERE user_id=$1 AND source='bot' AND source_ref=$2 AND side='buy' AND created_at > now() - interval '30 minutes' LIMIT 1`, [row.user_id, String(b.id)]);
+        if (recent) continue;
+      }
       const held = await one<any>(`SELECT COALESCE(SUM(CASE WHEN side='buy' THEN filled_quantity ELSE -filled_quantity END),0) AS qty FROM orders
                                     WHERE user_id=$1 AND source='bot' AND source_ref=$2 AND status IN ('filled','partially_filled')`, [row.user_id, String(b.id)]);
       if (Number(held?.qty ?? 0) > 1e-9) continue; // mid-trade: leave it alone
@@ -202,7 +211,7 @@ export async function runScanner(row: any) {
 
 /** Worker entry: every switched-on gainer/adjuster/scanner, once per ~30 s (trainer runs in the trainer's own loop). */
 export async function runAutoModes() {
-  const rows = await q<any>(`SELECT * FROM auto_modes m WHERE active AND mode <> 'trainer' AND (last_run_at IS NULL OR last_run_at < now() - interval '25 seconds')
+  const rows = await q<any>(`SELECT * FROM auto_modes m WHERE active AND mode <> 'trainer' AND (last_run_at IS NULL OR last_run_at < now() - interval '0.5 seconds')
                               AND NOT EXISTS (SELECT 1 FROM risk_settings r WHERE r.user_id=m.user_id AND r.bot_trading = false) LIMIT 500`);
   let n = 0;
   for (const row of rows) {

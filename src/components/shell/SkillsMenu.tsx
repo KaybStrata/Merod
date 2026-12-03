@@ -53,7 +53,7 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
         <div className={cx("absolute bottom-10 z-40 max-h-[min(72vh,640px)] w-[360px] max-w-[90vw] overflow-y-auto rounded-xl border border-line bg-panel p-2 shadow-2xl", pop.cls)}>
           <div className="mb-2 rounded-lg border border-teal-400/25 bg-teal-400/5 p-2">
             <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-teal-300">Auto skills · on for all bots</div>
-            <AutoModesBar compact />
+            <AutoModesBar compact status />
           </div>
           <div className="mb-2 flex gap-1 text-[12px]">
             {(["skills", "points", "rules", "schedules"] as const).map((t) => (

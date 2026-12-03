@@ -19,7 +19,14 @@ const lastObs = new Map<string, { sig: string; at: number }>();
 const INTERVAL_SEC: Record<string, number> = { every_15s: 15, every_1m: 60, every_5m: 300, every_15m: 900, every_1h: 3600 };
 
 const botOwner = new Map<string, { userId: string; name: string; at: number }>();
+const obsAt = new Map<string, number>();
 export async function log(botId: string, level: string, message: string, data: unknown = {}) {
+  // Bots check twice a second: "still watching" status lines are kept to one per 30 s per bot so they don't flood
+  // the activity feed. Trades, decisions, warnings and errors are always logged.
+  if (level === "observation" && !/^Buy /.test(message)) {
+    if (Date.now() - (obsAt.get(botId) ?? 0) < 30_000) return;
+    obsAt.set(botId, Date.now());
+  }
   await q("INSERT INTO bot_activity_logs (bot_id, level, message, data) VALUES ($1,$2,$3,$4)", [botId, level, message.slice(0, 1000), JSON.stringify(data)]);
   await publish(`bot:${botId}`, "log", { level, message, data, ts: Date.now() });
   // Also stream to the owner's channel so the live Activity page can show all of their bots at once.
@@ -40,8 +47,10 @@ export async function tickDueBots(workerId: string, max = 50) {
         SELECT id FROM trading_bots
          WHERE status='running' AND (lease_expires_at IS NULL OR lease_expires_at < now())
            AND NOT EXISTS (SELECT 1 FROM risk_settings r WHERE r.user_id=trading_bots.user_id AND r.bot_trading = false)
-           AND (last_tick_at IS NULL OR last_tick_at < now() - make_interval(secs => CASE schedule
-                 WHEN 'every_15s' THEN 15 WHEN 'every_5m' THEN 300 WHEN 'every_15m' THEN 900 WHEN 'every_1h' THEN 3600 ELSE 60 END))
+           -- Price-watching bots check every 0.5 s; scanning bots (watchlist / new launches / volume) keep their schedule.
+           AND (last_tick_at IS NULL OR last_tick_at < now() - make_interval(secs => CASE
+                 WHEN strategy_id NOT IN ('watchlist_monitor','meme_discovery','volume_liquidity_monitor') THEN 0.5
+                 ELSE CASE schedule WHEN 'every_15s' THEN 15 WHEN 'every_5m' THEN 300 WHEN 'every_15m' THEN 900 WHEN 'every_1h' THEN 3600 ELSE 60 END END))
          ORDER BY last_tick_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
       RETURNING *`, [workerId, max]);
   // Up to 8 bots at once, so a busy account's bots don't queue behind each other.

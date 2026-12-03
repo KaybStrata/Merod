@@ -118,7 +118,11 @@ function dexBackoff(e: any, where: string): boolean {
 }
 const dexOk = () => { dexPauseMs = 60_000; };
 /** Refresh one DEX coin's price right now (a bot hit a stale price). Returns true if a fresh price was stored. */
+const oneAt = new Map<string, number>();
 export async function refreshOnePrice(a: AssetRow): Promise<boolean> {
+  // Bots tick every 0.5 s: ask the provider about one coin at most every 15 s (the hot feed refreshes them anyway).
+  if (Date.now() - (oneAt.get(a.id) ?? 0) < 15_000) return false;
+  oneAt.set(a.id, Date.now());
   if (a.asset_class !== "crypto" || !DEX_CHAIN[a.venue] || !a.identifier || a.identifier === "native" || !dexReady()) return false;
   if (!(await keylessUsable("dexscreener"))) return false;
   try {
@@ -166,7 +170,7 @@ export async function refreshHotPrices(): Promise<number> {
        AND (EXISTS (SELECT 1 FROM trading_bots b WHERE b.status='running' AND a.id = ANY(b.asset_ids))
          OR EXISTS (SELECT 1 FROM agents g WHERE g.status='running' AND a.id = ANY(g.asset_ids))
          OR EXISTS (SELECT 1 FROM positions p WHERE p.asset_id=a.id AND p.quantity > 0))
-      ORDER BY a.price_updated_at ASC NULLS FIRST LIMIT 90`, [Object.keys(DEX_CHAIN)]);
+      ORDER BY a.price_updated_at ASC NULLS FIRST LIMIT 30`, [Object.keys(DEX_CHAIN)]);
   if (!assets.length) return 0;
   const ctx = contextFor("dexscreener", "production");
   const byChain = new Map<string, AssetRow[]>();
