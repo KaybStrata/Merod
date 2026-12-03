@@ -168,7 +168,7 @@ const timers = [
   // Every 0.5 s: price-watching bots check their coin twice a second (owner request).
   every("bots", 500, () => tickDueBots(WORKER_ID, 100)),
   every("bot_variants", 600_000, async () => (await import("@/server/bots/variants")).decideVariants()),
-  every("hot_prices", 500, async () => (await import("@/server/market/prices")).refreshHotPrices()),
+  every("hot_prices", 1000, async () => (await import("@/server/market/prices")).refreshHotPrices()),
   every("options", 60_000, async () => (await import("@/server/options")).repriceOptions()),
   every("live_reconcile", 15000, reconcileLiveOrders),
   every("alerts", 500, checkAlerts),
