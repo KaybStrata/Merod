@@ -8,7 +8,7 @@ import { api, useApi } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { Badge, Button, Card, Empty, Input, Modal, Pills, Select, Skeleton, Toggle, cx, useToast } from "@/components/ui";
 
-type Status = "not_configured" | "credentials_configured" | "testing" | "sandbox_connected" | "awaiting_approval" | "production_connected" | "restricted" | "connection_error" | "disabled";
+type Status = "not_configured" | "credentials_configured" | "testing" | "sandbox_connected" | "awaiting_approval" | "production_connected" | "restricted" | "connection_error" | "disabled" | "not_used";
 
 /** All nine integration statuses, each with its meaning. */
 const STATUS: Record<Status, { label: string; tone: "neutral" | "accent" | "info" | "up" | "warn" | "down"; help: string }> = {
@@ -21,12 +21,19 @@ const STATUS: Record<Status, { label: string; tone: "neutral" | "accent" | "info
   restricted: { label: "Restricted", tone: "down", help: "Production approval was denied or the account is restricted." },
   connection_error: { label: "Connection error", tone: "down", help: "The last connection test failed — see the error below." },
   disabled: { label: "Disabled", tone: "neutral", help: "Turned off by an administrator." },
+  not_used: { label: "Not used", tone: "neutral", help: "This environment's last test failed, but the provider's other environment is connected and is the one Merod uses. Nothing to fix." },
 };
 const CATEGORY: Record<string, string> = {
   market_data: "Market data", blockchain_infra: "Blockchain infrastructure", wallet: "Wallets & auth", crypto_execution: "Crypto execution", crypto_exchange: "Crypto exchange (account)",
   ai: "Artificial intelligence", stock_execution: "Stock brokerage",
 };
 const PHASE: Record<number, string> = { 1: "Foundation", 2: "Market data & wallets", 3: "Crypto execution", 4: "AI & automation", 5: "Stock integrations", 6: "Custom / production" };
+
+/** A failed environment doesn't matter when the provider's other environment is connected: show it as "Not used", not red. */
+const CONNECTED = new Set(["sandbox_connected", "production_connected"]);
+function effStatus(p: any, e: any): Status {
+  return e.status === "connection_error" && p.envs.some((o: any) => o !== e && CONNECTED.has(o.status)) ? "not_used" : e.status;
+}
 
 function IntegrationStatus({ status }: { status: Status }) {
   const s = STATUS[status] ?? STATUS.not_configured;
@@ -45,7 +52,7 @@ export default function IntegrationsPage() {
   const groups = useMemo(() => {
     const list = (data?.providers ?? []).filter((p) => {
       if (term && !`${p.name} ${p.id} ${p.description}`.toLowerCase().includes(term.toLowerCase())) return false;
-      const st: Status[] = p.envs.map((e: any) => e.status);
+      const st: Status[] = p.envs.map((e: any) => effStatus(p, e));
       if (filter === "connected") return st.some((s) => s === "sandbox_connected" || s === "production_connected");
       if (filter === "attention") return st.some((s) => ["connection_error", "awaiting_approval", "restricted", "credentials_configured"].includes(s));
       if (filter === "unconfigured") return st.every((s) => s === "not_configured");
@@ -57,7 +64,7 @@ export default function IntegrationsPage() {
   }, [data, filter, term]);
 
   const summary = useMemo(() => {
-    const all = (data?.providers ?? []).flatMap((p) => p.envs.map((e: any) => e.status as Status));
+    const all = (data?.providers ?? []).flatMap((p) => p.envs.map((e: any) => effStatus(p, e)));
     return {
       total: data?.providers.length ?? 0,
       connected: all.filter((s) => s === "sandbox_connected" || s === "production_connected").length,
@@ -140,7 +147,7 @@ function ProviderCard({ p, onChange, focused }: { p: any; onChange: () => void; 
           <p className="mt-0.5 line-clamp-2 text-xs text-muted">{p.description}</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {p.envs.map((e: any) => (
-              <span key={e.environment} className="inline-flex items-center gap-1 text-[11px] text-faint">{e.environment}: <IntegrationStatus status={e.status} /></span>
+              <span key={e.environment} className="inline-flex items-center gap-1 text-[11px] text-faint">{e.environment}: <IntegrationStatus status={effStatus(p, e)} /></span>
             ))}
           </div>
         </div>
@@ -193,7 +200,7 @@ function EnvPanel({ p, env, onChange }: { p: any; env: any; onChange: () => void
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-bg-2/60 p-3">
-        <IntegrationStatus status={env.status} />
+        <IntegrationStatus status={effStatus(p, env)} />
         <span className="text-xs text-muted">Last success: {env.lastSuccessAt ? ago(env.lastSuccessAt) : "never"} · Last test: {env.lastTestedAt ? ago(env.lastTestedAt) : "never"}{env.credentialsRotatedAt && <> · Rotated {ago(env.credentialsRotatedAt)}</>}</span>
         <div className="ml-auto flex items-center gap-3">
           <Toggle checked={env.enabled} label={<span className="text-xs">Enabled</span>} disabled={busy !== null}
@@ -206,7 +213,8 @@ function EnvPanel({ p, env, onChange }: { p: any; env: any; onChange: () => void
           <Button size="sm" variant="primary" loading={busy === "test"} onClick={test}><Activity className="size-3.5" /> Test connection</Button>
         </div>
       </div>
-      {env.lastError && env.status === "connection_error" && <p className="flex gap-2 rounded-lg bg-down-soft px-3 py-2 text-xs text-down"><XCircle className="mt-px size-3.5 shrink-0" />{env.lastError}</p>}
+      {env.lastError && effStatus(p, env) === "not_used" && <p className="flex gap-2 rounded-lg bg-panel-2 px-3 py-2 text-xs text-muted"><Info className="mt-px size-3.5 shrink-0" />This environment&apos;s last test failed ({env.lastError}), but {p.envs.find((o: any) => o !== env && CONNECTED.has(o.status))?.environment} is connected and is what Merod uses, so nothing needs fixing. If these are live keys, they won&apos;t work here; paste paper/sandbox keys here only if you want both, or press Remove to clear these.</p>}
+      {env.lastError && effStatus(p, env) === "connection_error" && <p className="flex gap-2 rounded-lg bg-down-soft px-3 py-2 text-xs text-down"><XCircle className="mt-px size-3.5 shrink-0" />{env.lastError}</p>}
       {result && (
         <p className={cx("flex gap-2 rounded-lg px-3 py-2 text-xs", result.ok ? "bg-up-soft text-up" : "bg-down-soft text-down")}>
           {result.ok ? <CheckCircle2 className="mt-px size-3.5 shrink-0" /> : <XCircle className="mt-px size-3.5 shrink-0" />}
