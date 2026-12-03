@@ -53,7 +53,13 @@ export const GET = route(async (req) => {
       usd: Number(t.quantity) * Number(t.price), feeUsd: Number(t.fee_usd), realizedPnl: t.side === "sell" ? Number(t.realized_pnl) : null }));
   if (resolution > 60 && before.length && snaps.length >= 2) {
     const points = [{ time: start, value: Number(before[0].value) }, ...snaps.map((s) => ({ time: Number(s.time), value: Number(s.value) })), ...(live ? [{ time: now, value: liveValue }] : [])];
-    return ok({ range, seconds: secs, points: dedupe(points), trades, breakEven, estimated: false, resolutionSec: 300 });
+    // Money you added or took out isn't profit or loss: points before a deposit/withdrawal are shifted by it, so a
+    // $1M paper top-up doesn't show as a $1M gain.
+    const flows = await q<any>(`SELECT extract(epoch from created_at)::bigint AS time, CASE WHEN direction='deposit' THEN amount_usd ELSE -amount_usd END AS amt
+                                  FROM funding_requests WHERE user_id=$1 AND rail='paper' AND status='completed' AND created_at >= to_timestamp($2) AND created_at <= to_timestamp($3)`, [u.id, start, end]).catch(() => []);
+    for (const f of flows) for (const pt of points) if (pt.time < Number(f.time)) pt.value += Number(f.amt);
+    const deposits = flows.reduce((a: number, f: any) => a + Number(f.amt), 0);
+    return ok({ range, seconds: secs, points: dedupe(points), trades, breakEven, estimated: false, resolutionSec: 300, deposits: deposits || undefined });
   }
 
   // 2) Estimate from price bars × current holdings (+ cash).

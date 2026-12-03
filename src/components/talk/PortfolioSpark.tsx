@@ -193,7 +193,7 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
           </div>
         )}
       </div>
-      {!compact && pts.length > 1 && <PortfolioExplain change={change} first={first} last={last} breakEven={breakEven} label={rangeLabel} seconds={windowSec} />}
+      {!compact && pts.length > 1 && <PortfolioExplain change={change} first={first} last={last} breakEven={breakEven} label={rangeLabel} seconds={windowSec} deposits={Number(data?.deposits ?? 0) || undefined} />}
       {/* Break-even P&L meter: what you've made after your initial investment, on a gauge centred at break-even. */}
       {beOn && !compact && breakEven != null && pts.length > 0 && (() => {
         const after = last - breakEven, p = (after / breakEven) * 100, w = 50 * Math.min(1, Math.sqrt(Math.abs(p) / 10));
@@ -312,7 +312,7 @@ function NeonProfit({ seconds, t0, t1, compact }: { seconds: number | null; t0: 
 }
 
 /** Plain words for the portfolio chart: what the number is (value change), and what's in it. */
-function PortfolioExplain({ change, first, last, breakEven, label, seconds }: { change: number; first: number; last: number; breakEven: number | null; label: string; seconds: number | null }) {
+function PortfolioExplain({ change, first, last, breakEven, label, seconds, deposits }: { change: number; first: number; last: number; breakEven: number | null; label: string; seconds: number | null; deposits?: number }) {
   const [open, setOpen] = useState(false);
   const s = (n: number) => `${n >= 0 ? "+" : "−"}${usd(Math.abs(n))}`;
   return (
@@ -320,7 +320,7 @@ function PortfolioExplain({ change, first, last, breakEven, label, seconds }: { 
       <button onClick={() => setOpen((v) => !v)} className="text-[10.5px] text-accent-2 hover:underline">{open ? "Hide explanation" : "What does this mean?"}</button>
       {open && (
         <div className="mt-1 space-y-1 rounded-lg border border-line bg-bg-2/60 p-2.5 text-[11.5px] leading-snug text-muted">
-          <p><b className="text-text">{s(change)}</b> is how much your whole paper account's value changed over the last {label}: from {usd(first)} to {usd(last)}.</p>
+          <p><b className="text-text">{s(change)}</b> is how much your whole paper account's value changed over the last {label}{deposits ? <> after leaving out the {usd(Math.abs(deposits))} you {deposits > 0 ? "added" : "took out"} (money you add isn't profit)</> : null}.</p>
           <p>• It counts everything: cash, plus every coin and stock you hold at today's price — so it moves with prices even when nothing is bought or sold.</p>
           <p>• Gains on coins you still hold aren't locked in until they're sold.</p>
           {breakEven != null && <p>• You put in {usd(breakEven)} in total (starting balance + deposits − withdrawals). Overall you're {s(last - breakEven)} against that.</p>}
@@ -343,13 +343,13 @@ function ProfitFrames({ seconds, label }: { seconds: number | null; label: strin
       {sel && (sel.sold === 0
         ? <p className="mt-0.5 text-[11.5px]">Last {label}: nothing was sold, so no profit or loss yet (coins still held aren&apos;t counted here).</p>
         : <p className="mt-0.5 text-[11.5px]">Last {label}: net <b className={sel.profit >= 0 ? "text-up" : "text-down"}>{sel.profit >= 0 ? "+" : "−"}{usd(Math.abs(sel.profit))}</b> from {sel.sold} sold trade{sel.sold === 1 ? "" : "s"}: {sel.won} winner{sel.won === 1 ? "" : "s"} made <b className="text-up">+{usd(sel.gains ?? 0)}</b>, {sel.lost ?? 0} loser{sel.lost === 1 ? "" : "s"} lost <b className="text-down">−{usd(Math.abs(sel.losses ?? 0))}</b>.</p>)}
-      <div className="mt-1 grid grid-cols-3 gap-1 sm:grid-cols-5">
+      <div className="mt-1 grid grid-cols-3 gap-1">
         {frames.filter((f) => f.label !== "selected").map((f) => (
           <div key={f.label} className={cx("rounded px-1.5 py-1 text-center", sel === f ? "bg-[#39ff14]/15 ring-1 ring-[#39ff14]/50" : "bg-panel/60")}
             title={f.sold === 0 ? `${f.label}: nothing sold, so no profit or loss yet` : `${f.label}: ${f.sold} sold trades\n• ${f.won} winners made +${usd(f.gains ?? 0)}\n• ${f.lost ?? 0} losers lost −${usd(Math.abs(f.losses ?? 0))}\n= net ${f.profit >= 0 ? "+" : "−"}${usd(Math.abs(f.profit))}`}>
             <div className="text-[10px] text-faint">{f.label}</div>
-            <div className={cx("num whitespace-nowrap text-[11.5px] font-semibold", f.profit > 0 ? "text-up" : f.profit < 0 ? "text-down" : "text-muted")}>{f.sold === 0 ? "—" : `${f.profit >= 0 ? "+" : "−"}${usd(Math.abs(f.profit))}`}</div>
-            {f.sold > 0 && <div className="num whitespace-nowrap text-[9.5px] leading-tight"><span className="text-up">+{usd(f.gains ?? 0)}</span> <span className="text-down">−{usd(Math.abs(f.losses ?? 0))}</span></div>}
+            <div className={cx("num truncate text-[11px] font-semibold", f.profit > 0 ? "text-up" : f.profit < 0 ? "text-down" : "text-muted")}>{f.sold === 0 ? "—" : `${f.profit >= 0 ? "+" : "−"}${usd(Math.abs(f.profit))}`}</div>
+            {f.sold > 0 && <div className="num text-[9.5px] leading-tight"><div className="truncate text-up">+{usd(f.gains ?? 0)}</div><div className="truncate text-down">−{usd(Math.abs(f.losses ?? 0))}</div></div>}
           </div>
         ))}
       </div>
