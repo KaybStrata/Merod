@@ -7,7 +7,7 @@ import { cx, useToast } from "@/components/ui";
 import { ago } from "@/lib/format";
 
 const WINDOWS: [string, number][] = [["1H", 1], ["6H", 6], ["24H", 24], ["3D", 72], ["7D", 168], ["30D", 720]];
-const EVERY: [string, number][] = [["15 min", 15], ["30 min", 30], ["1 hour", 60], ["4 hours", 240], ["Daily", 1440]];
+const EVERY: [string, number][] = [["second", 1 / 60], ["minute", 1], ["15 min", 15], ["30 min", 30], ["1 hour", 60], ["4 hours", 240], ["Daily", 1440]];
 
 /**
  * Talk composer: "Learn" analyses recent trading and proposes changes for bots/agents (Apply each, or Apply all);
@@ -41,7 +41,7 @@ export function UpdateRecord() {
   }
   async function setRec(patch: { active: boolean; everyMin?: number; autoApply?: boolean }) {
     setBusy("rec");
-    try { await api("/api/talk/record", { method: "POST", json: { everyMin: rec?.every_min ?? 60, autoApply: rec?.auto_apply ?? false, ...patch } }); await refresh(); toast(patch.active ? "Learning: Merod will keep learning from your trades" : "Learning stopped", "up"); }
+    try { await api("/api/talk/record", { method: "POST", json: { everyMin: Number(rec?.every_min ?? 60), autoApply: rec?.auto_apply ?? false, ...patch } }); await refresh(); toast(patch.active ? "Learning: Merod will keep learning from your trades" : "Learning stopped", "up"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
   }
 
@@ -109,7 +109,7 @@ export function UpdateRecord() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">Learning</span>
               <span className="text-muted">{recording ? `on since ${ago(rec.started_at)}${rec.last_run_at ? ` · last ${ago(rec.last_run_at)}` : ""}` : "off"}</span>
-              <select value={rec?.every_min ?? 60} onChange={(e) => setRec({ active: recording || true, everyMin: Number(e.target.value) })} className="ml-auto rounded-md border border-line bg-bg-2 px-1.5 py-0.5 text-[11.5px]">
+              <select value={EVERY.find(([, m]) => Math.abs(m - Number(rec?.every_min ?? 60)) < 0.001)?.[1] ?? 60} onChange={(e) => setRec({ active: recording || true, everyMin: Number(e.target.value) })} className="ml-auto rounded-md border border-line bg-bg-2 px-1.5 py-0.5 text-[11.5px]">
                 {EVERY.map(([l, m]) => <option key={m} value={m}>every {l}</option>)}
               </select>
               <button onClick={() => setRec({ active: !recording })} className={cx("rounded-md px-2 py-0.5 text-[11.5px] font-semibold", recording ? "border border-down/50 text-down" : "bg-grad text-bg")}>{recording ? "Stop" : "Start"}</button>

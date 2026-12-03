@@ -183,7 +183,7 @@ const timers = [
   every("auton", 5_000, async () => (await import("@/server/auton/engine")).runDueAutons()),
   every("e_wallets", 15_000, async () => (await import("@/server/ewallets")).channelProfits()),
   every("advisor", 10_000, async () => (await import("@/server/advisor")).runDueAdvisors()),
-  every("trade_recording", 60_000, async () => (await import("@/server/trade-updates")).runDueRecordings()),
+  every("trade_recording", 1000, async () => (await import("@/server/trade-updates")).runDueRecordings()),
   every("scheduled_reviews", 60_000, async () => (await import("@/server/review/build")).runScheduledReviews()),
   every("provider_health", 600000, healthChecks),
   every("heartbeat", 15000, () => q(`INSERT INTO worker_heartbeats (worker_id, kind, last_seen_at, info) VALUES ($1,'worker',now(),$2)

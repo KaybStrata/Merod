@@ -162,24 +162,30 @@ export async function getRecording(userId: string) {
   return one<any>("SELECT * FROM trade_recording WHERE user_id=$1", [userId]);
 }
 export async function setRecording(userId: string, o: { active: boolean; everyMin?: number; autoApply?: boolean }) {
-  const every = Math.max(5, Math.min(24 * 60, Math.round(o.everyMin ?? 60)));
+  const every = Math.max(1 / 60, Math.min(24 * 60, Number(o.everyMin ?? 60))); // down to every second
   return one<any>(
-    `INSERT INTO trade_recording (user_id, active, every_min, auto_apply, started_at, next_run_at) VALUES ($1,$2,$3,$4,now(), now() + make_interval(mins => $3))
+    `INSERT INTO trade_recording (user_id, active, every_min, auto_apply, started_at, next_run_at) VALUES ($1,$2,$3,$4,now(), now() + $3::numeric * interval '1 minute')
      ON CONFLICT (user_id) DO UPDATE SET active=$2, every_min=$3, auto_apply=COALESCE($4, trade_recording.auto_apply),
        started_at = CASE WHEN $2 AND NOT trade_recording.active THEN now() ELSE trade_recording.started_at END,
-       next_run_at = CASE WHEN $2 THEN now() + make_interval(mins => $3) ELSE trade_recording.next_run_at END
+       next_run_at = CASE WHEN $2 THEN now() + $3::numeric * interval '1 minute' ELSE trade_recording.next_run_at END
      RETURNING *`, [userId, o.active, every, o.autoApply ?? false]);
 }
 
+const lastSig = new Map<string, string>();
 /** Worker: every due recording produces an update (skipped when nothing traded), auto-applies safe changes if allowed, notifies. */
 export async function runDueRecordings() {
-  const due = await q<any>("UPDATE trade_recording SET next_run_at = now() + make_interval(mins => every_min), last_run_at=now() WHERE active AND next_run_at <= now() RETURNING *");
+  const due = await q<any>("UPDATE trade_recording SET next_run_at = now() + every_min * interval '1 minute', last_run_at=now() WHERE active AND next_run_at <= now() RETURNING *");
   const { notify } = await import("./engine/engine");
   for (const r of due) {
     try {
-      const hours = Math.max(1, Math.ceil(Math.max(r.every_min / 60, 6)));
+      const hours = Math.max(1, Math.ceil(Math.max(Number(r.every_min) / 60, 6)));
       const a = await analyze(r.user_id, hours);
       const quiet = !a.stats.orders && !a.decisions.length;
+      // Fast learning (every second / minute): only record and tell you when the suggestions actually change, so the
+      // same advice isn't posted again every second.
+      const sig = JSON.stringify(a.decisions.map((d: any) => [d.title ?? d.kind, d.target ?? d.ref ?? ""]));
+      if (Number(r.every_min) < 5 && (quiet || lastSig.get(r.user_id) === sig)) continue;
+      lastSig.set(r.user_id, sig);
       const row = await one<any>("INSERT INTO trade_updates (user_id, source, hours, stats, decisions) VALUES ($1,'record',$2,$3,$4) RETURNING id",
         [r.user_id, a.stats.hours, JSON.stringify({ ...a.stats, summary: a.summary }), JSON.stringify(a.decisions)]);
       const applied: string[] = [];
