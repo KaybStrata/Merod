@@ -1,11 +1,12 @@
 "use client";
 import "@xyflow/react/dist/style.css";
+import { JumpInPanel } from "@/components/JumpInPanel";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   ReactFlow, ReactFlowProvider, Background, Controls, MiniMap, Handle, Position, addEdge, applyEdgeChanges, applyNodeChanges, useReactFlow,
   ConnectionMode, MarkerType, type Node, type Edge, type NodeProps, type Connection, type NodeChange, type EdgeChange,
 } from "@xyflow/react";
-import { GraduationCap, TrendingUp, SlidersHorizontal, ScanSearch, Cpu, History, Bot, Sparkles, MessageSquareText, Wand2, Target, Workflow, Play, Plus, Trash2, Map as MapIcon, Search, X, Loader2 } from "lucide-react";
+import { GraduationCap, TrendingUp, SlidersHorizontal, ScanSearch, Cpu, History, Bot, Sparkles, MessageSquareText, Wand2, Target, Workflow, Play, Plus, Trash2, Map as MapIcon, Search, X, Loader2, Rocket } from "lucide-react";
 import { api } from "@/lib/api";
 import { usePageTitle } from "@/components/shell/context";
 import { cx, useToast } from "@/components/ui";
@@ -84,6 +85,7 @@ function MapEditor() {
   const [saved, setSaved] = useState<"saved" | "saving" | "dirty">("saved");
   const [running, setRunning] = useState<string | null>(null);
   const [result, setResult] = useState<{ at: string; lines: string[] } | null>(null);
+  const [jumpOpen, setJumpOpen] = useState(false); // Jump in: paper strategies → real money, with investment / price settings
   const [creating, setCreating] = useState<null | "skill" | "point">(null);
   const loaded = useRef(false);
   const lastUpdated = useRef<string | null>(null);
@@ -216,6 +218,14 @@ function MapEditor() {
 
   return (
     <Ctx.Provider value={{ update, run, remove, running, info }}>
+      {jumpOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4" onClick={() => setJumpOpen(false)}>
+          <div className="w-full max-w-3xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-1 flex justify-end"><button onClick={() => setJumpOpen(false)} className="rounded-md bg-bg-2 px-2 py-1 text-[12px] text-muted hover:text-text">Close</button></div>
+            <JumpInPanel className="bg-bg-2" />
+          </div>
+        </div>
+      )}
       <div className={cx("flex gap-2 sm:gap-3", embedded ? "h-[calc(100dvh-5.25rem)] min-h-[360px]" : "h-[calc(100dvh-8.5rem)] min-h-[520px]")}>
         {/* Palette */}
         {showPal && <aside className="surface flex w-60 shrink-0 flex-col rounded-2xl p-2.5">
@@ -228,6 +238,8 @@ function MapEditor() {
             <button onClick={() => addNode("method", { label: "New method" })} className="inline-flex items-center justify-center gap-1 rounded-lg border border-accent/50 px-2 py-1.5 text-[12px] text-accent-2 hover:bg-accent/10"><Plus className="size-3.5" />Method</button>
             <button onClick={() => setCreating("skill")} className="inline-flex items-center justify-center gap-1 rounded-lg border border-amber-300/40 px-2 py-1.5 text-[12px] text-amber-200 hover:bg-amber-300/10"><Plus className="size-3.5" />New skill</button>
             <button onClick={() => setCreating("point")} className="inline-flex items-center justify-center gap-1 rounded-lg border border-rose-400/40 px-2 py-1.5 text-[12px] text-rose-300 hover:bg-rose-400/10"><Plus className="size-3.5" />New point</button>
+            <button onClick={() => setJumpOpen(true)} title="Jump in: run your paper bots, Auton and Modo with real money. Set the investment, $ per trade, coins, % per loop and stop-loss for each, then confirm with 2FA."
+              className="col-span-2 inline-flex items-center justify-center gap-1 rounded-lg border border-warn/50 px-2 py-1.5 text-[12px] font-semibold text-warn hover:bg-warn/10"><Rocket className="size-3.5" />Jump in · real money</button>
           </div>
           <div className="mt-2.5 flex rounded-lg border border-line p-0.5 text-[11.5px]">
             {(["bots", "agents", "skills", "points"] as const).map((k) => <button key={k} onClick={() => setTab(k)} className={cx("flex-1 rounded-md py-1 capitalize", tab === k ? "bg-panel-2 text-text" : "text-muted hover:text-text")}>{k}<span className="ml-0.5 text-faint">{pal[k]?.length ?? 0}</span></button>)}

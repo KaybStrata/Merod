@@ -37,6 +37,7 @@ export type PlanCard =
   | { type: "confirm_action"; action: "cancel_all_orders" | "resume_all_bots"; detail: string }
   | { type: "executed"; detail: string; orderId?: string; status?: string }
   | { type: "research"; text: string }
+  | { type: "jump_in"; plan: any; sessionId?: string }
   | { type: "clarify"; question: string; suggestions: string[] }
   | { type: "app_action"; title: string; steps: ActionStep[]; link?: { href: string; label: string } }
   | { type: "mimic"; handle: string; displayName: string; roi: number; pnl: number; invested: number; trades: number; scope: MimicScope; windowLabel: string;
@@ -231,6 +232,12 @@ export async function handlePrompt(userId: string, input: PromptInput) {
     const { marketHoursAnswer } = await import("./market-hours");
     const m = marketHoursAnswer(text);
     if (m) return early(m, { type: "research", text: m }, "info", null);
+  }
+  // Jump in: "replace paper money with real money using the same strategies" → questions → editable plan (2FA to go live).
+  if (!input.part) {
+    const { jumpInCommand } = await import("../jump-in");
+    const j = await jumpInCommand(userId, text, convId).catch((e: any) => ({ message: `Couldn't set up Jump in: ${e.message}` } as { message: string; plan?: any; sessionId?: string }));
+    if (j) return early(j.message, j.plan ? { type: "jump_in", plan: j.plan, sessionId: j.sessionId } : null, j.plan ? "needs_approval" : "info", null);
   }
   // Paper money: "add $1,000,000 paper money" (unlimited, virtual).
   if (!input.part) {

@@ -1,0 +1,219 @@
+import "@/lib/server-only-shim";
+import { one, q } from "./db";
+import { HttpError } from "./errors";
+
+/**
+ * "Jump in": take what's working on paper (bots, Auton, Modo/auto trading) and run the same strategies with real money.
+ * Merod asks how much to invest, how many coins/stocks, % per loop and a safety stop; shows an editable plan; and only
+ * goes live after a 2FA code, with the Real money switches on and a real account connected for each market. Paper
+ * versions are paused (replaced) unless you keep them running.
+ */
+export type JumpItem = {
+  key: string; kind: "bot" | "auton" | "auto"; id: string | null; name: string; include: boolean;
+  market: "crypto" | "stock" | "mixed"; paperPnl7d: number; sells7d: number; wins7d: number;
+  coinsNow: number; budgetUsd: number; perTradeUsd: number; coins: number; takeProfitPct: number | null; stopLossPct: number | null;
+};
+export type JumpPlan = { items: JumpItem[]; totalUsd: number; keepPaper: boolean };
+export type Answers = { totalUsd?: number; coins?: number; topN?: number; takeProfitPct?: number; stopLossPct?: number; perTradeUsd?: number; keepPaper?: boolean };
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const money = (n: number) => `$${Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+const TRIGGER = /\bjump(?:ing)? in\b|\breplace (?:my |the )?paper(?: money| trading)? with real|\b(?:switch|move|turn|convert) (?:my |the |all )?(?:paper |bots?|strateg\w+)[^.]{0,30}\bto real\b|\bgo (?:live|real)\b[^.]{0,40}\bsame\b|\breal money\b[^.]{0,30}\bsame (?:strateg|bots?|settings)/i;
+
+/** Every paper strategy, with its last-7-day paper results (sold trades only). */
+export async function paperStrategies(userId: string): Promise<JumpItem[]> {
+  const bots = await q<any>(`SELECT b.id, b.name, b.params, b.asset_ids, b.strategy_id,
+      COALESCE((SELECT SUM(realized_pnl) FROM orders o WHERE o.source='bot' AND o.source_ref=b.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '7 days'),0) AS pnl,
+      (SELECT COUNT(*)::int FROM orders o WHERE o.source='bot' AND o.source_ref=b.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '7 days') AS sells,
+      (SELECT COUNT(*)::int FROM orders o WHERE o.source='bot' AND o.source_ref=b.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.realized_pnl > 0 AND o.updated_at > now() - interval '7 days') AS wins,
+      (SELECT array_agg(DISTINCT a.asset_class) FROM assets a WHERE a.id = ANY(b.asset_ids)) AS classes
+    FROM trading_bots b WHERE b.user_id=$1 AND b.is_paper AND b.status IN ('running','paused') ORDER BY b.created_at`, [userId]);
+  const items: JumpItem[] = bots.map((b) => {
+    const cls: string[] = b.classes ?? [];
+    const market = cls.length && cls.every((c) => c === "stock" || c === "etf") ? "stock" : cls.some((c) => c === "stock" || c === "etf") ? "mixed" : "crypto";
+    const p = b.params ?? {};
+    return { key: `bot:${b.id}`, kind: "bot", id: b.id, name: b.name, include: true, market, paperPnl7d: r2(Number(b.pnl)), sells7d: b.sells, wins7d: b.wins,
+      coinsNow: (b.asset_ids ?? []).length, budgetUsd: 0, perTradeUsd: Number(p.amount_usd ?? 0), coins: (b.asset_ids ?? []).length,
+      takeProfitPct: p.take_profit_pct != null ? Number(p.take_profit_pct) : null, stopLossPct: Number(p.stop_loss_pct) > 0 ? Number(p.stop_loss_pct) : null };
+  });
+  const au = await one<any>("SELECT active, real_money, max_capital_usd FROM auton_settings WHERE user_id=$1", [userId]).catch(() => null);
+  if (au?.active && !au.real_money) {
+    const s = await one<any>(`SELECT COALESCE(SUM(o.realized_pnl),0) AS pnl, COUNT(*)::int AS sells, COUNT(*) FILTER (WHERE o.realized_pnl > 0)::int AS wins FROM orders o
+      WHERE o.user_id=$1 AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '7 days'
+        AND o.source='bot' AND o.source_ref IN (SELECT ref_id FROM auton_assets WHERE user_id=$1 AND kind IN ('bot','managed_bot'))`, [userId]).catch(() => null);
+    items.push({ key: "auton", kind: "auton", id: null, name: "Auton (autonomous trader)", include: true, market: "mixed", paperPnl7d: r2(Number(s?.pnl ?? 0)), sells7d: s?.sells ?? 0, wins7d: s?.wins ?? 0,
+      coinsNow: 0, budgetUsd: Number(au.max_capital_usd ?? 0), perTradeUsd: 0, coins: 0, takeProfitPct: null, stopLossPct: null });
+  }
+  const at = await one<any>("SELECT t.enabled, t.trade_usd, t.take_profit_pct, t.stop_loss_pct, a.kind FROM auto_trading t LEFT JOIN trading_accounts a ON a.id=t.account_id WHERE t.user_id=$1", [userId]).catch(() => null);
+  if (at?.enabled && (at.kind == null || at.kind === "paper")) {
+    const s = await one<any>(`SELECT COALESCE(SUM(realized_pnl),0) AS pnl, COUNT(*)::int AS sells, COUNT(*) FILTER (WHERE realized_pnl > 0)::int AS wins FROM orders
+      WHERE user_id=$1 AND source='auto' AND side='sell' AND status IN ('filled','partially_filled') AND updated_at > now() - interval '7 days'`, [userId]);
+    items.push({ key: "auto", kind: "auto", id: null, name: "Modo / auto trading", include: true, market: "mixed", paperPnl7d: r2(Number(s?.pnl ?? 0)), sells7d: s?.sells ?? 0, wins7d: s?.wins ?? 0,
+      coinsNow: 0, budgetUsd: 0, perTradeUsd: Number(at.trade_usd ?? 100), coins: 0, takeProfitPct: at.take_profit_pct != null ? Number(at.take_profit_pct) : null, stopLossPct: at.stop_loss_pct != null ? Number(at.stop_loss_pct) : null });
+  }
+  return items;
+}
+
+/** What real money needs, and what's missing (each with how to fix it). */
+export async function readiness(userId: string) {
+  const { getFlags } = await import("./flags");
+  const { EXCHANGE_IDS } = await import("./providers/exchanges");
+  const f: any = await getFlags();
+  const u = await one<any>("SELECT totp_enabled FROM users WHERE id=$1", [userId]);
+  const accts = await q<any>("SELECT id, label, kind, provider_id, network, metadata FROM trading_accounts WHERE user_id=$1 AND kind <> 'paper' AND status='active' ORDER BY created_at", [userId]);
+  const real = accts.filter((a) => a.metadata?.environment !== "sandbox");
+  const stockAcct = real.find((a) => a.kind === "brokerage" && !EXCHANGE_IDS.has(a.provider_id)) ?? null;
+  const cryptoAcct = real.find((a) => a.kind === "brokerage" && EXCHANGE_IDS.has(a.provider_id)) ?? real.find((a) => a.kind === "wallet") ?? null;
+  const blockers: { key: string; text: string; fix: string; href: string }[] = [];
+  if (!u?.totp_enabled) blockers.push({ key: "2fa", text: "2FA isn't set up", fix: "Turn on 2FA in Settings → Security", href: "/settings" });
+  if (!f.automated_real_money) blockers.push({ key: "auto_real", text: "Real-money bots are switched off", fix: "Turn on automated real-money trading (Real money switch, needs 2FA)", href: "/admin" });
+  return {
+    twoFactor: !!u?.totp_enabled, automatedRealMoney: !!f.automated_real_money, liveCrypto: !!f.live_crypto_trading, liveStocks: !!f.live_brokerage_trading,
+    stockAccount: stockAcct ? { id: stockAcct.id, label: stockAcct.label } : null, cryptoAccount: cryptoAcct ? { id: cryptoAcct.id, label: cryptoAcct.label } : null,
+    blockers,
+    marketBlock: (m: JumpItem["market"]): string | null => {
+      const needStock = m !== "crypto", needCrypto = m !== "stock";
+      if (needStock && !f.live_brokerage_trading) return "Real stock trading is switched off (Real money switch)";
+      if (needCrypto && !f.live_crypto_trading) return "Real crypto trading is switched off (Real money switch)";
+      if (needStock && !stockAcct) return "No real stock account connected (Wallet & Funding → connect your broker)";
+      if (needCrypto && !cryptoAcct) return "No real crypto account connected (connect an exchange or wallet)";
+      return null;
+    },
+  };
+}
+
+/** Read answers out of a message: "$500 total, 5 coins, 2% per loop, stop loss 4%, top 3 bots, keep paper running". */
+export function parseAnswers(raw: string): Answers {
+  const t = raw.toLowerCase().replace(/,(?=\d{3}\b)/g, "");
+  const a: Answers = {};
+  const num = (s: string) => { const m = s.match(/(\d+(?:\.\d+)?)\s*(k|m)?/); return m ? Number(m[1]) * (m[2] === "k" ? 1e3 : m[2] === "m" ? 1e6 : 1) : NaN; };
+  const per = t.match(/\$\s?(\d+(?:\.\d+)?k?)\s*(?:per|a|each|every)\s*(?:trade|buy|order|loop)|(?:per|each) (?:trade|buy|order)[^\d$]{0,12}\$?\s?(\d+(?:\.\d+)?k?)/);
+  if (per) a.perTradeUsd = num(per[1] ?? per[2]);
+  const total = t.match(/(?:invest|put in|use|total|budget|with|of)\s*(?:a total of\s*)?\$?\s?(\d+(?:\.\d+)?\s*[km]?)\b(?!\s*%)(?!\s*(?:coins?|stocks?|bots?))/) ?? t.match(/\$\s?(\d+(?:\.\d+)?\s*[km]?)\b(?!\s*(?:per|a|each|every)\s*(?:trade|buy|order|loop))/);
+  if (total) { const v = num(total[1]); if (v > 0 && v !== a.perTradeUsd) a.totalUsd = v; }
+  const coins = t.match(/(\d+)\s*(?:coins?|stocks?|tokens?|assets?|tickers?)/); if (coins) a.coins = Number(coins[1]);
+  const top = t.match(/\btop\s*(\d+)\s*(?:bots?|strateg\w*)?/) ; if (top && !/coins?|stocks?/.test(t.slice(top.index!, top.index! + 20))) a.topN = Number(top[1]);
+  if (/\ball (?:of them|bots|strateg\w*|of my)\b|\bevery(?:thing| bot| strateg)/.test(t)) a.topN = undefined;
+  const tp = t.match(/(\d+(?:\.\d+)?)\s*%\s*(?:per|a|each)\s*(?:loop|cycle|trade|flip)|(?:take.?profit|sell at|sell when up|target|per loop)[^\d]{0,12}(\d+(?:\.\d+)?)\s*%/);
+  if (tp) a.takeProfitPct = Number(tp[1] ?? tp[2]);
+  const sl = t.match(/stop.?loss[^\d]{0,12}(\d+(?:\.\d+)?)\s*%|(\d+(?:\.\d+)?)\s*%\s*stop/); if (sl) a.stopLossPct = Number(sl[1] ?? sl[2]);
+  if (/\bkeep (?:the )?paper|\bpaper (?:too|as well)|\balongside\b|\bboth\b/.test(t)) a.keepPaper = true;
+  if (/\breplace\b|\bstop (?:the )?paper|\bonly real\b/.test(t)) a.keepPaper = a.keepPaper ?? false;
+  return a;
+}
+
+/** Turn answers into an editable plan: which strategies, how much each, $ per trade, coins, % per loop, stop. */
+export function buildPlan(items: JumpItem[], ans: Answers): JumpPlan {
+  let chosen = items.map((i) => ({ ...i }));
+  if (ans.topN && ans.topN < chosen.length) {
+    const ranked = [...chosen].sort((x, y) => y.paperPnl7d - x.paperPnl7d);
+    const keep = new Set(ranked.slice(0, ans.topN).map((i) => i.key));
+    chosen = chosen.map((i) => ({ ...i, include: keep.has(i.key) }));
+  }
+  const inc = chosen.filter((i) => i.include);
+  const total = ans.totalUsd ?? 0;
+  const each = inc.length ? total / inc.length : 0;
+  for (const i of chosen) {
+    if (!i.include) continue;
+    i.budgetUsd = r2(each);
+    if (i.kind === "bot") {
+      i.coins = Math.max(1, Math.min(i.coinsNow || 1, ans.coins ?? i.coinsNow ?? 1));
+      i.perTradeUsd = r2(ans.perTradeUsd ?? Math.max(1, each / i.coins));
+    } else if (i.kind === "auto") i.perTradeUsd = r2(ans.perTradeUsd ?? Math.max(1, Math.min(i.perTradeUsd || each / 5, each / 5)));
+    if (ans.takeProfitPct) i.takeProfitPct = ans.takeProfitPct;
+    if (ans.stopLossPct) i.stopLossPct = ans.stopLossPct;
+    else if (i.stopLossPct == null && i.kind !== "auton") i.stopLossPct = 5; // real money gets a safety stop unless you say otherwise
+  }
+  return { items: chosen, totalUsd: total, keepPaper: ans.keepPaper ?? false };
+}
+
+/** Chat: start a Jump in, or read the answers to its questions. */
+export async function jumpInCommand(userId: string, text: string, conversationId?: string): Promise<{ message: string; plan?: JumpPlan; sessionId?: string } | null> {
+  const triggered = TRIGGER.test(text);
+  let sess = conversationId ? await one<any>(`SELECT * FROM jump_in_sessions WHERE user_id=$1 AND conversation_id=$2 AND status IN ('asking','planned') AND updated_at > now() - interval '2 hours' ORDER BY created_at DESC LIMIT 1`, [userId, conversationId]) : null;
+  const ans = parseAnswers(text);
+  const answered = ans.totalUsd != null || ans.perTradeUsd != null || ans.coins != null || ans.takeProfitPct != null;
+  if (!triggered && !(sess && answered)) return null;
+  if (/\b(cancel|never ?mind|stop jump)/i.test(text) && sess) { await q("UPDATE jump_in_sessions SET status='cancelled' WHERE id=$1", [sess.id]); return { message: "Jump in cancelled. Everything stays on paper." }; }
+  if (!sess || triggered) sess = await one<any>("INSERT INTO jump_in_sessions (user_id, conversation_id) VALUES ($1,$2) RETURNING *", [userId, conversationId ?? null]);
+  const merged: Answers = { ...(sess.answers ?? {}), ...Object.fromEntries(Object.entries(ans).filter(([, v]) => v !== undefined)) };
+  await q("UPDATE jump_in_sessions SET answers=$2, updated_at=now() WHERE id=$1", [sess.id, JSON.stringify(merged)]);
+  const items = await paperStrategies(userId);
+  if (!items.length) return { message: "There's nothing running on paper to copy yet. Start a bot, Auton or auto trading on paper first, then say “jump in”." };
+  const rd = await readiness(userId);
+  const list = items.map((i) => `• ${i.name}: ${i.sells7d ? `${i.paperPnl7d >= 0 ? "+" : "−"}${money(Math.abs(i.paperPnl7d))} over 7 days from ${i.sells7d} sold trade${i.sells7d === 1 ? "" : "s"} (${i.wins7d} won)` : "no sold trades in 7 days yet"}${i.kind === "bot" ? ` · ${i.coinsNow} coin${i.coinsNow === 1 ? "" : "s"}` : ""}`).join("\n");
+  if (merged.totalUsd == null) {
+    return {
+      sessionId: sess.id,
+      message: [
+        `🚀 **Jump in: run your paper strategies with real money.** Here's what's on paper now (profit made = sold trades only):`,
+        list,
+        ``,
+        `Before I set it up, tell me:`,
+        `1. **How much real money** do you want to invest in total? (e.g. $500)`,
+        `2. **How many coins/stocks** per bot? (e.g. 5 — or “same”)`,
+        `3. **What % per loop** should each sell at? (e.g. 2% per loop — or “same”)`,
+        `4. **Stop-loss** to cap a bad coin? (e.g. stop loss 5% — I'll use 5% if you don't say)`,
+        `5. **All strategies, or only the top few** by paper profit? (e.g. top 3)`,
+        `6. **Replace paper, or keep paper running too?**`,
+        ``,
+        `Answer in one message, e.g. “$500, 5 coins, 2% per loop, stop loss 4%, top 3, replace paper”.`,
+        rd.blockers.length || items.some((i) => rd.marketBlock(i.market)) ? `\n⚠️ Before it can go live: ${[...rd.blockers.map((b) => b.text), ...new Set(items.map((i) => rd.marketBlock(i.market)).filter(Boolean) as string[])].join("; ")}. I'll show how to fix each one with the plan.` : "",
+      ].join("\n"),
+    };
+  }
+  const plan = buildPlan(items, merged);
+  await q("UPDATE jump_in_sessions SET status='planned', updated_at=now() WHERE id=$1", [sess.id]);
+  const inc = plan.items.filter((i) => i.include);
+  return {
+    sessionId: sess.id, plan,
+    message: [
+      `🚀 **Jump in plan: ${money(plan.totalUsd)} of real money across ${inc.length} strateg${inc.length === 1 ? "y" : "ies"}.**`,
+      ...inc.map((i) => `• ${i.name}: ${money(i.budgetUsd)}${i.kind === "bot" ? ` · ${money(i.perTradeUsd)} per trade on ${i.coins} coin${i.coins === 1 ? "" : "s"}` : i.kind === "auto" ? ` · ${money(i.perTradeUsd)} per trade` : " max capital"}${i.takeProfitPct ? ` · sells at +${i.takeProfitPct}%` : ""}${i.stopLossPct ? ` · stop-loss −${i.stopLossPct}%` : ""}`),
+      plan.keepPaper ? `Paper versions keep running alongside.` : `Paper versions will be paused (replaced by the real ones).`,
+      `Adjust anything below, then enter your 2FA code to go live. Nothing uses real money until you do.`,
+    ].join("\n"),
+  };
+}
+
+/** Go live: create the real copies (after 2FA), switch Auton / auto trading to real, pause paper versions unless kept. */
+export async function executeJumpIn(userId: string, plan: JumpPlan, code: string | undefined) {
+  const { verifyStepUp } = await import("./auth");
+  if (!(await verifyStepUp(userId, code))) throw new HttpError(401, "Enter the 6-digit code from your authenticator app to use real money.");
+  const rd = await readiness(userId);
+  if (rd.blockers.length) throw new HttpError(400, `Can't go live yet: ${rd.blockers.map((b) => `${b.text} (${b.fix})`).join("; ")}`);
+  const { createBot, BotConfigSchema } = await import("./bots/service");
+  const done: string[] = [], skipped: string[] = [];
+  for (const i of plan.items.filter((x) => x.include && x.budgetUsd > 0)) {
+    const block = rd.marketBlock(i.market);
+    if (block) { skipped.push(`${i.name}: ${block}`); continue; }
+    if (i.kind === "bot" && i.id) {
+      const b = await one<any>("SELECT * FROM trading_bots WHERE id=$1 AND user_id=$2", [i.id, userId]);
+      if (!b) { skipped.push(`${i.name}: not found`); continue; }
+      const acct = i.market === "stock" ? rd.stockAccount : rd.cryptoAccount;
+      const params = { ...(b.params ?? {}), amount_usd: i.perTradeUsd, ...(i.takeProfitPct ? { take_profit_pct: i.takeProfitPct } : {}), ...(i.stopLossPct ? { stop_loss_pct: i.stopLossPct } : {}) };
+      const real = await createBot(userId, BotConfigSchema.parse({
+        minLiquidityUsd: Number(b.min_liquidity_usd ?? 0), maxSlippageBps: Number(b.max_slippage_bps ?? 100), maxPriceDeviationPct: Number(b.max_price_deviation_pct ?? 5), allowRisky: b.allow_risky ?? undefined,
+        name: `${b.name} · REAL`.slice(0, 80), description: `Real-money copy of ${b.name} (Jump in)`, strategyId: b.strategy_id, params, assetIds: (b.asset_ids ?? []).slice(0, Math.max(1, i.coins)),
+        markets: b.markets ?? [], accountId: acct?.id, isPaper: false, maxPositionUsd: Math.max(i.perTradeUsd, Math.min(i.budgetUsd, i.perTradeUsd * 2)), schedule: b.schedule ?? "every_1m",
+        approvalRequired: false, start: true, createdFromPrompt: "Jump in",
+      }), "user");
+      await q("UPDATE trading_bots SET jumped_from=$2 WHERE id=$1", [real.id, b.id]);
+      if (!plan.keepPaper) await q("UPDATE trading_bots SET status='paused' WHERE id=$1 AND status='running'", [b.id]);
+      done.push(`${real.name}: ${money(i.perTradeUsd)} per trade on ${Math.min(i.coins, (b.asset_ids ?? []).length)} coin(s), budget ${money(i.budgetUsd)}`);
+    } else if (i.kind === "auton") {
+      const { setAuton } = await import("./auton/engine");
+      await setAuton(userId, { realMoney: true, maxCapitalUsd: i.budgetUsd, active: true });
+      done.push(`Auton now trades real money, up to ${money(i.budgetUsd)}`);
+    } else if (i.kind === "auto") {
+      const { saveSettings } = await import("./auto/engine");
+      const acct = rd.cryptoAccount ?? rd.stockAccount;
+      await saveSettings(userId, { enabled: true, accountId: acct?.id ?? null, tradeUsd: i.perTradeUsd, maxDailyUsd: i.budgetUsd, ...(i.takeProfitPct ? { takeProfitPct: i.takeProfitPct } : {}), ...(i.stopLossPct ? { stopLossPct: i.stopLossPct } : {}) });
+      done.push(`Modo / auto trading now uses your real account: ${money(i.perTradeUsd)} per trade, up to ${money(i.budgetUsd)} a day`);
+    }
+  }
+  await q("UPDATE jump_in_sessions SET status='done', result=$2, updated_at=now() WHERE user_id=$1 AND status IN ('asking','planned')", [userId, JSON.stringify({ done, skipped })]);
+  const { audit } = await import("./audit").catch(() => ({ audit: null as any }));
+  await audit?.({ actorType: "user", actorId: userId, userId, action: "jump_in.execute", data: { done, skipped, total: plan.totalUsd, keepPaper: plan.keepPaper } }).catch(() => {});
+  return { done, skipped };
+}

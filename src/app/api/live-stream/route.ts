@@ -9,14 +9,14 @@ import { getSettings } from "@/server/auto/engine";
  * your orders and fills, copy/mimic trades, and Merod itself (platform trades, worker/system events for admins).
  * Newest first; `since` (ms) returns only newer items for live polling.
  */
-type Item = { id: string; at: string; source: "agent" | "bot" | "auto" | "modo" | "order" | "copy" | "merod" | "update" | "auton" | "switches"; kind: "thought" | "analysis" | "decision" | "execution" | "warning" | "state"; actor: string; title: string; body?: string; link?: string; side?: "buy" | "sell"; pnl?: number; pnlPct?: number; coin?: Coin; /** agent decision with a Why card */ eventId?: number };
+type Item = { id: string; at: string; source: "agent" | "bot" | "auto" | "modo" | "order" | "copy" | "merod" | "update" | "auton" | "switches" | "jumpin"; kind: "thought" | "analysis" | "decision" | "execution" | "warning" | "state"; actor: string; title: string; body?: string; link?: string; side?: "buy" | "sell"; pnl?: number; pnlPct?: number; coin?: Coin; /** agent decision with a Why card */ eventId?: number };
 /** The coin a bot line is about, with its live price and move (since the bot bought it, or 24h). */
 type Coin = { symbol: string; price?: number; move?: number | null; basis?: string };
 const BOT_KIND: Record<string, Item["kind"]> = { observation: "analysis", trigger: "decision", instruction: "decision", order: "execution", result: "execution", warning: "warning", error: "warning", control: "state" };
 const AGENT_KIND: Record<string, Item["kind"]> = { thought: "thought", analysis: "analysis", decision: "decision", execution: "execution", warning: "warning", approval: "decision", training: "analysis", state: "state", message: "analysis", system: "state" };
 
 /** trades = your orders + Mimic copies; automation = Auto + Modo. */
-type Filter = "all" | "order" | "bot" | "agent" | "auto" | "modo" | "copy" | "update" | "auton" | "buy" | "sell" | "profit" | "loss" | "trades" | "automation" | "switches";
+type Filter = "all" | "order" | "bot" | "agent" | "auto" | "modo" | "copy" | "update" | "auton" | "buy" | "sell" | "profit" | "loss" | "trades" | "automation" | "switches" | "jumpin";
 // Bots and agents are one thing in the app ("Bots"): the Bots filter shows both.
 const GROUP: Partial<Record<Filter, string[]>> = { trades: ["order", "copy"], automation: ["auto", "modo"], bot: ["bot", "agent"] };
 const TRADE_FILTERS = new Set(["buy", "sell", "profit", "loss"]);
@@ -110,6 +110,22 @@ export const GET = route(async (req) => {
       const at = new Date(th.at);
       if (at > since) items.push({ id: `mt${at.getTime()}${i}`, at: at.toISOString(), source: "modo", kind: th.kind === "idea" ? "decision" : "thought", actor: "Modo", title: th.text, link: "/auto" });
     }
+  }
+  // Jump in: what was asked, planned and moved to real money, plus everything the real-money copies do.
+  if (want("jumpin") && !TRADE_FILTERS.has(filter) && !scope) {
+    const [ss, logs] = await Promise.all([
+      q<any>("SELECT id, status, answers, result, created_at, updated_at FROM jump_in_sessions WHERE user_id=$1 AND updated_at > $2 ORDER BY updated_at DESC LIMIT 40", [u.id, since]).catch(() => []),
+      q<any>(`SELECT l.id, l.created_at, l.level, l.message, b.id AS bot_id, b.name FROM bot_activity_logs l JOIN trading_bots b ON b.id=l.bot_id
+               WHERE b.user_id=$1 AND b.jumped_from IS NOT NULL AND l.created_at > $2 ORDER BY l.id DESC LIMIT $3`, [u.id, since, lim]).catch(() => []),
+    ]);
+    for (const x of ss) {
+      const a = x.answers ?? {};
+      const title = x.status === "done" ? `Went live with real money: ${(x.result?.done ?? []).length} strateg${(x.result?.done ?? []).length === 1 ? "y" : "ies"}${(x.result?.skipped ?? []).length ? `, ${(x.result.skipped).length} skipped` : ""}`
+        : x.status === "planned" ? `Plan ready: $${a.totalUsd ?? 0} of real money${a.coins ? `, ${a.coins} coins` : ""}${a.takeProfitPct ? `, ${a.takeProfitPct}% per loop` : ""} — waiting for your 2FA` : x.status === "cancelled" ? "Jump in cancelled (everything stays on paper)" : "Asked how much real money to invest and how";
+      items.push({ id: `ji${x.id}`, at: x.updated_at, source: "jumpin", kind: x.status === "done" ? "execution" : "decision", actor: "Jump in", title,
+        body: x.status === "done" ? [...(x.result?.done ?? []), ...(x.result?.skipped ?? []).map((s: string) => `Skipped: ${s}`)].join(" · ") || undefined : undefined, link: "/map" });
+    }
+    for (const l of logs) items.push({ id: `jl${l.id}`, at: l.created_at, source: "jumpin", kind: ({ trigger: "decision", result: "execution", warning: "warning", error: "warning", observation: "analysis" } as Record<string, any>)[l.level] ?? "state", actor: `💵 ${l.name}`, title: l.message, link: `/bots/${l.bot_id}` });
   }
   // Auto switches (trainer / gainer / adjuster / scanner): every change they make to a bot.
   if (want("switches") && !TRADE_FILTERS.has(filter)) {

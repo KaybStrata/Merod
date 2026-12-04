@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { JumpInButton } from "@/components/JumpInButton";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Plus, Search, CandlestickChart, PieChart, Bot, Settings, Sparkles, Pause, Menu, X, ArrowUpRight, SlidersHorizontal, Map as MapIcon, PiggyBank, Cpu, Repeat } from "lucide-react";
@@ -151,6 +152,7 @@ function TalkTopBar({ onMenu }: { onMenu: () => void }) {
       <MapLink onOpen={() => openFloat("map")} />
       <ProfitMapButton />
       <ModeSwitch force />
+      <JumpInButton />
       <span className={cx("rounded-md border px-2 py-1 text-[10px] font-bold tracking-wider", live || user.tradingMode === "live" ? "border-down/40 bg-down-soft text-down" : "border-warn/40 bg-warn-soft text-warn")}
         title="Shown only. Change real-money trading in Classic mode.">{live ? "REAL MONEY ON" : user.tradingMode === "live" ? "LIVE" : "PAPER"}</span>
       <button onClick={() => setConfirm(true)} className="flex h-8 items-center gap-1.5 rounded-lg border border-down/40 bg-down-soft px-3 text-[12.5px] font-semibold text-down hover:border-down/70">

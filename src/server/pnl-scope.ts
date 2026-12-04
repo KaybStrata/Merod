@@ -6,8 +6,8 @@ import { one, q } from "./db";
  * the running line for a time range, that period's P&L, and the previous period of the same length to compare.
  * Realized P&L is average-cost per coin; open positions are marked at the last price.
  */
-export type Scope = "trades" | "bot" | "auto" | "modo" | "copy" | "auton" | "prompt" | "manual" | "options" | "stocks_crypto" | "switches";
-export const SCOPES: Scope[] = ["trades", "bot", "auto", "modo", "copy", "auton", "prompt", "manual", "options", "stocks_crypto", "switches"];
+export type Scope = "trades" | "bot" | "auto" | "modo" | "copy" | "auton" | "prompt" | "manual" | "options" | "stocks_crypto" | "switches" | "jumpin";
+export const SCOPES: Scope[] = ["trades", "bot", "auto", "modo", "copy", "auton", "prompt", "manual", "options", "stocks_crypto", "switches", "jumpin"];
 
 export function pnlFromOrders(orders: any[], rangeSec: number | null) {
   const now = Math.floor(Date.now() / 1000);
@@ -63,6 +63,8 @@ async function scopeCond(userId: string, scope: Scope, n: number): Promise<{ sql
     case "manual": return { sql: " AND o.source='manual'", params: [] };
     // Bots an auto switch (trainer / gainer / adjuster / scanner) has changed: their trades.
     case "switches": return { sql: ` AND o.source='bot' AND o.source_ref IN (SELECT DISTINCT l.bot_id::text FROM bot_activity_logs l JOIN trading_bots b ON b.id=l.bot_id WHERE b.user_id=$${n} AND l.message ~ '^(Auto gainer|Auto adjuster|Auto scanner|Auto-training):')`, params: [userId] };
+    // Real-money copies made by Jump in: their trades.
+    case "jumpin": return { sql: ` AND o.source='bot' AND o.source_ref IN (SELECT id::text FROM trading_bots WHERE user_id=$${n} AND jumped_from IS NOT NULL)`, params: [userId] };
     case "options": return { sql: " AND o.asset_id IN (SELECT id FROM assets WHERE asset_class='option')", params: [] };
     case "stocks_crypto": return { sql: " AND o.asset_id NOT IN (SELECT id FROM assets WHERE asset_class='option')", params: [] };
     case "auton": {

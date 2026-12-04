@@ -21,14 +21,14 @@ const KIND: Record<string, [any, string]> = {
   thought: [Brain, "text-[#c9b6ff]"], analysis: [BarChart3, "text-up"], decision: [Target, "text-[#8fbcff]"],
   execution: [CheckCircle2, "text-up"], warning: [AlertTriangle, "text-warn"], state: [Gauge, "text-muted"],
 };
-const SOURCES: [string, string][] = [["all", "All"], ["order", "Trades"], ["bot", "Bots"], ["auto", "Auto"], ["modo", "Modo"], ["copy", "Mimic"], ["auton", "Auton"], ["switches", "Switches"], ["update", "Learning"], ["buy", "Buys"], ["sell", "Sells"], ["profit", "Profit"], ["loss", "Loss"]];
+const SOURCES: [string, string][] = [["all", "All"], ["order", "Trades"], ["bot", "Bots"], ["auto", "Auto"], ["modo", "Modo"], ["copy", "Mimic"], ["auton", "Auton"], ["switches", "Switches"], ["jumpin", "Jump in"], ["update", "Learning"], ["buy", "Buys"], ["sell", "Sells"], ["profit", "Profit"], ["loss", "Loss"]];
 /** Profit / Loss: closed trades by realized P&L in $ (or % for theoretical Auto/Modo trades with no order). */
 const pnlOf = (i: Item) => i.pnl ?? i.pnlPct;
 const hms = (t: string) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true });
 
 /** "Activity" button in the Talk top bar: opens a live side panel of everything trading for you, without leaving Talk. */
 /** Activity filter → which trades its P&L graph covers. */
-const FILTER_SCOPE: Record<string, PnlScope | undefined> = { order: "trades", buy: "trades", sell: "trades", profit: "trades", loss: "trades", bot: "bot", agent: "bot", auto: "auto", modo: "modo", copy: "copy", auton: "auton", switches: "switches" };
+const FILTER_SCOPE: Record<string, PnlScope | undefined> = { order: "trades", buy: "trades", sell: "trades", profit: "trades", loss: "trades", bot: "bot", agent: "bot", auto: "auto", modo: "modo", copy: "copy", auton: "auton", switches: "switches", jumpin: "jumpin" };
 
 export function TalkActivity() {
   const [open, setOpen] = useState(false);

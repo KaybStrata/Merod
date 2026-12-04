@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, Cpu } from "lucide-react";
+import { Sparkles, Cpu, ChevronDown, LayoutGrid } from "lucide-react";
 import { useShell, TALK_FLAG, type UiMode } from "@/components/shell/context";
 import { cx } from "@/components/ui";
 
@@ -14,6 +14,7 @@ export function ModeSwitch({ callout = false, force = false }: { callout?: boole
   const { mode, setMode, talk } = useShell();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const [showCallout, setShowCallout] = useState(false);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!callout || mode !== "classic") return;
     try { setShowCallout(localStorage.getItem("merod-talk-callout") !== "1"); } catch {}
@@ -28,19 +29,33 @@ export function ModeSwitch({ callout = false, force = false }: { callout?: boole
     refs.current[n]?.focus();
     setMode(OPTIONS[n].m);
   };
+  const cur = OPTIONS.find((o) => o.m === mode) ?? OPTIONS[0];
+  const Icon = (m: UiMode) => m === "talk" ? <Sparkles className="size-3" /> : m === "auton" ? <Cpu className="size-3" /> : <LayoutGrid className="size-3" />;
   return (
     <div className="relative hidden items-center gap-1.5 sm:flex">
-      <div role="radiogroup" aria-label="Interface mode" className="flex items-center rounded-lg border border-line bg-panel/70 p-0.5">
-        {OPTIONS.map((o, i) => {
-          const on = mode === o.m;
-          return (
-            <button key={o.m} ref={(el) => { refs.current[i] = el; }} role="radio" aria-checked={on} tabIndex={on ? 0 : -1}
-              onClick={() => { setMode(o.m); dismiss(); }} onKeyDown={(e) => onKey(e, i)}
-              className={cx("flex h-7 items-center gap-1 rounded-md px-2.5 text-[12px] font-medium transition-colors", on ? "bg-grad text-bg shadow" : "text-muted hover:text-text")}>
-              {o.m === "talk" && <Sparkles className="size-3" />}{o.m === "auton" && <Cpu className="size-3" />}{o.label}
-            </button>
-          );
-        })}
+      {/* One compact button shows the mode you're in; it folds open to show Classic, Talk and Auton underneath. */}
+      <div className="relative" onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
+        <button onClick={() => setOpen((v) => !v)} aria-haspopup="true" aria-expanded={open} title="Interface mode: Classic, Talk or Auton"
+          className={cx("flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium", open ? "border-accent/60 text-text" : "border-line bg-panel/70 text-text hover:border-accent/50")}>
+          {Icon(cur.m)}{cur.label}<ChevronDown className={cx("size-3.5 text-muted transition-transform", open && "rotate-180")} />
+        </button>
+        {open && (
+          <>
+            <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+            <div role="radiogroup" aria-label="Interface mode" className="absolute left-0 top-9 z-50 flex w-36 flex-col gap-0.5 rounded-lg border border-line bg-panel p-1 shadow-2xl">
+              {OPTIONS.map((o, i) => {
+                const on = mode === o.m;
+                return (
+                  <button key={o.m} ref={(el) => { refs.current[i] = el; }} role="radio" aria-checked={on} tabIndex={on ? 0 : -1}
+                    onClick={() => { setMode(o.m); dismiss(); setOpen(false); }} onKeyDown={(e) => onKey(e, i)}
+                    className={cx("flex h-8 items-center gap-1.5 rounded-md px-2.5 text-left text-[12.5px] font-medium", on ? "bg-grad text-bg" : "text-muted hover:bg-panel-2 hover:text-text", o.m !== "classic" && "ml-2")}>
+                    {Icon(o.m)}{o.label}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
       <kbd title="Toggle Classic ⇄ Talk" className="hidden rounded border border-line-2 px-1 py-px text-[10px] text-faint lg:block">⌘ .</kbd>
       {showCallout && (

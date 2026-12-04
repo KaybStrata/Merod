@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { JumpInPanel } from "@/components/JumpInPanel";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Maximize2 } from "lucide-react";
@@ -170,6 +171,8 @@ export function PlanCard({ message, onDone, onChip }: { message: any; onDone?: (
       </div>
     );
   }
+
+  if (card.type === "jump_in") return <JumpInPanel initial={card.plan} className="mt-2" />;
 
   if (card.type === "bot") {
     const c = { ...card.config, ...botEdits, params: { ...(card.config.params ?? {}), ...(botEdits.params ?? {}) } };

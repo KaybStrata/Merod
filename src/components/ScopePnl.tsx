@@ -9,13 +9,13 @@ import { usd } from "@/lib/format";
 import { TimeDial } from "@/components/TimeDial";
 import { secLabel } from "@/lib/timeDial";
 
-export type PnlScope = "trades" | "bot" | "auto" | "modo" | "copy" | "auton" | "prompt" | "manual" | "options" | "stocks_crypto" | "switches";
+export type PnlScope = "trades" | "bot" | "auto" | "modo" | "copy" | "auton" | "prompt" | "manual" | "options" | "stocks_crypto" | "switches" | "jumpin";
 const RANGES: [string, number | null, string, string][] = [
   ["1m", 60, "previous minute", "last minute"], ["30m", 1800, "previous 30 min", "last 30 min"],
   ["1H", 3600, "previous hour", "this hour"], ["24H", 86_400, "previous 24h", "last 24h"], ["7D", 7 * 86_400, "previous 7 days", "this week"],
   ["30D", 30 * 86_400, "previous 30 days", "this month"], ["All", null, "", "all time"],
 ];
-export const SCOPE_TITLE: Record<PnlScope, string> = { trades: "All trades", bot: "Bots", auto: "Auto trading", modo: "Modo", copy: "Mimic", auton: "Auton", prompt: "Prompts", manual: "Your orders", options: "Options", stocks_crypto: "Coins & stocks", switches: "Auto switches" };
+export const SCOPE_TITLE: Record<PnlScope, string> = { trades: "All trades", bot: "Bots", auto: "Auto trading", modo: "Modo", copy: "Mimic", auton: "Auton", prompt: "Prompts", manual: "Your orders", options: "Options", stocks_crypto: "Coins & stocks", switches: "Auto switches", jumpin: "Jump in (real money)" };
 
 /** Shared "Profit line" toggle (remembered): a neon green line on top of the graph with profit from closed trades only. */
 export function useProfitOnly(): [boolean, (v: boolean) => void] {
