@@ -23,7 +23,7 @@ export function JumpInButton({ className }: { className?: string }) {
         <Rocket className="size-3.5" /><span className="hidden xl:inline">Jump in</span>
       </button>
       {open && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/85 p-3 backdrop-blur-sm sm:p-8" onClick={() => setOpen(false)}>
+        <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/90 p-3 sm:p-8" onClick={() => setOpen(false)}>
           <div className="fade-up w-full max-w-5xl space-y-3 pb-64 pt-12 2xl:pt-0" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center justify-between">
               <div className="rounded-md bg-bg-2 px-2 py-1 text-[15px] font-semibold text-text">🚀 Jump in</div>

@@ -79,7 +79,7 @@ export function PromptBar({ leftCollapsed = false, railOpen = true }: { leftColl
         )}
         {hasChat && view !== "min" && (
           <>
-          {view === "full" && <div className="pointer-events-auto fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px]" onClick={() => setView("open")} />}
+          {view === "full" && <div className="pointer-events-auto fixed inset-0 z-40 bg-black/50-[2px]" onClick={() => setView("open")} />}
           <div className={cx("fade-up flex flex-col overflow-hidden rounded-xl border border-line bg-panel/95 shadow-2xl backdrop-blur",
             view === "full" ? "fixed inset-x-3 bottom-24 top-16 z-50 mx-auto max-w-[900px] sm:inset-x-8" : "mb-2")}>
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-1.5 text-xs text-muted">

@@ -42,7 +42,7 @@ export function ReviewOrder({ open, asset, side, plan, live, onClose, onConfirm 
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 pt-[6vh] backdrop-blur-sm" onClick={() => !busy && onClose()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 pt-[6vh]" onClick={() => !busy && onClose()}>
       <div className="fade-up w-full max-w-4xl rounded-2xl border border-line bg-panel shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div>
