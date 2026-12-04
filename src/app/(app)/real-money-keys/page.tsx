@@ -4,6 +4,7 @@ import { KeyRound, Cpu, Banknote, Building2, Bitcoin, Link2, Globe2, ShieldCheck
 import { SectionTabs } from "@/components/SectionTabs";
 import { UserApiKeys } from "@/components/UserApiKeys";
 import { RealMoneyStatus } from "@/components/RealMoneyStatus";
+import { RealApiList } from "@/components/RealApiList";
 import { MoneyBadge } from "@/components/MoneyBadge";
 import { usePageTitle } from "@/components/shell/context";
 import { Card } from "@/components/ui";
@@ -32,7 +33,8 @@ export default function RealMoneyKeysPage() {
         <span>Keys here trade <b>your actual money</b>. On each provider, switch to <b>💵 Real money (live)</b> before pasting live keys. Practice keys belong under <Link href="/broker-keys" className="underline">Broker keys</Link> with <b>🧪 Paper / sandbox</b>.</span>
       </div>
       <RealMoneyStatus />
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_300px]">
+      <RealApiList />
+      <div id="keys" className="grid scroll-mt-24 grid-cols-1 gap-4 xl:grid-cols-[1fr_300px]">
         <div className="space-y-4">
           {SECTIONS.map((s) => (
             <UserApiKeys key={s.id} sections={[s.id]} title={s.title}
