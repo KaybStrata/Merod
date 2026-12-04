@@ -6,6 +6,7 @@ import { api, useApi } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { Badge, Button, Card, Empty, Pills, Skeleton, cx, useToast } from "@/components/ui";
 import { MoneyBadge, MoneyBanner, moneyKind } from "@/components/MoneyBadge";
+import { LiveReadiness } from "@/components/LiveReadiness";
 
 const CATEGORY: Record<string, string> = {
   market_data: "Market data", blockchain_infra: "Blockchain infrastructure", wallet: "Wallets", crypto_execution: "On-chain swaps", crypto_exchange: "Crypto exchange", ai: "AI", stock_execution: "Brokerage",
@@ -96,6 +97,7 @@ function ProviderKeys({ p, keys, onChange }: { p: any; keys: any[]; onChange: ()
             </span>
           </div>
           <MoneyBanner kind={moneyKind(p.category, env)} provider={p.name} />
+          {moneyKind(p.category, env) === "real" && p.userKeys === "personal_account" && <LiveReadiness p={p} keys={keys} onTest={test} testing={busy === "test"} />}
           {p.credentials.map((c: any) => {
             const saved = envKeys.find((k) => k.name === c.name);
             return (
