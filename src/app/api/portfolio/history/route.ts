@@ -64,19 +64,29 @@ export const GET = route(async (req) => {
 
   // 2) Estimate from price bars × current holdings (+ cash).
   const tf = resolution === 60 ? "1m" : resolution === 300 ? "5m" : resolution === 3600 ? "1h" : "1d";
-  const series = new Map<number, number>();
+  // Each coin's price is carried forward between its own bars: a coin with no bar at some minute still counts at its
+  // last known price (before, those minutes left the coin out entirely and the line dropped to cash only).
+  const perAsset: { qty: number; px: number; bars: { t: number; c: number }[] }[] = [];
+  const times = new Set<number>();
   for (const h of holdings) {
-    const bars = await q<any>(
+    const bars = (await q<any>(
       `SELECT extract(epoch from ts)::bigint AS time, close FROM price_bars WHERE asset_id=$1 AND timeframe=$2 AND ts >= to_timestamp($3) - make_interval(secs => $4) AND ts <= to_timestamp($5) ORDER BY ts`,
-      [h.asset_id, tf, start, resolution, end]);
-    let last: number | null = null;
-    for (const b of bars) {
-      const t = Math.max(Number(b.time), start);
-      last = Number(b.close);
-      series.set(t, (series.get(t) ?? 0) + last * Number(h.quantity));
-    }
+      [h.asset_id, tf, start, resolution, end])).map((b) => ({ t: Math.max(Number(b.time), start), c: Number(b.close) })).filter((b) => b.c > 0);
+    for (const b of bars) times.add(b.t);
+    perAsset.push({ qty: Number(h.quantity), px: Number(h.px ?? 0), bars });
   }
-  let points = [...series.entries()].sort((a, b) => a[0] - b[0]).map(([time, v]) => ({ time, value: v + cash }));
+  const sortedTimes = [...times].sort((a, b) => a - b);
+  const idx = perAsset.map(() => -1);
+  let points = sortedTimes.map((time) => {
+    let v = cash;
+    perAsset.forEach((a, k) => {
+      while (idx[k] + 1 < a.bars.length && a.bars[idx[k] + 1].t <= time) idx[k]++;
+      // Before its first bar, a coin counts at its first known price (or today's price if it has no bars at all).
+      const px = idx[k] >= 0 ? a.bars[idx[k]].c : a.bars[0]?.c ?? a.px;
+      v += px * a.qty;
+    });
+    return { time, value: v };
+  });
   if (!points.length || points[0].time > start) points.unshift({ time: start, value: points[0]?.value ?? liveValue });
   if (live) points.push({ time: now, value: liveValue });
   return ok({ range, seconds: secs, points: dedupe(points), trades, breakEven, estimated: holdings.length > 0, resolutionSec: resolution,

@@ -71,3 +71,20 @@ export async function shrinkBloatedTables() {
     return done;
   });
 }
+
+/**
+ * Diagnostic: the biggest paper sells of the last 2 days, with what they were bought at, so impossible fills
+ * (a glitched price tick) show up in the worker log. Trading data only — no keys or personal details.
+ */
+export async function logOutlierPaperSells() {
+  const { q } = await import("./db");
+  const rows = await q<any>(
+    `SELECT o.id, o.created_at, o.source, o.realized_pnl, o.filled_quantity, o.avg_fill_price, a.symbol, a.venue, a.price_source, a.last_price,
+            (SELECT avg_cost FROM positions p WHERE p.account_id=o.account_id AND p.asset_id=o.asset_id) AS avg_cost_now,
+            (SELECT MIN(b.avg_fill_price) || '..' || MAX(b.avg_fill_price) FROM orders b WHERE b.account_id=o.account_id AND b.asset_id=o.asset_id AND b.side='buy' AND b.status IN ('filled','partially_filled') AND b.created_at > now() - interval '3 days') AS buy_px
+       FROM orders o JOIN assets a ON a.id=o.asset_id
+      WHERE o.is_paper AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '2 days' AND o.realized_pnl > 1000
+      ORDER BY o.realized_pnl DESC LIMIT 25`);
+  for (const r of rows) console.warn(`[outlier-sell] ${r.created_at.toISOString?.() ?? r.created_at} ${r.symbol}/${r.venue} src=${r.source} pnl=${Number(r.realized_pnl).toFixed(2)} qty=${r.filled_quantity} sellPx=${r.avg_fill_price} buyPx=${r.buy_px} lastPx=${r.last_price} priceSrc=${r.price_source} id=${r.id}`);
+  console.warn(`[outlier-sell] ${rows.length} paper sells over $1,000 profit in 2 days`);
+}

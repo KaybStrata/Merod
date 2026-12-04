@@ -65,13 +65,16 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
     out.push({ time: zoom.b, value: atEnd?.value ?? out[out.length - 1].value });
     return out;
   }, [zoom, zData, allPts]);
-  const breakEven: number | null = data?.breakEven ? Number(data.breakEven) : null;
+  // What you put in. Can't be zero or negative (that only happens when profit was moved out to e-wallets); then it's hidden.
+  const breakEven: number | null = data?.breakEven && Number(data.breakEven) > 0 ? Number(data.breakEven) : null;
   const useBe = beOn && !!breakEven;
   const first = useBe ? breakEven! : pts[0]?.value ?? 0, last = pts[pts.length - 1]?.value ?? 0, change = last - first;
   const up = change >= 0;
   const windowSec: number | null = seconds ?? (range === "Custom" ? dialSec : SHORT[range] ?? ({ "1D": 86_400, "1W": 604_800, "1M": 2_592_000 } as Record<string, number>)[range] ?? null);
   const rangeLabel = seconds ? secLabel(seconds) : range === "Custom" ? secLabel(dialSec) : range;
   const ready = pts.length > 1;
+  // Profit line on: the headline is profit from closed (sold) trades in this window, not the change in value.
+  const prof = useApi<any>(profitOnly ? `/api/pnl/scope?scope=trades${windowSec ? `&range=${Math.max(60, Math.round(windowSec))}` : ""}` : null, { refreshMs: 15_000 }).data;
   useEffect(() => { onChange?.({ change, pct: `${up ? "" : "−"}${pctLabel(Math.abs(change), first)}%`, label: rangeLabel, ready }); }, [change, first, rangeLabel, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const trades: Trade[] = useMemo(() => {
     const src: Trade[] = (zoom && zData?.trades ? zData.trades : data?.trades) ?? [];
@@ -164,9 +167,10 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
   return (
     <div className={className}>
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        {!compact && <span className={cx("num whitespace-nowrap text-[12px] font-semibold", up ? "text-up" : "text-down")}>{pts.length > 1 ? `${up ? "+" : "−"}${usd(Math.abs(change))} (${up ? "" : "−"}${pctLabel(Math.abs(change), first)}%)` : "—"}{useBe && <span className="ml-1 font-normal text-faint">vs {usd(breakEven!)} put in</span>}</span>}
+        {!compact && profitOnly && <span className={cx("num whitespace-nowrap text-[12px] font-semibold", (prof?.period?.realized ?? 0) >= 0 ? "text-up" : "text-down")} title="Profit from trades that were sold in this window. Coins still held don't count until sold.">{prof ? `${prof.period.realized >= 0 ? "+" : "−"}${usd(Math.abs(prof.period.realized))} profit` : "…"}<span className="ml-1 font-normal text-faint">sold only · {prof?.period?.closed ?? 0} closed · {rangeLabel}</span></span>}
+        {!compact && !profitOnly && <span className={cx("num whitespace-nowrap text-[12px] font-semibold", up ? "text-up" : "text-down")}>{pts.length > 1 ? `${up ? "+" : "−"}${usd(Math.abs(change))} (${up ? "" : "−"}${pctLabel(Math.abs(change), first)}%)` : "—"}{useBe && <span className="ml-1 font-normal text-faint">vs {usd(breakEven!)} put in</span>}</span>}
         {/* P&L out of the initial investment, e.g. "+$300 / $100,000": total made since you started vs what you put in. */}
-        {!compact && breakEven != null && pts.length > 0 && (() => {
+        {!compact && !profitOnly && breakEven != null && breakEven > 0 && pts.length > 0 && (() => {
           const made = last - breakEven;
           return (
             <span className="num order-last w-full whitespace-nowrap text-[11.5px] text-muted" title={`Total P&L since you started out of your initial investment (${usd(breakEven)} = starting balance + deposits − withdrawals)`}>
@@ -197,7 +201,7 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
       </div>
       {!compact && pts.length > 1 && <PortfolioExplain change={change} first={first} last={last} breakEven={breakEven} label={rangeLabel} seconds={windowSec} deposits={Number(data?.deposits ?? 0) || undefined} />}
       {/* Break-even P&L meter: what you've made after your initial investment, on a gauge centred at break-even. */}
-      {beOn && !compact && breakEven != null && pts.length > 0 && (() => {
+      {beOn && !compact && breakEven != null && breakEven > 0 && pts.length > 0 && (() => {
         const after = last - breakEven, p = (after / breakEven) * 100, w = 50 * Math.min(1, Math.sqrt(Math.abs(p) / 10));
         return (
           <div className="mt-1.5 rounded-lg border border-line bg-bg-2/60 px-2.5 py-1.5" onClick={(e) => e.stopPropagation()}>
@@ -221,8 +225,8 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
           title={compact ? undefined : "Scroll to zoom · drag to move · double-click to reset"}>
           <svg viewBox="0 0 300 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-label={`Portfolio ${range}: ${up ? "up" : "down"} ${usd(Math.abs(change))}`}>
             <defs><linearGradient id={`pf-${range}-${up}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={color} stopOpacity="0.35" /><stop offset="1" stopColor={color} stopOpacity="0" /></linearGradient></defs>
-            {!candles && <path d={path.area} fill={`url(#pf-${range}-${up})`} />}
-            {!candles && <path d={path.line} fill="none" stroke={color} strokeWidth="1.6" vectorEffect="non-scaling-stroke" />}
+            {!candles && <path d={path.area} fill={`url(#pf-${range}-${up})`} opacity={profitOnly ? 0.25 : 1} />}
+            {!candles && <path d={path.line} fill="none" stroke={color} strokeWidth="1.6" vectorEffect="non-scaling-stroke" opacity={profitOnly ? 0.3 : 1} />}
             {candles && path.bars.map((c, i) => {
               const upc = c.c >= c.o, col = upc ? "var(--color-up, #22c55e)" : "var(--color-down, #f0506e)";
               const yo = path.fy(c.o) * 100, yc = path.fy(c.c) * 100;
@@ -235,7 +239,7 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
             })}
             {useBe && <line x1="0" x2="300" y1={path.fy(breakEven!) * 100} y2={path.fy(breakEven!) * 100} stroke="currentColor" className="text-muted" strokeWidth="1" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />}
           </svg>
-          {profitOnly && <NeonProfit seconds={windowSec} t0={path.t0} t1={path.t1} compact={compact} />}
+          {profitOnly && <NeonProfit data={prof} t0={path.t0} t1={path.t1} compact={compact} />}
           {/* Trade dots: green = buy, red = sell. */}
           {!compact && trades.map((x) => (
             <span key={x.id} className={cx("pointer-events-none absolute size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-bg-2", x.side === "buy" ? "bg-up" : "bg-down")}
@@ -300,9 +304,8 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
  * Neon green profit line over the portfolio chart: closed-trade profit from every source over the same window,
  * drawn on its own scale (0 = no profit yet) so it reads clearly on top of the value line.
  */
-function NeonProfit({ seconds, t0, t1, compact }: { seconds: number | null; t0: number; t1: number; compact?: boolean }) {
-  const { data } = useApi<any>(`/api/pnl/scope?scope=trades${seconds ? `&range=${Math.max(60, Math.round(seconds))}` : ""}`, { refreshMs: 15_000 });
-  if (!data) return null;
+function NeonProfit({ data, t0, t1, compact }: { data: any; t0: number; t1: number; compact?: boolean }) {
+  if (!data?.points?.length) return null;
   const pts: { time: number; value: number }[] = [...data.points.slice(0, -1), { time: data.points[data.points.length - 1].time, value: data.period.realized }];
   const vals = [0, ...pts.map((p) => p.value)], min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
   const fx = (t: number) => Math.min(1, Math.max(0, (t - t0) / (t1 - t0 || 1))), fy = (v: number) => (100 - ((v - min) / span) * 84 - 8) / 100;
