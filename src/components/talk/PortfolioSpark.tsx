@@ -239,7 +239,7 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
             })}
             {useBe && <line x1="0" x2="300" y1={path.fy(breakEven!) * 100} y2={path.fy(breakEven!) * 100} stroke="currentColor" className="text-muted" strokeWidth="1" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />}
           </svg>
-          {profitOnly && <NeonProfit data={prof} t0={path.t0} t1={path.t1} compact={compact} />}
+          {profitOnly && <NeonProfit data={prof} t0={path.t0} t1={path.t1} compact={compact} hover={hover} stamp={stamp} />}
           {/* Trade dots: green = buy, red = sell. */}
           {!compact && trades.map((x) => (
             <span key={x.id} className={cx("pointer-events-none absolute size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-bg-2", x.side === "buy" ? "bg-up" : "bg-down")}
@@ -262,7 +262,7 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
             </div>
           )}
           {zoom && !compact && <span className="pointer-events-none absolute bottom-0.5 left-1 z-10 rounded bg-bg-2/80 px-1 text-[9.5px] text-faint">{stamp(zoom.a)} → {stamp(zoom.b)} · {secLabel(Math.round(zoom.b - zoom.a))}{zoomQ && !zData ? " · loading detail…" : zData?.resolutionSec ? ` · ${zData.resolutionSec >= 3600 ? `${zData.resolutionSec / 3600}h` : `${Math.round(zData.resolutionSec / 60)}m`} detail` : ""}</span>}
-          {hv && hover && (
+          {hv && hover && !(profitOnly && prof?.points?.length) && (
             <>
               <span className="pointer-events-none absolute inset-y-0 w-px bg-text/30" style={{ left: `${path.fx(hv.t) * 100}%` }} />
               <span className="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg-2" style={{ left: `${path.fx(hv.t) * 100}%`, top: `${path.fy(hv.v) * 100}%`, background: color }} />
@@ -304,19 +304,50 @@ export function PortfolioSpark({ height = 56, compact = false, className, second
  * Neon green profit line over the portfolio chart: closed-trade profit from every source over the same window,
  * drawn on its own scale (0 = no profit yet) so it reads clearly on top of the value line.
  */
-function NeonProfit({ data, t0, t1, compact }: { data: any; t0: number; t1: number; compact?: boolean }) {
+function NeonProfit({ data, t0, t1, compact, hover, stamp }: { data: any; t0: number; t1: number; compact?: boolean; hover?: { f: number; w: number } | null; stamp?: (t: number) => string }) {
   if (!data?.points?.length) return null;
-  const pts: { time: number; value: number }[] = [...data.points.slice(0, -1), { time: data.points[data.points.length - 1].time, value: data.period.realized }];
+  const pts: { time: number; value: number; trade?: any }[] = [...data.points.slice(0, -1), { time: data.points[data.points.length - 1].time, value: data.period.realized }];
   const vals = [0, ...pts.map((p) => p.value)], min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
   const fx = (t: number) => Math.min(1, Math.max(0, (t - t0) / (t1 - t0 || 1))), fy = (v: number) => (100 - ((v - min) / span) * 84 - 8) / 100;
   const d = pts.map((p, i) => `${i ? "L" : "M"}${(fx(p.time) * 300).toFixed(1)},${(fy(p.value) * 100).toFixed(1)}`).join(" ");
   const v = data.period.realized;
+  const s = (n: number) => `${n >= 0 ? "+" : "−"}${usd(Math.abs(n))}`;
+  // Hover: profit so far at that moment, and the sells right around it (within ~8px of the cursor).
+  let hv: null | { t: number; at: number; sells: any[]; won: number; lost: number } = null;
+  if (hover && !compact) {
+    const t = t0 + hover.f * (t1 - t0), tol = (8 / Math.max(1, hover.w)) * (t1 - t0);
+    let at = 0;
+    for (const p of pts) { if (p.time > t) break; at = p.value; }
+    const sells = pts.filter((p) => p.trade?.side === "sell" && p.trade.pnl != null && Math.abs(p.time - t) <= tol).map((p) => ({ ...p.trade, time: p.time }));
+    hv = { t, at, sells, won: sells.reduce((a, x) => a + Math.max(0, x.pnl), 0), lost: sells.reduce((a, x) => a + Math.min(0, x.pnl), 0) };
+  }
   return (
     <>
       <svg viewBox="0 0 300 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full [filter:drop-shadow(0_0_3px_#39ff14)_drop-shadow(0_0_9px_#39ff14)]" aria-label="Profit line (closed trades)">
         <path d={d} fill="none" stroke="#39ff14" strokeWidth="2.4" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       </svg>
-      {!compact && <span className="num pointer-events-none absolute left-1 top-0.5 rounded bg-bg-2/80 px-1 text-[10.5px] font-semibold text-[#39ff14] [text-shadow:0_0_8px_#39ff14]">profit {v >= 0 ? "+" : "−"}{usd(Math.abs(v))} · {data.period.closed} closed</span>}
+      {!compact && <span className="num pointer-events-none absolute left-1 top-0.5 rounded bg-bg-2/80 px-1 text-[10.5px] font-semibold text-[#39ff14] [text-shadow:0_0_8px_#39ff14]">profit {s(v)} · {data.period.closed} closed</span>}
+      {hv && hover && (
+        <>
+          <span className="pointer-events-none absolute inset-y-0 w-px bg-[#39ff14]/40" style={{ left: `${fx(hv.t) * 100}%` }} />
+          <span className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg-2 bg-[#39ff14] shadow-[0_0_8px_#39ff14]" style={{ left: `${fx(hv.t) * 100}%`, top: `${fy(hv.at) * 100}%` }} />
+          <div className={cx("pointer-events-none absolute top-0 z-30 w-max max-w-[260px] rounded-lg border border-[#39ff14]/40 bg-bg-2/95 px-2.5 py-2 text-[11px] shadow-xl", hover.f > 0.5 ? "-translate-x-full -ml-2" : "ml-2")} style={{ left: `${fx(hv.t) * 100}%` }}>
+            <div className="text-[10px] text-faint">{stamp ? stamp(hv.t) : new Date(hv.t * 1000).toLocaleTimeString()}</div>
+            <div className={cx("num font-semibold", hv.at >= 0 ? "text-up" : "text-down")}>Profit so far: {s(hv.at)}</div>
+            <div className="text-[10px] text-faint">sold trades only, from the start of this window</div>
+            {hv.sells.length > 0 ? (
+              <div className="mt-1.5 space-y-0.5 border-t border-line pt-1.5">
+                <div className="num text-[10.5px] text-muted">{hv.sells.length} sale{hv.sells.length === 1 ? "" : "s"} here: <span className="text-up">{s(hv.won)}</span> won · <span className="text-down">{s(hv.lost)}</span> lost</div>
+                {hv.sells.sort((a, b) => Math.abs(b.pnl) - Math.abs(a.pnl)).slice(0, 4).map((x, i) => (
+                  <div key={i} className="num flex justify-between gap-3 text-[10.5px]"><span className="text-text">{x.symbol}</span><span className={x.pnl >= 0 ? "text-up" : "text-down"}>{s(x.pnl)}</span></div>
+                ))}
+                {hv.sells.length > 4 && <div className="text-[10px] text-faint">+{hv.sells.length - 4} more</div>}
+              </div>
+            ) : <div className="mt-1 text-[10.5px] text-faint">No sales right here</div>}
+            <div className="num mt-1 border-t border-line pt-1 text-[10.5px] text-muted">Whole window: <span className={v >= 0 ? "text-up" : "text-down"}>{s(v)}</span> · {data.period.closed} closed</div>
+          </div>
+        </>
+      )}
     </>
   );
 }

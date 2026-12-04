@@ -51,3 +51,40 @@ test("Migration 077 re-prices a paper sell filled at a bad tick and takes the fa
   await q(readFileSync("migrations/077_undo_bad_price_paper_sells.sql", "utf8"));
   assert.equal(Number((await one<any>("SELECT cash_balance FROM trading_accounts WHERE id=$1", [acct.id]))!.cash_balance), cashAfter);
 });
+
+test("Migration 078: real 30× meme moves are restored; bad-price buys behind a bad-tick sale get their overpaid cash back", async () => {
+  const run = async (f: string) => q(readFileSync(f, "utf8"));
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const cash = async () => Number((await one<any>("SELECT cash_balance FROM trading_accounts WHERE id=$1", [acct.id]))!.cash_balance);
+  const mk = async (sym: string, px: number) => {
+    const a = (await one<any>(`INSERT INTO assets (symbol, name, asset_class, venue, identifier, last_price, price_source, tradability) VALUES ($1,$1,'crypto','solana',$2,$3,'dexscreener','paper_tradable') RETURNING id`, [sym, `${sym}${randomUUID().slice(0, 8)}`, px]))!;
+    for (let h = 0; h < 24; h++) await q(`INSERT INTO price_bars (asset_id, timeframe, ts, open, high, low, close, volume, source) VALUES ($1,'1h', date_trunc('hour', now()) - make_interval(hours => $2), $3,$3,$3,$3,0,'dexscreener')`, [a.id, h, px]);
+    return a.id as string;
+  };
+  const order = async (asset: string, side: string, qty: number, px: number, pnl: number, agoMin: number) => {
+    const o = (await one<any>(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl, created_at, updated_at)
+       VALUES ($1,$2,$3,'paper',$4,'bot',$5,'market',$6,true,'filled',$6,$7,$8, now() - make_interval(mins => $9), now() - make_interval(mins => $9)) RETURNING id`, [u, acct.id, asset, randomUUID(), side, qty, px, pnl, agoMin]))!;
+    await q("INSERT INTO executions (order_id, provider_fill_id, quantity, price, fee_usd, executed_at) VALUES ($1,$2,$3,$4,0, now() - make_interval(mins => $5))", [o.id, `f-${o.id}`, qty, px, agoMin]);
+    return o.id as string;
+  };
+  // A meme coin that really pumped 30×: bought at $1, sold at $30 → +$290 real profit.
+  const meme = await mk("PUMP", 1);
+  const memeSell = await order(meme, "sell", 10, 30, 290, 120);
+  // A bad tick: bought 0.0001 MU at $25M ($2,500 of paper cash) and sold everything at $25M.
+  const mu = await mk("MUB", 730);
+  const badBuy = await order(mu, "buy", 0.0001, 25_000_000, 0, 200);
+  const badSell = await order(mu, "sell", 0.0001, 25_000_000, 0, 180);
+  const c0 = await cash();
+  await run("migrations/077_undo_bad_price_paper_sells.sql");
+  await run("migrations/078_refine_bad_price_correction.sql");
+  const ms = (await one<any>("SELECT realized_pnl, avg_fill_price, updated_at FROM orders WHERE id=$1", [memeSell]))!;
+  assert.equal(Number(ms.realized_pnl), 290, "real pump profit restored");
+  assert.equal(Number(ms.avg_fill_price), 30);
+  assert.ok(Date.now() - new Date(ms.updated_at).getTime() > 60 * 60_000, "keeps its original time, not 'now'");
+  assert.ok(Math.abs(Number((await one<any>("SELECT avg_fill_price FROM orders WHERE id=$1", [badBuy]))!.avg_fill_price) - 730) < 1, "bad buy re-priced");
+  const bs = Number((await one<any>("SELECT realized_pnl FROM orders WHERE id=$1", [badSell]))!.realized_pnl);
+  assert.ok(Math.abs(bs) < 1, `bad round trip nets ~0, got ${bs}`);
+  // Cash: the bad sale's $2,500 "proceeds" removed (−2,500+0.073) and the bad buy's $2,500 overpaid returned → about unchanged; meme untouched.
+  assert.ok(Math.abs((await cash()) - c0) < 1, `cash about unchanged, moved ${(await cash()) - c0}`);
+});

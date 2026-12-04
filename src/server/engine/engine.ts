@@ -207,7 +207,7 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
     if (!isPaper) add("price_real", !pi.simulated, "Live orders require a real market price (simulated feed is paper-only)");
   }
   const ref = pi?.price ?? 0;
-  // A price far from the coin's typical price over the last day is almost certainly a bad data tick (DEX pools quoted in
+  // A price wildly far from the coin's typical price over the last day is almost certainly a bad data tick (DEX pools quoted in
   // odd tokens can be off by thousands of times). Refuse to fill at it, paper or real.
   if (ref > 0 && asset.asset_class === "crypto") {
     const med = await one<{ m: number | null; n: number }>(
@@ -215,7 +215,8 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
         WHERE asset_id=$1 AND timeframe='5m' AND ts > now() - interval '24 hours' AND ts < now() - interval '10 minutes'`, [asset.id]).catch(() => null);
     const m = Number(med?.m ?? 0);
     if (m > 0 && (med?.n ?? 0) >= 6) {
-      const r = ref / m, okPx = r <= 20 && r >= 0.05;
+      // 200×: meme coins really can pump or crash 20–100× in a day; the bad ticks were 8,800×+ off.
+      const r = ref / m, okPx = r <= 200 && r >= 0.005;
       add("price_sane", okPx, okPx ? "Price in its normal range" : `Price looks wrong: $${fmtPrice(ref)} is ${r > 1 ? `${r.toFixed(0)}× above` : `${(1 / r).toFixed(0)}× below`} its 24h typical $${fmtPrice(m)}; waiting for a good price`);
     }
   }
