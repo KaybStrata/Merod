@@ -151,6 +151,15 @@ export async function auditPaper() {
       const fb = await one<any>(`SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE (data->>'fallback')::boolean)::int AS fb FROM audit_logs WHERE user_id=$1 AND action='ai.prompt' AND created_at > now() - interval '24 hours'`, [u.id]);
       console.warn(`[audit] owner AI: claude=${ai.claude} chatgpt=${ai.chatgpt}; prompts 24h=${fb?.n ?? 0}, answered without the outside AI=${fb?.fb ?? 0}`);
     } catch (e: any) { console.warn(`[audit] owner AI check failed: ${String(e?.message ?? e).slice(0, 120)}`); }
+    // Losing sales since "only sell in profit" was enforced for every seller (deployed 2026-12-04 17:51 UTC), by source.
+    const risk = await one<any>("SELECT sell_only_in_profit AS on, min_profit_pct AS min FROM risk_settings WHERE user_id=$1", [u.id]);
+    const lossy = await q<any>(
+      `SELECT o.source, COUNT(*)::int AS n, SUM(o.realized_pnl) AS pnl, string_agg(DISTINCT a.symbol, ',') AS coins, MAX(o.updated_at) AS last,
+              COUNT(*) FILTER (WHERE (SELECT avg_cost FROM positions p WHERE p.account_id=o.account_id AND p.asset_id=o.asset_id) IS NULL)::int AS no_cost
+         FROM orders o JOIN assets a ON a.id=o.asset_id
+        WHERE o.user_id=$1 AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.realized_pnl < 0 AND o.created_at > '2026-12-04 17:52:00+00'
+        GROUP BY o.source`, [u.id]);
+    console.warn(`[audit] profit-only switch: ${risk?.on ? `ON (min +${risk.min}%)` : "OFF"}; losing sales since it covered every seller: ${lossy.length ? lossy.map((r) => `${r.source} ×${r.n} (${Number(r.pnl).toFixed(2)}; ${String(r.coins).slice(0, 60)}; last ${new Date(r.last).toISOString()})`).join(" | ") : "none"}`);
     // What migration 081 restored, per coin: how far the restored price is from the coin's 15-day typical price.
     const restored = await q<any>(
       `WITH med AS (SELECT asset_id, percentile_cont(0.5) WITHIN GROUP (ORDER BY close) AS m FROM price_bars WHERE timeframe='1h' AND ts > now() - interval '15 days' GROUP BY asset_id)
