@@ -69,3 +69,34 @@ test("trade update: finds the losing bot, the big-loss pattern, the losing coin 
   const again = await applyDecision(u, up.id, i, false);
   assert.equal(again.already, true, "applying twice does nothing the second time");
 });
+
+test("Update: everything profitable up to now — profit by bot/coin/way, honest losses, and 'turn back on' / 'more per trade' for real winners", async () => {
+  const { analyzeProfitable, createProfitUpdate, applyDecision } = await import("@/server/trade-updates");
+  const u = await newUser();
+  const pausedWinner = await bot(u, "Sleeping Winner", { amount_usd: 20, take_profit_pct: 5, dip_pct: 3 }, "paused");
+  const liveWinner = await bot(u, "Live Winner", { amount_usd: 20, take_profit_pct: 5, dip_pct: 3 });
+  const loser = await bot(u, "Loser Two", { amount_usd: 20 });
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const sol = await assetId("SOL"), btc = await assetId("BTC");
+  let k = 0;
+  const sell = (ref: string, asset: string, pnl: number) =>
+    q(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, source_ref, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl, updated_at)
+       VALUES ($1,$2,$3,'paper',$4,'bot',$5,'sell','market',1,true,'filled',1,$6,$7, now() - interval '20 days')`, [u, acct.id, asset, `p-${u}-${k++}`, ref, 100 + pnl, pnl]);
+  for (const p of [5, 6, 4, -1]) await sell(pausedWinner, sol, p);
+  for (const p of [3, 3, 2]) await sell(liveWinner, btc, p);
+  for (const p of [-10, -9, 1]) await sell(loser, sol, p);
+  const a = await analyzeProfitable(u);
+  assert.equal(a.stats.wins, 7); assert.equal(a.stats.won, 24); assert.equal(a.stats.lost, -20);
+  assert.equal(a.stats.actors[0].name, "Sleeping Winner", "older than any window: everything up to now counts");
+  assert.ok(a.stats.coins.some((c: any) => c.name === "SOL") && a.stats.setups.length > 0);
+  const titles = a.decisions.map((d) => d.title).join(" | ");
+  assert.match(titles, /Turn Sleeping Winner back on/, titles);
+  assert.match(titles, /Give Live Winner more per trade/, titles);
+  assert.doesNotMatch(titles, /Loser Two/);
+  assert.match(a.summary, /sales made a profit, \+\$24\.00/);
+  const row = await createProfitUpdate(u);
+  assert.equal(row.source, "profit");
+  const i = row.decisions.findIndex((d: any) => d.action.type === "resume");
+  await applyDecision(u, row.id, i, false);
+  assert.equal((await one<any>("SELECT status FROM trading_bots WHERE id=$1", [pausedWinner]))!.status, "running");
+});

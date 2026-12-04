@@ -14,6 +14,7 @@ import { HttpError } from "./errors";
  */
 export type Action =
   | { type: "pause"; kind: "bot" | "agent"; id: string; name: string }
+  | { type: "resume"; kind: "bot" | "agent"; id: string; name: string }
   | { type: "edit"; kind: "bot" | "agent"; id: string; name: string; edit: { stopLossPct?: number; takeProfitPct?: number; amountUsd?: number } }
   | { type: "point"; name: string; text: string };
 export type Decision = { title: string; why: string; safe: boolean; action: Action };
@@ -117,6 +118,107 @@ export async function createUpdate(userId: string, hours: number, source: "manua
   return row;
 }
 
+/**
+ * "Update": everything that made money, from the first trade up to the moment the button is pressed.
+ * Which bots/agents/sources, coins, hours of the day and settings the profit came from (with their losses alongside,
+ * so the picture is honest), plus suggestions to do more of what works. Nothing is applied until you press Apply.
+ */
+export async function analyzeProfitable(userId: string) {
+  const asOf = new Date();
+  const rows = await q<any>(
+    `SELECT o.source, o.source_ref, o.realized_pnl, o.filled_quantity, o.avg_fill_price, o.notional_usd, o.updated_at, a.symbol
+       FROM orders o JOIN assets a ON a.id=o.asset_id
+      WHERE o.user_id=$1 AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.source <> 'system' AND o.updated_at <= $2`, [userId, asOf]);
+  const botIds = [...new Set(rows.filter((r) => r.source === "bot" && r.source_ref).map((r) => r.source_ref))];
+  const agentIds = [...new Set(rows.filter((r) => r.source === "agent" && r.source_ref).map((r) => r.source_ref))];
+  const bots = new Map((botIds.length ? await q<any>("SELECT id, name, status, params FROM trading_bots WHERE user_id=$1 AND id::text = ANY($2)", [userId, botIds]) : []).map((b) => [b.id, b]));
+  const agents = new Map((agentIds.length ? await q<any>("SELECT id, name, status, strategy FROM agents WHERE user_id=$1 AND id::text = ANY($2)", [userId, agentIds]) : []).map((a) => [a.id, a]));
+
+  type G = { name: string; kind: string; id: string | null; won: number; lost: number; wins: number; losses: number; pct: number[]; best: number; coins: Record<string, number> };
+  const mk = (name: string, kind = "", id: string | null = null): G => ({ name, kind, id, won: 0, lost: 0, wins: 0, losses: 0, pct: [], best: 0, coins: {} });
+  const actors = new Map<string, G>(), coins = new Map<string, G>(), hours = new Map<number, G>(), ways = new Map<string, G>(), setups = new Map<string, G>();
+  let won = 0, lost = 0, wins = 0, losses = 0, first: Date | null = null;
+  const add = (g: G, pnl: number, pct: number, sym: string) => {
+    if (pnl > 0) { g.won += pnl; g.wins++; g.pct.push(pct); g.best = Math.max(g.best, pnl); g.coins[sym] = (g.coins[sym] ?? 0) + pnl; }
+    else if (pnl < 0) { g.lost += pnl; g.losses++; }
+  };
+  for (const r of rows) {
+    const pnl = Number(r.realized_pnl ?? 0);
+    const value = Number(r.filled_quantity ?? 0) * Number(r.avg_fill_price ?? 0) || Number(r.notional_usd ?? 0);
+    const cost = value - pnl, pct = cost > 0 ? (pnl / cost) * 100 : 0;
+    const at = new Date(r.updated_at);
+    if (!first || at < first) first = at;
+    if (pnl > 0) { won += pnl; wins++; } else if (pnl < 0) { lost += pnl; losses++; }
+    const kind = (r.source === "bot" || r.source === "agent") && r.source_ref ? r.source : "source";
+    const key = kind === "source" ? `source:${r.source}` : `${kind}:${r.source_ref}`;
+    const rec = kind === "bot" ? bots.get(r.source_ref) : kind === "agent" ? agents.get(r.source_ref) : null;
+    const name = kind === "bot" ? rec?.name ?? "Deleted bot" : kind === "agent" ? rec?.name ?? "Deleted agent" : SOURCE_NAME[r.source] ?? r.source;
+    add(actors.get(key) ?? actors.set(key, mk(name, kind, kind === "source" ? null : r.source_ref)).get(key)!, pnl, pct, r.symbol);
+    add(coins.get(r.symbol) ?? coins.set(r.symbol, mk(r.symbol)).get(r.symbol)!, pnl, pct, r.symbol);
+    const hr = at.getUTCHours();
+    add(hours.get(hr) ?? hours.set(hr, mk(`${String(hr).padStart(2, "0")}:00 UTC`)).get(hr)!, pnl, pct, r.symbol);
+    const way = r.source === "bot" ? "Bots" : r.source === "agent" ? "Agents" : SOURCE_NAME[r.source] ?? r.source;
+    add(ways.get(way) ?? ways.set(way, mk(way)).get(way)!, pnl, pct, r.symbol);
+    if (kind === "bot" && rec?.params) {
+      const tp = Number(rec.params.take_profit_pct), sl = Number(rec.params.stop_loss_pct), dip = Number(rec.params.dip_pct);
+      const label = [Number.isFinite(dip) && dip > 0 ? `buy −${dip}% dip` : null, Number.isFinite(tp) && tp > 0 ? `sell +${tp}%` : null, Number.isFinite(sl) && sl > 0 ? `stop −${sl}%` : "no stop-loss"].filter(Boolean).join(", ");
+      add(setups.get(label) ?? setups.set(label, mk(label)).get(label)!, pnl, pct, r.symbol);
+    }
+  }
+  const out = (g: G) => ({ name: g.name, kind: g.kind, won: r2(g.won), lost: r2(g.lost), net: r2(g.won + g.lost), wins: g.wins, losses: g.losses, closed: g.wins + g.losses,
+    winRate: g.wins + g.losses ? Math.round((g.wins / (g.wins + g.losses)) * 100) : null, avgWinPct: r2(avg(g.pct)), best: r2(g.best),
+    topCoins: Object.entries(g.coins).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c]) => c) });
+  const byWon = (m: Map<any, G>) => [...m.values()].filter((g) => g.wins > 0).sort((a, b) => b.won - a.won).map(out);
+
+  const decisions: Decision[] = [];
+  for (const g of actors.values()) {
+    if (!g.id || (g.kind !== "bot" && g.kind !== "agent")) continue;
+    const kind = g.kind as "bot" | "agent";
+    const rec = kind === "bot" ? bots.get(g.id) : agents.get(g.id);
+    if (!rec) continue;
+    const closedN = g.wins + g.losses, rate = closedN ? g.wins / closedN : 0, net = g.won + g.lost;
+    if (closedN < 3 || net <= 0 || rate < 0.6) continue; // only things that are really profitable overall
+    const running = ["running", "queued"].includes(rec.status);
+    const amt = Number(kind === "bot" ? rec.params?.amount_usd ?? 0 : rec.strategy?.tradeUsd ?? 0);
+    if (!running && ["paused", "stopped", "configured"].includes(rec.status))
+      decisions.push({ title: `Turn ${g.name} back on`, why: `It's ${rec.status} but made money: won ${g.wins} of ${closedN} sales (${Math.round(rate * 100)}%), net +$${r2(net)}. Turning it on means it buys again, so this waits for you.`, safe: false, action: { type: "resume", kind, id: g.id, name: g.name } });
+    else if (running && rate >= 0.65 && amt > 0)
+      decisions.push({ title: `Give ${g.name} more per trade: $${amt} → $${r2(amt * 1.25)}`, why: `Profitable so far: won ${g.wins} of ${closedN} sales (${Math.round(rate * 100)}%), net +$${r2(net)}. A 25% larger size lets it make more; this adds risk, so it's never applied on its own.`, safe: false, action: { type: "edit", kind, id: g.id, name: g.name, edit: { amountUsd: r2(amt * 1.25) } } });
+  }
+  decisions.sort((a, b) => Number(b.why.match(/net \+\$([\d.]+)/)?.[1] ?? 0) - Number(a.why.match(/net \+\$([\d.]+)/)?.[1] ?? 0));
+
+  const actorList = byWon(actors);
+  const stats = {
+    mode: "profit", asOf: asOf.toISOString(), since: first?.toISOString() ?? null,
+    hours: first ? Math.max(1, Math.round((asOf.getTime() - first.getTime()) / 3_600_000)) : 0,
+    orders: rows.length, closed: wins + losses, wins, losses, won: r2(won), lost: r2(lost), net: r2(won + lost),
+    winRate: wins + losses ? Math.round((wins / (wins + losses)) * 100) : null,
+    actors: actorList.slice(0, 40).map((a) => ({ ...a, net: a.won })), // the list shows profit made by each
+    coins: byWon(coins).slice(0, 15), hoursOfDay: byWon(hours).slice(0, 6), ways: byWon(ways), setups: byWon(setups).slice(0, 6),
+  };
+  return { stats, decisions: decisions.slice(0, 25), summary: summarizeProfit(stats) };
+}
+
+const money = (n: number) => `${n >= 0 ? "+" : "−"}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export function summarizeProfit(s: any) {
+  if (!s.wins) return "No sale has made a profit yet, so there's nothing profitable to learn from so far.";
+  const p = [`Up to now: ${s.wins.toLocaleString()} sales made a profit, ${money(s.won)} in total (${s.winRate}% of ${s.closed.toLocaleString()} sales won; the other ${s.losses.toLocaleString()} lost ${money(s.lost)}, so all sales together: ${money(s.net)}).`];
+  if (s.actors[0]) p.push(`Most profit: ${s.actors.slice(0, 3).map((a: any) => `${a.name} ${money(a.won)}`).join(", ")}.`);
+  if (s.ways?.length) p.push(`By way of trading: ${s.ways.slice(0, 4).map((w: any) => `${w.name} ${money(w.won)} won (${money(w.net)} after losses)`).join("; ")}.`);
+  if (s.coins?.length) p.push(`Best coins: ${s.coins.slice(0, 5).map((c: any) => `${c.name} ${money(c.won)}`).join(", ")}.`);
+  if (s.hoursOfDay?.length) p.push(`Most profitable hours: ${s.hoursOfDay.slice(0, 3).map((h: any) => h.name.replace(" UTC", "")).join(", ")} UTC.`);
+  if (s.setups?.length) p.push(`Winning bot settings: ${s.setups[0].name} (${money(s.setups[0].won)} won, ${s.setups[0].winRate}% of sales).`);
+  return p.join(" ");
+}
+
+export async function createProfitUpdate(userId: string) {
+  const a = await analyzeProfitable(userId);
+  const row = await one<any>("INSERT INTO trade_updates (user_id, source, hours, stats, decisions) VALUES ($1,'profit',$2,$3,$4) RETURNING *",
+    [userId, a.stats.hours, JSON.stringify({ ...a.stats, summary: a.summary }), JSON.stringify(a.decisions)]);
+  await publishUpdate(userId);
+  return row;
+}
+
 /** An applied suggestion is stored as { line, at } (older rows: just the line). */
 export const appliedLine = (v: any): string => (typeof v === "string" ? v : v?.line ?? "");
 async function publishUpdate(userId: string) {
@@ -142,11 +244,11 @@ export async function applyDecision(userId: string, updateId: number, index: num
 }
 
 export async function runAction(userId: string, a: Action, isOwner: boolean): Promise<string> {
-  if (a.type === "pause") {
+  if (a.type === "pause" || a.type === "resume") {
     const { runControl } = await import("./ai/control");
     const row = a.kind === "bot" ? await one<any>("SELECT status FROM trading_bots WHERE id=$1 AND user_id=$2", [a.id, userId]) : await one<any>("SELECT status FROM agents WHERE id=$1 AND user_id=$2", [a.id, userId]);
     if (!row) return `${a.name} no longer exists.`;
-    return (await runControl(userId, "pause", [{ kind: a.kind, id: a.id, name: a.name, status: row.status }], isOwner)).join(" ").replace(/^•\s*/, "");
+    return (await runControl(userId, a.type, [{ kind: a.kind, id: a.id, name: a.name, status: row.status }], isOwner)).join(" ").replace(/^•\s*/, "");
   }
   if (a.type === "edit") {
     const { applyEdits } = await import("./ai/bulk-edit");

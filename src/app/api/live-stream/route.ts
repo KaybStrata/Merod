@@ -9,16 +9,16 @@ import { getSettings } from "@/server/auto/engine";
  * your orders and fills, copy/mimic trades, and Merod itself (platform trades, worker/system events for admins).
  * Newest first; `since` (ms) returns only newer items for live polling.
  */
-type Item = { id: string; at: string; source: "agent" | "bot" | "auto" | "modo" | "order" | "copy" | "merod" | "update" | "auton" | "switches" | "jumpin"; kind: "thought" | "analysis" | "decision" | "execution" | "warning" | "state"; actor: string; title: string; body?: string; link?: string; side?: "buy" | "sell"; pnl?: number; pnlPct?: number; coin?: Coin; /** agent decision with a Why card */ eventId?: number };
+type Item = { id: string; at: string; source: "agent" | "bot" | "auto" | "modo" | "order" | "copy" | "merod" | "update" | "auton" | "switches" | "jumpin" | "tomo"; kind: "thought" | "analysis" | "decision" | "execution" | "warning" | "state"; actor: string; title: string; body?: string; link?: string; side?: "buy" | "sell"; pnl?: number; pnlPct?: number; coin?: Coin; /** agent decision with a Why card */ eventId?: number };
 /** The coin a bot line is about, with its live price and move (since the bot bought it, or 24h). */
 type Coin = { symbol: string; price?: number; move?: number | null; basis?: string };
 const BOT_KIND: Record<string, Item["kind"]> = { observation: "analysis", trigger: "decision", instruction: "decision", order: "execution", result: "execution", warning: "warning", error: "warning", control: "state" };
 const AGENT_KIND: Record<string, Item["kind"]> = { thought: "thought", analysis: "analysis", decision: "decision", execution: "execution", warning: "warning", approval: "decision", training: "analysis", state: "state", message: "analysis", system: "state" };
 
 /** trades = your orders + Mimic copies; automation = Auto + Modo. */
-type Filter = "all" | "order" | "bot" | "agent" | "auto" | "modo" | "copy" | "update" | "auton" | "buy" | "sell" | "profit" | "loss" | "trades" | "automation" | "switches" | "jumpin";
+type Filter = "all" | "order" | "bot" | "agent" | "auto" | "modo" | "copy" | "update" | "auton" | "buy" | "sell" | "profit" | "loss" | "trades" | "automation" | "switches" | "jumpin" | "tomo";
 // Bots and agents are one thing in the app ("Bots"): the Bots filter shows both.
-const GROUP: Partial<Record<Filter, string[]>> = { trades: ["order", "copy"], automation: ["auto", "modo"], bot: ["bot", "agent"] };
+const GROUP: Partial<Record<Filter, string[]>> = { trades: ["order", "copy"], automation: ["auto", "modo"], bot: ["bot", "agent"], update: ["update", "tomo"] };
 const TRADE_FILTERS = new Set(["buy", "sell", "profit", "loss"]);
 /** Same predicate the panel uses: Buys/Sells by side across sources; Profit/Loss by realized $ (or % for theoretical trades). */
 function matches(i: Item, f: Filter) {
@@ -166,18 +166,38 @@ async function build(u: Awaited<ReturnType<typeof requireUser>>, sp: URLSearchPa
     for (const e of ev) items.push({ id: `au${e.id}`, at: e.created_at, source: "auton", kind: e.kind, actor: "Auton", title: e.title, body: e.body ?? undefined, link: "/map" });
   }
   // Update / Recording (Talk) and the Advisor: what was analysed, what it suggested, what got applied.
-  if (!scope && want("update") && !TRADE_FILTERS.has(filter)) {
+  // Tomo: what it's reading, what it learned, which bots it trained, and its tips.
+  if (!scope && (want("tomo") || filter === "update") && !TRADE_FILTERS.has(filter)) {
+    const [mats, trained] = await Promise.all([
+      q<any>(`SELECT id, kind, title, status, status_detail, summary, jsonb_array_length(lessons) AS n, lessons, learned_by, created_at, processed_at
+                FROM training_materials WHERE user_id=$1 AND (created_at > $2 OR processed_at > $2) ORDER BY COALESCE(processed_at, created_at) DESC LIMIT 60`, [u.id, since]).catch(() => []),
+      q<any>(`SELECT t.material_id, m.title, count(*)::int AS n, max(t.created_at) AS at FROM bot_training t JOIN training_materials m ON m.id=t.material_id
+               WHERE t.user_id=$1 AND t.created_at > $2 GROUP BY t.material_id, m.title ORDER BY max(t.created_at) DESC LIMIT 30`, [u.id, since]).catch(() => []),
+    ]);
+    const short = (t: string) => (String(t ?? "").length > 70 ? `${String(t).slice(0, 69)}…` : String(t ?? ""));
+    for (const m of mats) {
+      if (new Date(m.created_at) > since) items.push({ id: `tm${m.id}`, at: m.created_at, source: "tomo", kind: "thought", actor: "Tomo", title: `Reading ${m.kind === "youtube" ? "video" : m.kind}: ${short(m.title)}`, link: "/learning" });
+      if (m.processed_at && new Date(m.processed_at) > since) {
+        const first = (m.lessons ?? []).slice(0, 2).map((l: any) => l.rule ?? l.title ?? "").filter(Boolean).join(" · ");
+        items.push(m.status === "error"
+          ? { id: `tn${m.id}`, at: m.processed_at, source: "tomo", kind: "warning", actor: "Tomo", title: `Couldn't read ${short(m.title)}`, body: m.status_detail ?? undefined, link: "/learning" }
+          : { id: `tn${m.id}`, at: m.processed_at, source: "tomo", kind: Number(m.n) ? "analysis" : "state", actor: "Tomo", title: Number(m.n) ? `Learned ${m.n} lesson${Number(m.n) === 1 ? "" : "s"} from ${short(m.title)}` : `Read ${short(m.title)}: no trading rules in it`, body: first || m.summary || undefined, link: "/learning" });
+      }
+    }
+    for (const t of trained) items.push({ id: `tb${t.material_id}`, at: t.at, source: "tomo", kind: "execution", actor: "Tomo", title: `Trained ${t.n} bot${t.n === 1 ? "" : "s"} on ${short(t.title)}`, link: "/bots" });
+  }
+  if (!scope && (want("update") || filter === "tomo") && !TRADE_FILTERS.has(filter)) {
     const [ups, tips] = await Promise.all([
       q<any>("SELECT * FROM trade_updates WHERE user_id=$1 AND created_at > $2 ORDER BY id DESC LIMIT 60", [u.id, since]).catch(() => []),
       q<any>("SELECT * FROM advisor_tips WHERE user_id=$1 AND (created_at > $2 OR applied_at > $2) ORDER BY id DESC LIMIT 60", [u.id, since]).catch(() => []),
     ]);
     const span = (h: number) => (h >= 48 ? `${Math.round(h / 24)} days` : `${h}h`);
-    for (const x of ups) {
-      const st = x.stats ?? {}, who = x.source === "record" ? "Learning" : "Learn", decisions: any[] = x.decisions ?? [];
+    for (const x of filter === "tomo" ? [] : ups) {
+      const st = x.stats ?? {}, who = x.source === "record" ? "Learning" : x.source === "profit" ? "Update" : "Learn", decisions: any[] = x.decisions ?? [];
       const quiet = !st.orders && !decisions.length;
       if (quiet && filter !== "update") continue; // quiet recorder checks only show in the Updates tab
       items.push({ id: `tu${x.id}`, at: x.created_at, source: "update", kind: "analysis", actor: who, link: "/talk?update=1",
-        title: quiet ? `Checked the last ${span(Number(x.hours))}: no new trades, nothing to change` : `Analyzed the last ${span(Number(x.hours))}: ${st.orders} orders, ${st.closed} closed${st.winRate != null ? ` (${st.winRate}% won)` : ""}, ${Number(st.net) >= 0 ? "+" : "-"}$${Math.abs(Number(st.net ?? 0)).toFixed(2)}`,
+        title: x.source === "profit" ? `Everything profitable up to now: +$${Number(st.won ?? 0).toFixed(2)} from ${st.wins ?? 0} winning sales (all sales ${Number(st.net) >= 0 ? "+" : "-"}$${Math.abs(Number(st.net ?? 0)).toFixed(2)})` : quiet ? `Checked the last ${span(Number(x.hours))}: no new trades, nothing to change` : `Analyzed the last ${span(Number(x.hours))}: ${st.orders} orders, ${st.closed} closed${st.winRate != null ? ` (${st.winRate}% won)` : ""}, ${Number(st.net) >= 0 ? "+" : "-"}$${Math.abs(Number(st.net ?? 0)).toFixed(2)}`,
         body: quiet ? undefined : [st.best ? `Best ${st.best.name} +$${st.best.net}` : null, st.worst ? `worst ${st.worst.name} -$${Math.abs(st.worst.net)}` : null, decisions.length ? `${decisions.length} suggestion${decisions.length === 1 ? "" : "s"}` : "nothing needs changing"].filter(Boolean).join(" · ") });
       for (const [i, d] of decisions.entries()) {
         const ap = x.applied?.[i];
@@ -187,8 +207,8 @@ async function build(u: Awaited<ReturnType<typeof requireUser>>, sp: URLSearchPa
       }
     }
     for (const t of tips) {
-      if (new Date(t.created_at) > since) items.push({ id: `av${t.id}`, at: t.created_at, source: "update", kind: t.priority === 1 ? "decision" : "analysis", actor: `Advisor · ${t.topic}`, title: t.title, body: t.body, link: t.link ?? "/advisor" });
-      if (t.applied_at && new Date(t.applied_at) > since) items.push({ id: `ax${t.id}`, at: t.applied_at, source: "update", kind: "execution", actor: "Advisor", title: `Done: ${t.title}`, body: t.applied_note ?? undefined, link: "/advisor" });
+      if (new Date(t.created_at) > since) items.push({ id: `av${t.id}`, at: t.created_at, source: "tomo", kind: t.priority === 1 ? "decision" : "analysis", actor: `Tomo · ${t.topic}`, title: t.title, body: t.body, link: t.link ?? "/advisor" });
+      if (t.applied_at && new Date(t.applied_at) > since) items.push({ id: `ax${t.id}`, at: t.applied_at, source: "tomo", kind: "execution", actor: "Tomo", title: `Done: ${t.title}`, body: t.applied_note ?? undefined, link: "/advisor" });
     }
   }
   for (const it of items) it.at = new Date(it.at as any).toISOString();

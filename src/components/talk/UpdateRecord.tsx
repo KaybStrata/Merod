@@ -1,7 +1,7 @@
 "use client";
 import { usePopSide } from "@/lib/usePopSide";
 import { useEffect, useState } from "react";
-import { RefreshCw, Circle, Check, Loader2, ShieldCheck, TrendingUp, X } from "lucide-react";
+import { RefreshCw, Circle, Check, Loader2, ShieldCheck, TrendingUp, X, Sparkles } from "lucide-react";
 import { api, useApi } from "@/lib/api";
 import { cx, useToast } from "@/components/ui";
 import { ago } from "@/lib/format";
@@ -29,6 +29,10 @@ export function UpdateRecord() {
   async function analyze() {
     setBusy("analyze");
     try { await api("/api/talk/update", { method: "POST", json: { hours } }); await refresh(); } catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
+  }
+  async function profitUpdate() {
+    setBusy("profit");
+    try { await api("/api/talk/update", { method: "POST", json: { mode: "profit" } }); await refresh(); } catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
   }
   async function apply(id: number, index: number) {
     setBusy(`a${index}`);
@@ -62,18 +66,23 @@ export function UpdateRecord() {
           <div className="flex items-center gap-2 text-[13px] font-semibold"><TrendingUp className="size-4 text-accent-2" />Trading update<button onClick={() => setOpen(false)} className="ml-auto text-faint hover:text-text"><X className="size-4" /></button></div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {WINDOWS.map(([l, h]) => <button key={l} onClick={() => setHours(h)} className={cx("rounded-md px-2 py-0.5 text-[11.5px]", hours === h ? "bg-accent/20 text-accent-2" : "text-muted hover:text-text")}>{l}</button>)}
-            <button onClick={analyze} disabled={!!busy} className="ml-auto inline-flex items-center gap-1 rounded-lg bg-grad px-2.5 py-1 text-[12px] font-semibold text-bg disabled:opacity-60">{busy === "analyze" ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}Analyze now</button>
+            <button onClick={profitUpdate} disabled={!!busy} title="Update: look at everything that made money, from your first trade up to right now"
+              className="ml-auto inline-flex items-center gap-1 rounded-lg border border-up/50 px-2.5 py-1 text-[12px] font-semibold text-up hover:bg-up/10 disabled:opacity-60">{busy === "profit" ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}Update</button>
+            <button onClick={analyze} disabled={!!busy} className="inline-flex items-center gap-1 rounded-lg bg-grad px-2.5 py-1 text-[12px] font-semibold text-bg disabled:opacity-60">{busy === "analyze" ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}Analyze now</button>
           </div>
 
           {latest ? (
             <div className="mt-2.5">
-              <div className="text-[10.5px] text-faint">{latest.source === "record" ? "Learned" : "Analyzed"} {ago(latest.created_at)} · last {Number(latest.hours) >= 48 ? `${Math.round(Number(latest.hours) / 24)} days` : `${Number(latest.hours)}h`}</div>
+              {latest.source === "profit"
+                ? <div className="text-[10.5px] text-faint"><span className="font-semibold text-up">Update · everything profitable</span> from {latest.stats?.since ? new Date(latest.stats.since).toLocaleDateString() : "the start"} up to {new Date(latest.stats?.asOf ?? latest.created_at).toLocaleString()} ({ago(latest.created_at)})</div>
+                : <div className="text-[10.5px] text-faint">{latest.source === "record" ? "Learned" : "Analyzed"} {ago(latest.created_at)} · last {Number(latest.hours) >= 48 ? `${Math.round(Number(latest.hours) / 24)} days` : `${Number(latest.hours)}h`}</div>}
               <p className="mt-0.5 text-[12.5px] leading-relaxed">{latest.stats?.summary}</p>
+              {latest.source === "profit" && <ProfitBreakdown s={latest.stats} />}
               {latest.stats?.actors?.length > 0 && (
                 <div className="mt-2 max-h-28 overflow-y-auto rounded-lg border border-line text-[11.5px]">
                   {latest.stats.actors.slice(0, 8).map((a: any) => (
                     <div key={a.name} className="flex items-center gap-2 border-b border-line/60 px-2 py-1 last:border-0">
-                      <span className="truncate">{a.name}</span><span className="text-faint">{a.closed} closed{a.winRate != null ? ` · ${a.winRate}% won` : ""}</span>
+                      <span className="truncate">{a.name}</span><span className="text-faint">{latest.source === "profit" ? `${a.wins} profitable sale${a.wins === 1 ? "" : "s"} · ${a.winRate}% won` : `${a.closed} closed${a.winRate != null ? ` · ${a.winRate}% won` : ""}`}</span>
                       <span className={cx("num ml-auto", a.net > 0 ? "text-up" : a.net < 0 ? "text-down" : "text-muted")}>{a.net >= 0 ? "+" : "-"}${Math.abs(a.net).toFixed(2)}</span>
                     </div>
                   ))}
@@ -121,6 +130,28 @@ export function UpdateRecord() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** "Update" result: where the profit came from (coins, ways of trading, hours, bot settings). */
+function ProfitBreakdown({ s }: { s: any }) {
+  const m = (n: number) => `${n >= 0 ? "+" : "−"}$${Math.abs(Number(n ?? 0)).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  const groups: [string, any[]][] = [["Ways of trading", s?.ways ?? []], ["Best coins", s?.coins ?? []], ["Best hours", s?.hoursOfDay ?? []], ["Winning bot settings", s?.setups ?? []]];
+  return (
+    <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+      <div className="rounded-lg border border-up/30 bg-up/5 p-2 sm:col-span-2 text-[11.5px]">
+        <span className="font-semibold text-up">Profit made {m(s?.won)}</span> <span className="text-muted">from {Number(s?.wins ?? 0).toLocaleString()} winning sales</span>
+        <span className="text-faint"> · losing sales {m(s?.lost)} · all sales {m(s?.net)}</span>
+      </div>
+      {groups.filter(([, l]) => l.length).map(([title, l]) => (
+        <div key={title} className="rounded-lg border border-line p-2 text-[11px]">
+          <div className="mb-0.5 font-semibold text-faint">{title}</div>
+          {l.slice(0, 5).map((x: any) => (
+            <div key={x.name} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{x.name}</span><span className="text-faint">{x.winRate}%</span><span className="num text-up">{m(x.won)}</span></div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

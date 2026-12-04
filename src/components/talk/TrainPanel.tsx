@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { GraduationCap, Paperclip, X, Loader2, Link2, ListChecks } from "lucide-react";
+import { GraduationCap, Paperclip, X, Loader2, Link2, ListChecks, Activity, Lightbulb, Brain, BarChart3, CheckCircle2, AlertTriangle, Target as TargetIcon, Gauge } from "lucide-react";
+import { useRealtime } from "@/components/shell/context";
 import { api, useApi } from "@/lib/api";
 import { cx, useToast } from "@/components/ui";
 import { AdvisorPanel } from "@/components/shell/AdvisorPanel";
@@ -20,7 +21,90 @@ const TARGETS: { id: Target; label: string; hint: string }[] = [
  * AIs, Auton, Tomo, a new skill, or just the bots / AIs you pick. The chatbot repeats back what it learned and what it saved
  * and changed, here and in your Talk conversation.
  */
+type TomoTab = "train" | "activity" | "tips";
+/** Tomo window: Train · Activity · Tips tabs, with a live activity bar on top showing what Tomo is doing right now. */
 export function TrainPanel() {
+  const [tab, setTab] = useState<TomoTab>(() => { try { const v = localStorage.getItem("merod-tomo-tab"); return v === "activity" || v === "tips" ? v : "train"; } catch { return "train"; } });
+  const pick = (t: TomoTab) => { setTab(t); try { localStorage.setItem("merod-tomo-tab", t); } catch { /* ignore */ } };
+  const feed = useTomoFeed();
+  const latest = feed.items[0];
+  const TABS: [TomoTab, string, any][] = [["train", "Train", GraduationCap], ["activity", "Activity", Activity], ["tips", "Tips", Lightbulb]];
+  return (
+    <div className="flex h-full flex-col text-[12.5px]">
+      <div className="flex items-center gap-1 border-b border-line px-2 pt-1.5">
+        {TABS.map(([id, label, I]) => (
+          <button key={id} onClick={() => pick(id)} className={cx("-mb-px flex items-center gap-1.5 border-b-2 px-2.5 py-1.5 text-[12px] font-semibold", tab === id ? "border-accent text-accent-2" : "border-transparent text-muted hover:text-text")}>
+            <I className="size-3.5" />{label}
+            {id === "activity" && feed.fresh > 0 && tab !== "activity" && <span className="rounded-full bg-accent px-1 text-[9.5px] leading-4 text-bg">{feed.fresh > 99 ? "99+" : feed.fresh}</span>}
+          </button>
+        ))}
+      </div>
+      {/* Live activity bar: the newest thing Tomo did. Click it for the full Activity tab. */}
+      <button onClick={() => pick("activity")} title="What Tomo is doing right now. Click for all of Tomo's activity."
+        className="flex items-center gap-2 border-b border-line bg-bg-2/60 px-3 py-1 text-left text-[11px] hover:bg-panel-2/60">
+        <span className="size-1.5 shrink-0 rounded-full bg-up pulse-dot" />
+        <span className="shrink-0 font-semibold text-accent-2">Tomo</span>
+        <span className="min-w-0 flex-1 truncate text-muted">{latest ? latest.title : feed.loaded ? "Idle. Give it a link or file to study, and its learning and tips show up here live." : "Loading…"}</span>
+        {latest && <span className="shrink-0 text-faint">{ago(latest.at)}</span>}
+      </button>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === "train" ? <TrainForm /> : tab === "activity" ? <TomoActivity feed={feed} /> : <div className="p-3"><AdvisorPanel /></div>}
+      </div>
+    </div>
+  );
+}
+
+type FeedItem = { id: string; at: string; kind: string; actor: string; title: string; body?: string; link?: string };
+const ago = (t: string) => { const s = Math.max(0, (Date.now() - new Date(t).getTime()) / 1000); return s < 60 ? `${Math.round(s)}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`; };
+/** Tomo's own activity (reading, lessons learned, bots trained, tips), polled every 5 s and on live events. */
+function useTomoFeed() {
+  const [items, setItems] = useState<FeedItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [fresh, setFresh] = useState(0);
+  const seen = useRef<Set<string>>(new Set());
+  async function pull() {
+    try {
+      const r: any = await api("/api/live-stream?filter=tomo&limit=150&seconds=2592000");
+      const list = (r.items ?? []) as FeedItem[];
+      const add = loaded ? list.filter((i) => !seen.current.has(i.id)).length : 0;
+      seen.current = new Set(list.map((i) => i.id));
+      if (add) setFresh((n) => n + add);
+      setItems(list); setLoaded(true);
+    } catch { /* keep the last list */ }
+  }
+  useEffect(() => { pull(); const t = setInterval(() => { if (document.visibilityState === "visible") pull(); }, 5000); return () => clearInterval(t); }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  useRealtime((e) => { if (["advisor", "training", "update"].includes(e.type)) pull(); });
+  return { items, loaded, fresh, clearFresh: () => setFresh(0) };
+}
+const TOMO_KIND: Record<string, [any, string]> = {
+  thought: [Brain, "text-[#c9b6ff]"], analysis: [BarChart3, "text-up"], decision: [TargetIcon, "text-[#8fbcff]"],
+  execution: [CheckCircle2, "text-up"], warning: [AlertTriangle, "text-warn"], state: [Gauge, "text-muted"],
+};
+function TomoActivity({ feed }: { feed: ReturnType<typeof useTomoFeed> }) {
+  useEffect(() => { feed.clearFresh(); }, [feed.items.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!feed.loaded) return <div className="p-6 text-center text-faint">Loading…</div>;
+  if (!feed.items.length) return <div className="p-6 text-center text-faint">Nothing yet in the last 30 days. When Tomo reads a link or file, learns lessons, trains bots or gives a tip, it shows up here live.</div>;
+  return (
+    <ol>
+      {feed.items.map((i) => {
+        const [I, cls] = TOMO_KIND[i.kind] ?? TOMO_KIND.state;
+        const row = (
+          <div className="flex gap-2.5 border-b border-line/50 px-3 py-2 hover:bg-panel-2/50">
+            <I className={cx("mt-0.5 size-4 shrink-0", cls)} />
+            <div className="min-w-0 flex-1">
+              <div className="flex justify-between gap-2 text-[10.5px] text-faint"><span className="truncate">{i.actor}</span><span className="shrink-0">{ago(i.at)}</span></div>
+              <div className="text-[12.5px] leading-snug">{i.title}</div>
+              {i.body && <div className="line-clamp-2 text-[11px] text-muted">{i.body}</div>}
+            </div>
+          </div>
+        );
+        return <li key={i.id}>{i.link ? <a href={i.link}>{row}</a> : row}</li>;
+      })}
+    </ol>
+  );
+}
+
+function TrainForm() {
   const toast = useToast();
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -78,9 +162,9 @@ export function TrainPanel() {
   }
 
   return (
-    <div className="h-full overflow-y-auto p-3 text-[12.5px]">
+    <div className="p-3 text-[12.5px]">
       <div className="flex items-center gap-2 text-[13.5px] font-semibold"><GraduationCap className="size-4 text-accent-2" /> Tomo · train &amp; advise</div>
-      <p className="mt-0.5 text-[11.5px] text-muted">Give Tomo links from anywhere (YouTube videos, articles, X posts, strategy pages) or files (PDF, text, CSV, pictures). Tomo studies them, and what it learns goes live behind the scenes: your bots (new ones too), Auton and every AI use it, and Tomo turns it into tips below. Works free with Merod&apos;s own reader; Claude/ChatGPT read deeper when they have credits.</p>
+      <p className="mt-0.5 text-[11.5px] text-muted">Give Tomo links from anywhere (YouTube videos, articles, X posts, strategy pages) or files (PDF, text, CSV, pictures). Tomo studies them, and what it learns goes live behind the scenes: your bots (new ones too), Auton and every AI use it, and Tomo turns it into tips (Tips tab). Works free with Merod&apos;s own reader; Claude/ChatGPT read deeper when they have credits.</p>
 
       <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files); const t = e.dataTransfer.getData("text"); if (t) setText((x) => `${x}${x ? "\n" : ""}${t}`); }}
@@ -170,10 +254,6 @@ export function TrainPanel() {
         </div>
       )}
 
-      <div className="mt-4 border-t border-line pt-3">
-        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-faint">Tomo&apos;s tips (live)</div>
-        <AdvisorPanel />
-      </div>
     </div>
   );
 }

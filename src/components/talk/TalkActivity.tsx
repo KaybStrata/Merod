@@ -22,7 +22,7 @@ const KIND: Record<string, [any, string]> = {
   thought: [Brain, "text-[#c9b6ff]"], analysis: [BarChart3, "text-up"], decision: [Target, "text-[#8fbcff]"],
   execution: [CheckCircle2, "text-up"], warning: [AlertTriangle, "text-warn"], state: [Gauge, "text-muted"],
 };
-const SOURCES: [string, string][] = [["all", "All"], ["order", "Trades"], ["bot", "Bots"], ["auto", "Auto"], ["modo", "Modo"], ["copy", "Mimic"], ["auton", "Auton"], ["switches", "Switches"], ["jumpin", "Jump in"], ["update", "Learning"], ["buy", "Buys"], ["sell", "Sells"], ["profit", "Profit"], ["loss", "Loss"]];
+const SOURCES: [string, string][] = [["all", "All"], ["order", "Trades"], ["bot", "Bots"], ["auto", "Auto"], ["modo", "Modo"], ["copy", "Mimic"], ["auton", "Auton"], ["switches", "Switches"], ["jumpin", "Jump in"], ["tomo", "Tomo"], ["update", "Learning"], ["buy", "Buys"], ["sell", "Sells"], ["profit", "Profit"], ["loss", "Loss"]];
 /** Profit / Loss: closed trades by realized P&L in $ (or % for theoretical Auto/Modo trades with no order). */
 const pnlOf = (i: Item) => i.pnl ?? i.pnlPct;
 const hms = (t: string) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true });
@@ -100,7 +100,7 @@ export function TalkActivity() {
   // Switching tab (or scope): start this tab's own feed fresh.
   useEffect(() => { last.current = 0; setItems([]); setFiltered(null); pull(true); }, [effConv]); // eslint-disable-line react-hooks/exhaustive-deps
   const kick = useThrottled(() => { if (!openRef.current) return; pull(); pullFiltered(); }, 2500);
-  useRealtime((e) => { if (["agent", "bot_log", "fill", "order", "auto", "copy", "trade", "update", "advisor", "auton", "auto_modes"].includes(e.type)) kick(); });
+  useRealtime((e) => { if (["agent", "bot_log", "fill", "order", "auto", "copy", "trade", "update", "advisor", "auton", "auto_modes", "training"].includes(e.type)) kick(); });
   const loadingFilter = src !== "all" && filtered?.key !== src;
   const shown = src === "all" ? items : filtered?.key === src ? filtered.items : [];
   const closed = shown.filter((i) => i.pnl !== undefined);

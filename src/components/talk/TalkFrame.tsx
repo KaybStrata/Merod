@@ -149,6 +149,10 @@ function TalkTopBar({ onMenu }: { onMenu: () => void }) {
         {title?.section && <span className="text-faint"> · {title.section}</span>}
       </div>
       <TalkActivity />
+      <button onClick={() => openFloat("train")} title="Tomo: train Merod with links and files, see what Tomo is doing live, and its tips"
+        className="flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[12.5px] text-muted hover:border-accent/50 hover:text-text">
+        <Lightbulb className="size-3.5 text-accent-2" /><span className="hidden sm:inline">Tomo</span>
+      </button>
       <MapLink onOpen={() => openFloat("map")} />
       <ProfitMapButton />
       <ModeSwitch force />
