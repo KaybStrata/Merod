@@ -160,6 +160,10 @@ export async function auditPaper() {
         WHERE o.user_id=$1 AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.realized_pnl < 0 AND o.created_at > '2026-12-04 17:52:00+00'
         GROUP BY o.source`, [u.id]);
     console.warn(`[audit] profit-only switch: ${risk?.on ? `ON (min +${risk.min}%)` : "OFF"}; losing sales since it covered every seller: ${lossy.length ? lossy.map((r) => `${r.source} ×${r.n} (${Number(r.pnl).toFixed(2)}; ${String(r.coins).slice(0, 60)}; last ${new Date(r.last).toISOString()})`).join(" | ") : "none"}`);
+    // How Merod reads each active skill / point / rule (to catch wording it doesn't recognise).
+    const { extractRules } = await import("./skills");
+    const sks = await q<any>("SELECT kind, name, instructions, scope FROM skills WHERE user_id=$1 AND active AND (expires_at IS NULL OR expires_at > now()) ORDER BY created_at", [u.id]);
+    for (const s of sks) console.warn(`[audit] ${s.kind} “${s.name}”${s.kind === "rule" ? ` [${s.scope}]` : ""}: "${String(s.instructions).replace(/\s+/g, " ").slice(0, 160)}" → ${JSON.stringify(extractRules(String(s.instructions)))}`);
     // What migration 081 restored, per coin: how far the restored price is from the coin's 15-day typical price.
     const restored = await q<any>(
       `WITH med AS (SELECT asset_id, percentile_cont(0.5) WITHIN GROUP (ORDER BY close) AS m FROM price_bars WHERE timeframe='1h' AND ts > now() - interval '15 days' GROUP BY asset_id)
