@@ -276,6 +276,17 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
       if (quote) { quantity = quote.quantity; notional = quote.notionalUsd; }
     }
     add("position", (pos?.quantity ?? 0) + 1e-12 >= quantity, `Holding ${fmtQty(pos?.quantity ?? 0)}, selling ${fmtQty(quantity)}`);
+    // "Only sell in profit" (a skill, Settings → Risk, or the prompt box) applies to EVERY automated seller here — bots,
+    // AI agents, Auton, Mimic copies, Auto trading / Modo, conditional orders and shortcuts — not just bots. The price used
+    // is what the sale would really bring in after spread and fees. Your own manual / prompted sells only get a warning
+    // (you asked for them); option expiry ("system") always settles.
+    if (ctx.source !== "system" && pos && Number(pos.avg_cost) > 0) {
+      const netPx = quote && Number(quote.quantity) > 0 ? (Number(quote.notionalUsd) - Number(quote.feeUsd ?? 0)) / Number(quote.quantity) : ref;
+      const { heldForProfit } = await import("./profit-guard");
+      const held = await heldForProfit(ctx.userId, netPx, Number(pos.avg_cost), String(asset.symbol));
+      const yours = ctx.source === "manual" || ctx.source === "prompt";
+      add("sell_only_in_profit", !held, held ? (yours ? `${held} You can still sell it yourself.` : held) : "Selling in profit (or the rule is off)", yours ? "warn" : "block");
+    }
   }
 
   // ── Risk limits
