@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CandlestickChart, PieChart, Sparkles, Bot, Settings, SlidersHorizontal, Lightbulb, Map as MapIcon, PiggyBank, Trash2, Cpu, ListChecks, Wand2, MessageSquare, Repeat, X, Minus, ExternalLink, Maximize2, Minimize2, Loader2, Plus, Rocket } from "lucide-react";
 import { createPortal } from "react-dom";
+import { Scaling } from "lucide-react";
 import { JumpInPanel } from "@/components/JumpInPanel";
 import { LiveFunds } from "@/components/LiveFunds";
 import { JumpInChat } from "@/components/JumpInChat";
@@ -99,7 +100,52 @@ function FloatWindow({ win, onFocus, onPatch, onClose, onOpen }: { win: Win; onF
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false);
+  const [sizeMenu, setSizeMenu] = useState(false);
   const [seen, setSeen] = useState<Set<FloatTab>>(new Set([win.tab]));
+  const MIN_W = 340, MIN_H = 240;
+  /** Set position/size (kept on screen) and remember it for this kind of window. */
+  const place = (p: { x: number; y: number; w: number; h: number }) => {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const w = Math.round(Math.min(Math.max(MIN_W, p.w), vw - 8)), h = Math.round(Math.min(Math.max(MIN_H, p.h), vh - 8));
+    const x = Math.round(Math.min(Math.max(0, p.x), vw - w)), y = Math.round(Math.min(Math.max(0, p.y), vh - h));
+    onPatch({ x, y, w, h, max: false });
+    save(`merod-win-${win.tab}`, { x, y, w, h });
+  };
+  const preset = (k: "s" | "m" | "l" | "left" | "right" | "top" | "bottom" | "center") => {
+    const vw = window.innerWidth, vh = window.innerHeight, g = 8;
+    const sz = { s: [480, 380], m: [760, 560], l: [1120, 780] } as const;
+    if (k === "left") return place({ x: g, y: g, w: vw / 2 - g * 1.5, h: vh - g * 2 });
+    if (k === "right") return place({ x: vw / 2 + g / 2, y: g, w: vw / 2 - g * 1.5, h: vh - g * 2 });
+    if (k === "top") return place({ x: g, y: g, w: vw - g * 2, h: vh / 2 - g * 1.5 });
+    if (k === "bottom") return place({ x: g, y: vh / 2 + g / 2, w: vw - g * 2, h: vh / 2 - g * 1.5 });
+    if (k === "center") return place({ x: (vw - win.w) / 2, y: (vh - win.h) / 2, w: win.w, h: win.h });
+    const [w, h] = sz[k];
+    place({ x: win.x + win.w - w > 0 ? win.x : 8, y: win.y, w, h });
+  };
+  const [cw, setCw] = useState(String(win.w)), [ch, setCh] = useState(String(win.h));
+  useEffect(() => { setCw(String(Math.round(win.w))); setCh(String(Math.round(win.h))); }, [win.w, win.h]);
+  // Resize from any edge or corner.
+  const rs = useRef<{ edge: string; sx: number; sy: number; x: number; y: number; w: number; h: number } | null>(null);
+  const startResize = (edge: string) => (e: React.PointerEvent) => {
+    if (win.max) return;
+    e.preventDefault(); e.stopPropagation();
+    rs.current = { edge, sx: e.clientX, sy: e.clientY, x: win.x, y: win.y, w: win.w, h: win.h };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const moveResize = (e: React.PointerEvent) => {
+    const r = rs.current; if (!r) return;
+    const dx = e.clientX - r.sx, dy = e.clientY - r.sy;
+    let { x, y, w, h } = r;
+    if (r.edge.includes("e")) w = r.w + dx;
+    if (r.edge.includes("s")) h = r.h + dy;
+    if (r.edge.includes("w")) { w = r.w - dx; x = r.x + Math.min(dx, r.w - MIN_W); }
+    if (r.edge.includes("n")) { h = r.h - dy; y = r.y + Math.min(dy, r.h - MIN_H); }
+    onPatch({ x: Math.max(0, x), y: Math.max(0, y), w: Math.max(MIN_W, w), h: Math.max(MIN_H, h) });
+  };
+  const endResize = () => { if (rs.current) save(`merod-win-${win.tab}`, { x: win.x, y: win.y, w: win.w, h: win.h }); rs.current = null; };
+  const edge = (cls: string, e: string, cursor: string) => (
+    <div onPointerDown={startResize(e)} onPointerMove={moveResize} onPointerUp={endResize} className={cx("absolute z-20", cls)} style={{ cursor }} aria-hidden />
+  );
   const cur = TABS.find((t) => t.id === win.tab)!;
   // Remember the size after a corner resize (not while maximized).
   useEffect(() => {
@@ -110,9 +156,15 @@ function FloatWindow({ win, onFocus, onPatch, onClose, onOpen }: { win: Win; onF
   }, [win.max, win.x, win.y, win.w, win.h, win.tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const style: React.CSSProperties = win.max
     ? { left: 8, top: 8, width: "calc(100vw - 16px)", height: "calc(100dvh - 16px)", zIndex: 60 + win.z }
-    : { left: win.x, top: win.y, width: win.w, height: win.h, zIndex: 60 + win.z, resize: "both", minWidth: 340, minHeight: 240, maxWidth: "calc(100vw - 16px)", maxHeight: "calc(100dvh - 16px)" };
+    : { left: win.x, top: win.y, width: win.w, height: win.h, zIndex: 60 + win.z, minWidth: MIN_W, minHeight: MIN_H, maxWidth: "calc(100vw - 8px)", maxHeight: "calc(100dvh - 8px)" };
   return (
     <div ref={box} onPointerDownCapture={onFocus} className="fixed flex flex-col overflow-hidden rounded-2xl border border-line-2 bg-bg-2 shadow-[0_20px_70px_rgba(0,0,0,.6)]" style={style}>
+      {!win.max && <>
+        {edge("inset-x-3 top-0 h-2", "n", "ns-resize")}{edge("inset-x-3 bottom-0 h-2", "s", "ns-resize")}
+        {edge("inset-y-3 left-0 w-2", "w", "ew-resize")}{edge("inset-y-3 right-0 w-2", "e", "ew-resize")}
+        {edge("left-0 top-0 size-3", "nw", "nwse-resize")}{edge("right-0 top-0 size-3", "ne", "nesw-resize")}
+        {edge("bottom-0 left-0 size-3", "sw", "nesw-resize")}{edge("bottom-0 right-0 size-4", "se", "nwse-resize")}
+      </>}
       <div className="flex cursor-move select-none items-center gap-1 border-b border-line bg-panel/80 px-2 py-1.5"
         onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest("button,a,select")) onPatch({ max: !win.max }); }}
         onPointerDown={(e) => { if (win.max || (e.target as HTMLElement).closest("button,a,select")) return; drag.current = { dx: e.clientX - win.x, dy: e.clientY - win.y }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
@@ -129,6 +181,28 @@ function FloatWindow({ win, onFocus, onPatch, onClose, onOpen }: { win: Win; onF
           {menu && (
             <div className="absolute right-0 top-8 z-10 w-44 rounded-xl border border-line bg-panel p-1 shadow-2xl" onMouseLeave={() => setMenu(false)}>
               {TABS.map((t) => <button key={t.id} onClick={() => { setMenu(false); onOpen(t.id); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] text-muted hover:bg-panel-2 hover:text-text"><t.icon className="size-3.5" />{t.label}</button>)}
+            </div>
+          )}
+        </div>
+        <div className="relative">
+          <button onClick={() => setSizeMenu((m) => !m)} className="rounded-md p-1.5 text-faint hover:text-text" title="Window size" aria-label="Window size"><Scaling className="size-3.5" /></button>
+          {sizeMenu && (
+            <div className="absolute right-0 top-8 z-30 w-56 rounded-xl border border-line bg-panel p-2 text-[12px] shadow-2xl" onMouseLeave={() => setSizeMenu(false)}>
+              <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Size</div>
+              <div className="grid grid-cols-3 gap-1">
+                {([["s", "Small"], ["m", "Medium"], ["l", "Large"], ["left", "Left half"], ["right", "Right half"], ["center", "Center"], ["top", "Top half"], ["bottom", "Bottom half"]] as const).map(([k, label]) => (
+                  <button key={k} onClick={() => { preset(k); setSizeMenu(false); }} className="rounded-md border border-line px-1.5 py-1 text-[11px] text-muted hover:border-accent/50 hover:text-text">{label}</button>
+                ))}
+                <button onClick={() => { onPatch({ max: true }); setSizeMenu(false); }} className="rounded-md border border-line px-1.5 py-1 text-[11px] text-muted hover:border-accent/50 hover:text-text">Full screen</button>
+              </div>
+              <div className="mb-1 mt-2 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Exact size (pixels)</div>
+              <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); place({ x: win.x, y: win.y, w: Number(cw) || win.w, h: Number(ch) || win.h }); setSizeMenu(false); }}>
+                <input value={cw} onChange={(e) => setCw(e.target.value.replace(/\D/g, ""))} inputMode="numeric" aria-label="Width" className="w-16 rounded-md border border-line bg-bg px-1.5 py-1 text-right text-[12px] outline-none focus:border-accent/60" />
+                <span className="text-faint">×</span>
+                <input value={ch} onChange={(e) => setCh(e.target.value.replace(/\D/g, ""))} inputMode="numeric" aria-label="Height" className="w-16 rounded-md border border-line bg-bg px-1.5 py-1 text-right text-[12px] outline-none focus:border-accent/60" />
+                <button type="submit" className="ml-auto rounded-md bg-accent px-2 py-1 text-[11px] font-semibold text-bg">Set</button>
+              </form>
+              <p className="mt-1.5 text-[10.5px] text-faint">You can also drag any edge or corner. Each kind of window reopens at the size you last used.</p>
             </div>
           )}
         </div>
