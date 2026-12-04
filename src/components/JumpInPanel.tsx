@@ -56,6 +56,7 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
   const num = "w-20 rounded-md border border-line bg-bg-2 px-1.5 py-0.5 text-right text-[12px] num outline-none focus:border-accent/60";
+  const numFull = num.replace("w-20", "w-full min-w-0");
   return (
     <div className={cx("rounded-xl border border-warn/40 bg-bg-2 p-3 text-[12.5px] text-text shadow-2xl", className)} style={{ backgroundColor: "var(--bg-2)" }}>
       <div className="flex items-center gap-2 font-semibold"><Rocket className="size-4 text-warn" /> Jump in · paper → 💵 real money</div>
@@ -78,49 +79,57 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
         <button onClick={() => pickTop(0)} className="rounded-md border border-line px-2 py-0.5 text-muted hover:text-text" title="Tick every strategy that made money on paper">All profitable</button>
         <button onClick={() => setPlan((p) => p && ({ ...p, items: p.items.map((i) => ({ ...i, include: true })) }))} className="rounded-md border border-line px-2 py-0.5 text-muted hover:text-text">All</button>
       </div>
-      <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[900px] border-separate border-spacing-y-1 text-[12px]">
-          <thead><tr className="text-left text-[10.5px] text-faint"><th></th><th>#</th><th>Bot / AI</th><th>Paper, 7 days (sold)</th><th>Real $</th><th>Real account</th><th>Paper version</th><th>$ / trade</th><th>Coins</th><th>% per loop</th><th>Stop-loss %</th></tr></thead>
-          <tbody>
-            {!shown.length && <tr><td colSpan={11} className="py-3 text-center text-[12px] text-faint">Nothing made money on paper in the last 7 days. Turn off “Profitable only” to see everything.</td></tr>}
-            {shown.slice(0, limit).map((i) => {
-              const issue = marketIssue(i.market);
-              return (
-                <tr key={i.key} className={cx(!i.include && "opacity-50")}>
-                  <td><input type="checkbox" checked={i.include} onChange={(e) => set(i.key, { include: e.target.checked })} aria-label={`Include ${i.name}`} /></td>
-                  <td className="num pr-1 text-[11px] text-faint" title="Rank by paper profit (1 = most profitable)">{(() => { const r = rankOf.get(i.key)!; return r === 1 ? "🥇" : r === 2 ? "🥈" : r === 3 ? "🥉" : `#${r}`; })()}</td>
-                  <td className="pr-2"><div className="font-medium">{i.name}</div><div className="text-[10.5px] text-faint">{i.market === "stock" ? "stocks" : i.market === "crypto" ? "crypto" : "crypto + stocks"}{issue && i.include ? <span className="text-warn"> · {issue}</span> : null}</div></td>
-                  <td className={cx("num", i.paperPnl7d > 0 ? "text-up" : i.paperPnl7d < 0 ? "text-down" : "text-muted")}>{i.sells7d ? `${i.paperPnl7d >= 0 ? "+" : ""}${money(i.paperPnl7d)} · ${i.wins7d}/${i.sells7d} won` : "no sells yet"}</td>
-                  <td><input inputMode="decimal" className={num} value={i.budgetUsd || ""} onChange={(e) => set(i.key, { budgetUsd: Number(e.target.value) || 0 })} /></td>
-                  <td>{i.kind === "auton" ? <span className="text-[11px] text-faint">your real accounts</span> : (() => {
-                    const opts = (rd?.accounts ?? []).filter((a: any) => i.market === "mixed" || a.market === i.market);
-                    return opts.length ? (
-                      <select value={i.accountId ?? ""} onChange={(e) => set(i.key, { accountId: e.target.value || null })} className="max-w-36 rounded-md border border-line bg-bg-2 px-1 py-0.5 text-[11.5px]" title="Which real account this one trades from">
-                        <option value="">Auto (best match)</option>
-                        {opts.map((a: any) => <option key={a.id} value={a.id}>{a.label} · {a.market}</option>)}
-                      </select>
-                    ) : <span className="text-[11px] text-warn">none connected</span>;
-                  })()}</td>
-                  <td>{i.kind === "bot" ? (
-                    <select value={i.mode ?? "replace"} onChange={(e) => set(i.key, { mode: e.target.value as "replace" | "copy" })} className="rounded-md border border-line bg-bg-2 px-1 py-0.5 text-[11.5px]"
-                      title="Replace: this bot itself switches to real money. Copy: a real copy runs and the paper bot keeps going.">
-                      <option value="replace">Replace (bot goes real)</option><option value="copy">Copy (keep paper too)</option>
+      {/* Rows that wrap to fit any screen (no sideways scrolling): name + paper result on top, settings underneath. */}
+      <div className="mt-2 space-y-1.5 text-[12px]">
+        {!shown.length && <div className="py-3 text-center text-[12px] text-faint">Nothing made money on paper in the last 7 days. Turn off “Profitable only” to see everything.</div>}
+        {shown.slice(0, limit).map((i) => {
+          const issue = marketIssue(i.market);
+          const field = (label: string, el: React.ReactNode, title?: string) => (
+            <label className="flex min-w-0 flex-col gap-0.5" title={title}><span className="text-[10px] text-faint">{label}</span>{el}</label>
+          );
+          const dash = <span className="py-0.5 text-[11px] text-faint">—</span>;
+          return (
+            <div key={i.key} className={cx("rounded-lg border border-line bg-bg-2/40 px-2.5 py-2", !i.include && "opacity-50")}>
+              <div className="flex min-w-0 items-start gap-2">
+                <input type="checkbox" className="mt-1 shrink-0" checked={i.include} onChange={(e) => set(i.key, { include: e.target.checked })} aria-label={`Include ${i.name}`} />
+                <span className="num mt-0.5 w-6 shrink-0 text-[11px] text-faint" title="Rank by paper profit (1 = most profitable)">{(() => { const r = rankOf.get(i.key)!; return r === 1 ? "🥇" : r === 2 ? "🥈" : r === 3 ? "🥉" : `#${r}`; })()}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="break-words font-medium">{i.name}</div>
+                  <div className="text-[10.5px] text-faint">{i.market === "stock" ? "stocks" : i.market === "crypto" ? "crypto" : "crypto + stocks"}{issue && i.include ? <span className="text-warn"> · {issue}</span> : null}</div>
+                </div>
+                <div className={cx("num shrink-0 text-right", i.paperPnl7d > 0 ? "text-up" : i.paperPnl7d < 0 ? "text-down" : "text-muted")} title="Paper profit from sold trades, last 7 days">
+                  {i.sells7d ? <><div className="font-semibold">{i.paperPnl7d >= 0 ? "+" : ""}{money(i.paperPnl7d)}</div><div className="text-[10.5px] opacity-80">{i.wins7d}/{i.sells7d} won · 7d paper</div></> : <span className="text-[11px]">no sells yet</span>}
+                </div>
+              </div>
+              <div className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-1.5 pl-8 sm:grid-cols-4 lg:grid-cols-7">
+                {field("Real $", <input inputMode="decimal" className={numFull} value={i.budgetUsd || ""} onChange={(e) => set(i.key, { budgetUsd: Number(e.target.value) || 0 })} />)}
+                {field("Real account", i.kind === "auton" ? <span className="py-0.5 text-[11px] text-faint">your real accounts</span> : (() => {
+                  const opts = (rd?.accounts ?? []).filter((a: any) => i.market === "mixed" || a.market === i.market);
+                  return opts.length ? (
+                    <select value={i.accountId ?? ""} onChange={(e) => set(i.key, { accountId: e.target.value || null })} className="w-full min-w-0 rounded-md border border-line bg-bg-2 px-1 py-0.5 text-[11.5px]">
+                      <option value="">Auto (best match)</option>
+                      {opts.map((a: any) => <option key={a.id} value={a.id}>{a.label} · {a.market}</option>)}
                     </select>
-                  ) : <span className="text-[11px] text-faint">switches to real</span>}</td>
-                  <td>{i.kind === "auton" || i.kind === "agent" ? <span className="text-[11px] text-faint">Auton decides</span> : <input inputMode="decimal" className={num} value={i.perTradeUsd || ""} onChange={(e) => set(i.key, { perTradeUsd: Number(e.target.value) || 0 })} />}</td>
-                  <td>{i.kind === "bot" ? <input inputMode="numeric" className={cx(num, "w-14")} value={i.coins || ""} onChange={(e) => set(i.key, { coins: Math.max(1, Math.min(i.coinsNow || 1, Number(e.target.value) || 1)) })} title={`Up to ${i.coinsNow} (the coins this bot trades now)`} /> : <span className="text-[11px] text-faint">—</span>}</td>
-                  <td>{i.kind === "auton" || i.kind === "agent" ? <span className="text-[11px] text-faint">—</span> : <input inputMode="decimal" className={cx(num, "w-14")} value={i.takeProfitPct ?? ""} onChange={(e) => set(i.key, { takeProfitPct: e.target.value === "" ? null : Number(e.target.value) })} />}</td>
-                  <td>{i.kind === "auton" || i.kind === "agent" ? <span className="text-[11px] text-faint">—</span> : <input inputMode="decimal" className={cx(num, "w-14")} value={i.stopLossPct ?? ""} onChange={(e) => set(i.key, { stopLossPct: e.target.value === "" ? null : Number(e.target.value) })} />}</td>
-                </tr>
-              );
-            })}
-            {shown.length > limit && (
-              <tr><td colSpan={11} className="py-2 text-center">
-                <button onClick={() => setLimit((n) => n + 40)} className="rounded-md border border-line px-3 py-1 text-[12px] text-muted hover:text-text">Show 40 more ({shown.length - limit} not shown — ticked ones still count)</button>
-              </td></tr>
-            )}
-          </tbody>
-        </table>
+                  ) : <span className="py-0.5 text-[11px] text-warn">none connected</span>;
+                })(), "Which real account this one trades from")}
+                {field("Paper version", i.kind === "bot" ? (
+                  <select value={i.mode ?? "replace"} onChange={(e) => set(i.key, { mode: e.target.value as "replace" | "copy" })} className="w-full min-w-0 rounded-md border border-line bg-bg-2 px-1 py-0.5 text-[11.5px]">
+                    <option value="replace">Replace (bot goes real)</option><option value="copy">Copy (keep paper too)</option>
+                  </select>
+                ) : <span className="py-0.5 text-[11px] text-faint">switches to real</span>, "Replace: this bot itself switches to real money. Copy: a real copy runs and the paper bot keeps going.")}
+                {field("$ / trade", i.kind === "auton" || i.kind === "agent" ? <span className="py-0.5 text-[11px] text-faint">Auton decides</span> : <input inputMode="decimal" className={numFull} value={i.perTradeUsd || ""} onChange={(e) => set(i.key, { perTradeUsd: Number(e.target.value) || 0 })} />)}
+                {field("Coins", i.kind === "bot" ? <input inputMode="numeric" className={numFull} value={i.coins || ""} onChange={(e) => set(i.key, { coins: Math.max(1, Math.min(i.coinsNow || 1, Number(e.target.value) || 1)) })} /> : dash, i.kind === "bot" ? `Up to ${i.coinsNow} (the coins this bot trades now)` : undefined)}
+                {field("% per loop", i.kind === "auton" || i.kind === "agent" ? dash : <input inputMode="decimal" className={numFull} value={i.takeProfitPct ?? ""} onChange={(e) => set(i.key, { takeProfitPct: e.target.value === "" ? null : Number(e.target.value) })} />, "Sell when up this much")}
+                {field("Stop-loss %", i.kind === "auton" || i.kind === "agent" ? dash : <input inputMode="decimal" className={numFull} value={i.stopLossPct ?? ""} onChange={(e) => set(i.key, { stopLossPct: e.target.value === "" ? null : Number(e.target.value) })} />, "Sell if down this much")}
+              </div>
+            </div>
+          );
+        })}
+        {shown.length > limit && (
+          <div className="py-2 text-center">
+            <button onClick={() => setLimit((n) => n + 40)} className="rounded-md border border-line px-3 py-1 text-[12px] text-muted hover:text-text">Show 40 more ({shown.length - limit} not shown — ticked ones still count)</button>
+          </div>
+        )}
       </div>
 
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[12px]">

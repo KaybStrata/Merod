@@ -15,7 +15,11 @@ type AI = "merod" | "openai" | "anthropic" | "auton" | "all";
  */
 export function JumpInChat({ floating = false }: { floating?: boolean }) {
   // Floating mode: a medium prompt box at the bottom middle that folds away with the Merod button (bottom right).
-  const [shown, setShown] = useState(() => { try { return localStorage.getItem("merod-jump-chat") !== "0"; } catch { return true; } });
+  // Open on big screens; on phones it starts folded (it would cover the list) until you open it with the Merod button.
+  const [shown, setShown] = useState(() => {
+    try { const v = localStorage.getItem("merod-jump-chat"); if (v) return v !== "0"; } catch { /* ignore */ }
+    return typeof window === "undefined" || window.innerWidth >= 640;
+  });
   const toggleShown = () => setShown((v) => { try { localStorage.setItem("merod-jump-chat", v ? "0" : "1"); } catch { /* ignore */ } return !v; });
   const [conv, setConv] = useState<string | undefined>();
   const [msgs, setMsgs] = useState<{ role: "user" | "assistant"; text: string; m?: any }[]>([]);
