@@ -121,3 +121,21 @@ test("Migration 079: a buy at a bad tick is re-priced and its sale's loss disapp
   assert.ok(Math.abs((await cash()) - c0 - 99.95) < 0.01, "overpaid $99.95 back in cash");
   assert.equal(Number((await one<any>("SELECT avg_fill_price FROM orders WHERE id=$1", [rugBuy]))!.avg_fill_price), 0.0005, "real pre-rug buy untouched");
 });
+
+test("Migration 080: a young coin (14 hours old) sold at a bad tick is re-priced too", async () => {
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const a = (await one<any>(`INSERT INTO assets (symbol, name, asset_class, venue, identifier, last_price, price_source, tradability) VALUES ('YNG','YNG','crypto','solana',$1,0.000001,'dexscreener','paper_tradable') RETURNING id`, [`YNG${randomUUID().slice(0, 8)}`]))!;
+  await q(`INSERT INTO price_bars (asset_id, timeframe, ts, open, high, low, close, volume, source)
+           SELECT $1,'1h', date_trunc('hour', now()) - make_interval(hours => h), 0.000001, 0.000001, 0.000001, 0.000001, 0, 'dexscreener' FROM generate_series(0, 13) h`, [a.id]);
+  const fill = async (side: string, qty: number, px: number, pnl: number, hAgo: number) => {
+    const o = (await one<any>(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl, created_at, updated_at)
+       VALUES ($1,$2,$3,'paper',$4,'bot',$5,'market',$6,true,'filled',$6,$7,$8, now() - make_interval(hours => $9), now() - make_interval(hours => $9)) RETURNING id`, [u, acct.id, a.id, randomUUID(), side, qty, px, pnl, hAgo]))!;
+    await q("INSERT INTO executions (order_id, provider_fill_id, quantity, price, fee_usd, executed_at) VALUES ($1,$2,$3,$4,0, now() - make_interval(hours => $5))", [o.id, `f-${o.id}`, qty, px, hAgo]);
+    return o.id as string;
+  };
+  await fill("buy", 1_000_000, 0.000001, 0, 10);
+  const sell = await fill("sell", 1_000_000, 1.2, 1_199_999, 9);
+  await q(readFileSync("migrations/080_replay_bad_price_young_coins.sql", "utf8"));
+  assert.ok(Math.abs(Number((await one<any>("SELECT realized_pnl FROM orders WHERE id=$1", [sell]))!.realized_pnl)) < 0.01, "fake $1.2M profit on a young coin removed");
+});
