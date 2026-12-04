@@ -88,3 +88,36 @@ test("Migration 078: real 30× meme moves are restored; bad-price buys behind a 
   // Cash: the bad sale's $2,500 "proceeds" removed (−2,500+0.073) and the bad buy's $2,500 overpaid returned → about unchanged; meme untouched.
   assert.ok(Math.abs((await cash()) - c0) < 1, `cash about unchanged, moved ${(await cash()) - c0}`);
 });
+
+test("Migration 079: a buy at a bad tick is re-priced and its sale's loss disappears; a real rug pull is left alone", async () => {
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const cash = async () => Number((await one<any>("SELECT cash_balance FROM trading_accounts WHERE id=$1", [acct.id]))!.cash_balance);
+  // hours ago → price
+  const coin = async (sym: string, priceAt: (hAgo: number) => number) => {
+    const a = (await one<any>(`INSERT INTO assets (symbol, name, asset_class, venue, identifier, last_price, price_source, tradability) VALUES ($1,$1,'crypto','solana',$2,$3,'dexscreener','paper_tradable') RETURNING id`, [sym, `${sym}${randomUUID().slice(0, 8)}`, priceAt(0)]))!;
+    await q(`INSERT INTO price_bars (asset_id, timeframe, ts, open, high, low, close, volume, source)
+             SELECT $1,'1h', date_trunc('hour', now()) - make_interval(hours => h), p, p, p, p, 0, 'dexscreener' FROM unnest($2::int[], $3::numeric[]) AS t(h, p)`,
+      [a.id, Array.from({ length: 360 }, (_, h) => h), Array.from({ length: 360 }, (_, h) => priceAt(h))]);
+    return a.id as string;
+  };
+  const fill = async (asset: string, side: string, qty: number, px: number, pnl: number, hAgo: number) => {
+    const o = (await one<any>(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl, created_at, updated_at)
+       VALUES ($1,$2,$3,'paper',$4,'bot',$5,'market',$6,true,'filled',$6,$7,$8, now() - make_interval(hours => $9), now() - make_interval(hours => $9)) RETURNING id`, [u, acct.id, asset, randomUUID(), side, qty, px, pnl, hAgo]))!;
+    await q("INSERT INTO executions (order_id, provider_fill_id, quantity, price, fee_usd, executed_at) VALUES ($1,$2,$3,$4,0, now() - make_interval(hours => $5))", [o.id, `f-${o.id}`, qty, px, hAgo]);
+    return o.id as string;
+  };
+  // Bad tick: the coin sits at $0.000001; a bot "bought" 50,000 at $0.002 ($100) and sold them at the real price (−$99.95).
+  const meme = await coin("GLCH", () => 0.000001);
+  const buy = await fill(meme, "buy", 50_000, 0.002, 0, 100);
+  const sell = await fill(meme, "sell", 50_000, 0.000001, -99.95, 99);
+  // Real rug: $0.0005 until 50 hours ago, then $3e-12. A buy at $0.0005 two days before the rug is real.
+  const rug = await coin("RUG", (h) => (h > 50 ? 0.0005 : 3e-12));
+  const rugBuy = await fill(rug, "buy", 200_000, 0.0005, 0, 100);
+  const c0 = await cash();
+  await q(readFileSync("migrations/079_replay_bad_price_coins.sql", "utf8"));
+  assert.ok(Math.abs(Number((await one<any>("SELECT avg_fill_price FROM orders WHERE id=$1", [buy]))!.avg_fill_price) - 0.000001) < 1e-9, "bad buy re-priced");
+  assert.ok(Math.abs(Number((await one<any>("SELECT realized_pnl FROM orders WHERE id=$1", [sell]))!.realized_pnl)) < 0.01, "its sale's fake loss is gone");
+  assert.ok(Math.abs((await cash()) - c0 - 99.95) < 0.01, "overpaid $99.95 back in cash");
+  assert.equal(Number((await one<any>("SELECT avg_fill_price FROM orders WHERE id=$1", [rugBuy]))!.avg_fill_price), 0.0005, "real pre-rug buy untouched");
+});
