@@ -65,7 +65,7 @@ export function TrainPanel() {
           className="w-full resize-y bg-transparent text-[12.5px] outline-none placeholder:text-faint" />
         <div className="flex flex-wrap items-center gap-1.5">
           <button onClick={() => fileRef.current?.click()} className="flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[11.5px] text-muted hover:text-text"><Paperclip className="size-3.5" /> Add files</button>
-          <input ref={fileRef} type="file" multiple hidden accept=".pdf,.txt,.md,.csv,.json,.html,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
+          <input ref={fileRef} type="file" multiple hidden accept=".pdf,.txt,.md,.csv,.json,.html,image/png,image/jpeg,image/webp,image/avif,image/heic,.avif,.heic,video/mp4,video/webm,video/quicktime" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
           <span className="text-[11px] text-faint">{linkCount ? <><Link2 className="mr-0.5 inline size-3.5" />{linkCount} link{linkCount === 1 ? "" : "s"}</> : "or drag files and links here"}</span>
           {files.map((f, i) => (
             <span key={i} className="flex items-center gap-1 rounded-md bg-panel-2 px-1.5 py-0.5 text-[11px]">📎 {f.name.slice(0, 28)}<button onClick={() => setFiles((x) => x.filter((_, k) => k !== i))} aria-label={`Remove ${f.name}`}><X className="size-3" /></button></span>

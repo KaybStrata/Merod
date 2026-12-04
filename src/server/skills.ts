@@ -12,7 +12,7 @@ import { parseEdits, applyEdits, fmtEdit, type Edit } from "./ai/bulk-edit";
  *      "max $N per trade"                            → checked on every buy by the trading engine
  */
 /** compoundPct / shrinkPct: after a winning (losing) sale, a bot's or AI's next buy grows (shrinks) by this %. */
-export type SkillRules = { edits?: Edit; profitOnly?: boolean; neverBuy?: string[]; onlyTrade?: string[]; maxTradeUsd?: number; compoundPct?: number; shrinkPct?: number };
+export type SkillRules = { edits?: Edit; profitOnly?: boolean; minProfitPct?: number; neverBuy?: string[]; onlyTrade?: string[]; maxTradeUsd?: number; compoundPct?: number; shrinkPct?: number };
 /** "15%", "1.5 %", ".15%" and ". 15%" (a space after the dot) -> number of percent. */
 const pctNum = (s: string) => Number(s.replace(/\s+/g, ""));
 
@@ -36,7 +36,12 @@ export function extractRules(text: string): SkillRules {
   const t = text.toLowerCase();
   const r: SkillRules = {};
   const e = parseEdits(text); if (e) r.edits = e;
-  if (/\b(only|just)\s+sell\b[^.]{0,40}\b(profit|profitable|green|gains?)\b|\bnever sell\b[^.]{0,25}\b(at a |for a |in )?(loss|red)\b|\bdon.?t sell\b[^.]{0,20}\b(loss|red)\b/.test(t)) r.profitOnly = true;
+  if (/\b(only|just)\s+sell\b[^.]{0,40}\b(profit|profitable|green|gains?)\b|\bnever sell\b[^.]{0,25}\b(at a |for a |in )?(loss|red)\b|\bdon.?t sell\b[^.]{0,20}\b(loss|red)\b|\b(?:do not|don.?t|never)\s+sell\b[^.]{0,40}\b(?:unless|until)\b[^.]{0,30}\bprofit/.test(t)) {
+    r.profitOnly = true;
+    // Exactly what it says: any profit, unless the skill names a minimum ("at least 2% profit", "sell at +3% or more").
+    const mp = t.match(/\b(?:at least|minimum(?: of)?|min(?:imum)?\.?|no less than)\s*\+?(\d+(?:\.\d+)?)\s*%/) ?? t.match(/\bprofit(?:able)?\s*(?:of|by|above)\s*\+?(\d+(?:\.\d+)?)\s*%/);
+    if (mp) r.minProfitPct = Number(mp[1]);
+  }
   const never = text.match(/\b(?:never|don'?t|do not|stop)\s+(?:buy|trade|touch)(?:ing)?\s+([^.;\n]+)/i);
   if (never) { const s = syms(never[1]); if (s.length) r.neverBuy = s; }
   const only = text.match(/\bonly\s+(?:buy|trade)\s+([^.;\n]+)/i);
@@ -56,7 +61,7 @@ export function extractRules(text: string): SkillRules {
 
 const describeRules = (r: SkillRules) => [
   r.edits ? `bots & agents: ${fmtEdit(r.edits)}` : null,
-  r.profitOnly ? "only sell in profit" : null,
+  r.profitOnly ? (r.minProfitPct ? `only sell at +${r.minProfitPct}% profit or more (after fees); otherwise hold and wait` : "only sell in profit (any profit, after fees); otherwise hold and wait") : null,
   r.neverBuy?.length ? `never buy ${r.neverBuy.join(", ")}` : null,
   r.onlyTrade?.length ? `only buy ${r.onlyTrade.join(", ")}` : null,
   r.maxTradeUsd ? `max $${r.maxTradeUsd} per buy` : null,
@@ -143,7 +148,7 @@ async function applyRules(userId: string, r: SkillRules) {
     const targets = await parseTargets(userId, "all bots and agents");
     if (targets?.length) lines.push(...(await applyEdits(userId, targets, r.edits)));
   }
-  if (r.profitOnly) { await q("UPDATE risk_settings SET sell_only_in_profit=true WHERE user_id=$1", [userId]); lines.push("• Sell only in profit: on"); }
+  if (r.profitOnly) lines.push(`• Only sell in profit${r.minProfitPct ? ` (at least +${r.minProfitPct}%)` : " (any profit, after fees)"}: on while this is on`);
   return lines;
 }
 
@@ -184,7 +189,7 @@ export async function activeRules(userId: string, ctx?: { source?: string | null
   for (const row of rows) {
     const r: SkillRules = { ...extractRules(String(row.instructions ?? "")), ...(row.rules ?? {}) };
     if (r?.edits) out.edits = { ...(out.edits ?? {}), ...r.edits };
-    if (r?.profitOnly) out.profitOnly = true;
+    if (r?.profitOnly) { out.profitOnly = true; if (r.minProfitPct) out.minProfitPct = Math.max(out.minProfitPct ?? 0, r.minProfitPct); }
     if (r?.neverBuy?.length) out.neverBuy = [...new Set([...(out.neverBuy ?? []), ...r.neverBuy])];
     if (r?.onlyTrade?.length) out.onlyTrade = [...new Set([...(out.onlyTrade ?? []), ...r.onlyTrade])];
     if (r?.maxTradeUsd) out.maxTradeUsd = Math.min(out.maxTradeUsd ?? Infinity, r.maxTradeUsd);

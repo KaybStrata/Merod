@@ -22,3 +22,13 @@ test("Train tab: a file (no links) trains only the bot you picked and reads back
   assert.notDeepEqual(p, { amount_usd: 100, take_profit_pct: 2, dip_pct: 1 }, `picked bot trained: ${JSON.stringify(p)}\n${r!.summary}`);
   assert.deepEqual(o, { amount_usd: 100, take_profit_pct: 2, dip_pct: 1 }, "the bot you didn't pick is untouched");
 });
+
+test("AVIF pictures (like hq720.avif from YouTube) upload and are turned into PNG", async () => {
+  const sharp = (await import("sharp")).default;
+  const { addFile } = await import("@/server/learning/materials");
+  const u = await newUser();
+  const avif = await sharp({ create: { width: 64, height: 36, channels: 3, background: { r: 200, g: 20, b: 20 } } }).avif().toBuffer();
+  const id = await addFile(u, { name: "hq720.avif", type: "image/avif", bytes: avif }, "chat");
+  const row = (await one<any>("SELECT kind, mime, title FROM training_materials WHERE id=$1", [id]))!;
+  assert.deepEqual({ kind: row.kind, mime: row.mime, title: row.title }, { kind: "image", mime: "image/png", title: "hq720.png" });
+});

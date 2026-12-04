@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import { cx } from "@/components/ui";
 
 /** What the prompt box accepts: PDFs, documents/text/CSV, images and videos (Merod's file reader handles all of these). */
-export const ATTACH_ACCEPT = ".pdf,.txt,.md,.csv,.json,.html,.htm,.rtf,application/pdf,text/*,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/x-matroska";
+export const ATTACH_ACCEPT = ".pdf,.txt,.md,.csv,.json,.html,.htm,.rtf,application/pdf,text/*,image/png,image/jpeg,image/webp,image/gif,image/avif,image/heic,image/heif,image/bmp,image/tiff,.avif,.heic,.heif,.bmp,.tif,.tiff,video/mp4,video/webm,video/quicktime,video/x-matroska";
 const MAX_BYTES = 20 * 1024 * 1024, MAX_FILES = 10;
 
 export type Attachment = { key: string; id?: string; name: string; kind: string; size: number; status: "uploading" | "reading" | "ready" | "error"; detail?: string; preview?: string };

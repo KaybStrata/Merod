@@ -11,7 +11,7 @@ export function SkillsInEffect({ source, id }: { source: "bot" | "agent"; id: st
   return (
     <div className="rounded-xl border border-line bg-bg-2/50 p-3 text-[12px]">
       <div className="mb-1.5 flex items-center gap-1.5 text-[12.5px] font-semibold"><Sparkles className="size-3.5 text-accent-2" /> Skills in effect for this {source === "bot" ? "bot" : "AI"}</div>
-      {data.sellOnlyInProfit && <div className="mb-1 text-up">• Only sells in profit (at least +{data.minProfitPct}% after fees). Losing sales are held.</div>}
+      {data.sellOnlyInProfit && <div className="mb-1 text-up">• Settings switch: only sells in profit ({data.minProfitPct > 0 ? `at least +${data.minProfitPct}%` : "any profit"}, after fees). Losing sales are held until they turn profitable.</div>}
       {skills.length ? skills.map((s) => (
         <div key={s.id} className="border-t border-line/60 py-1.5 first:border-t-0">
           <div className="font-medium">{s.name} <span className="text-[10.5px] font-normal text-faint">{s.kind}</span></div>

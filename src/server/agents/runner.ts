@@ -180,7 +180,7 @@ async function submit(a: any, asset: any, side: "buy" | "sell", sig: Signal, opt
   const policy = a.fleet_id ? (await one<any>("SELECT shared_policy, operation_mode FROM agent_fleets WHERE id=$1", [a.fleet_id])) : null;
   if (side === "sell") {
     const pos = (await positionsFor(a.id)).find((p: any) => p.assetId === asset.id);
-    const held = await heldForProfit(a.user_id, Number(asset.last_price ?? opts.ind?.price ?? 0), pos?.entry ?? null, asset.symbol);
+    const held = await heldForProfit(a.user_id, Number(asset.last_price ?? opts.ind?.price ?? 0), pos?.entry ?? null, asset.symbol, { source: "agent", ref: a.id });
     if (held) { await note(a, `profit:${asset.id}`, "thought", `Holding ${asset.symbol}: waiting for profit`, `${held} Signal was: ${sig.reason}.`, { assetId: asset.id }); return; }
   }
   if (level <= 2) {

@@ -23,7 +23,7 @@ const DOC_TYPES = new Set(["application/pdf", "text/plain", "text/markdown", "te
 const IMG_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime", "video/x-matroska"]);
 const EXT_TYPES: Record<string, string> = { pdf: "application/pdf", txt: "text/plain", md: "text/markdown", csv: "text/csv", json: "application/json", html: "text/html", htm: "text/html",
-  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mkv: "video/x-matroska" };
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", avif: "image/avif", heic: "image/heic", heif: "image/heif", bmp: "image/bmp", tif: "image/tiff", tiff: "image/tiff", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mkv: "video/x-matroska" };
 
 export type MaterialRow = { id: string; kind: string; title: string; source_url: string | null; mime: string | null; size_bytes: number; status: string; status_detail: string | null;
   summary: string | null; lessons: any[]; symbols: string[]; tags: string[]; learned_by: string | null; active: boolean; created_at: string; processed_at: string | null };
@@ -41,12 +41,26 @@ const cleanText = (s: string) => s.replace(/\u0000/g, "").replace(/\r\n/g, "\n")
 
 /** Upload a file (document, picture or video). */
 /** Upload a file. origin "chat" = attached to a prompt (kept out of the Teach Merod library and study notes). */
+/** Pictures the AIs can't read directly (AVIF, HEIC from iPhones, BMP, TIFF) are converted to PNG on upload. */
+const CONVERT_TYPES = new Set(["image/avif", "image/heic", "image/heif", "image/bmp", "image/x-ms-bmp", "image/tiff"]);
+async function toPng(bytes: Buffer): Promise<Buffer | null> {
+  try {
+    const sharp = (await import("sharp")).default;
+    return await sharp(bytes, { limitInputPixels: 80_000_000 }).rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true }).png().toBuffer();
+  } catch { return null; }
+}
 export async function addFile(userId: string, f: { name: string; type: string; bytes: Buffer }, origin: "teach" | "chat" = "teach") {
   const ext = f.name.split(".").pop()?.toLowerCase() ?? "";
-  const mime = (f.type && f.type !== "application/octet-stream" ? f.type : EXT_TYPES[ext] ?? f.type).split(";")[0].toLowerCase();
+  let mime = (f.type && f.type !== "application/octet-stream" ? f.type : EXT_TYPES[ext] ?? f.type).split(";")[0].toLowerCase();
+  if (CONVERT_TYPES.has(mime) || (["avif", "heic", "heif", "bmp", "tif", "tiff"].includes(ext) && !IMG_TYPES.has(mime))) {
+    const png = await toPng(f.bytes);
+    if (!png) throw new HttpError(400, `${f.name}: couldn't read that picture. Save it as PNG or JPG and try again.`);
+    f = { name: f.name.replace(/\.[^.]+$/, "") + ".png", type: "image/png", bytes: png };
+    mime = "image/png";
+  }
   if (mime === "image/svg+xml") throw new HttpError(400, "SVG images aren't accepted. Use PNG or JPG.");
   const kind = IMG_TYPES.has(mime) ? "image" : VIDEO_TYPES.has(mime) ? "video" : DOC_TYPES.has(mime) || mime.startsWith("text/") ? "document" : null;
-  if (!kind) throw new HttpError(400, `${f.name}: that file type isn't supported. Use PDF, text, CSV, Markdown, PNG/JPG/WebP images, or MP4/WebM/MOV videos.`);
+  if (!kind) throw new HttpError(400, `${f.name}: that file type isn't supported. Use PDF, text, CSV, Markdown, PNG/JPG/WebP/AVIF/HEIC images, or MP4/WebM/MOV videos.`);
   if (!f.bytes.length) throw new HttpError(400, `${f.name} is empty`);
   if (f.bytes.length > LIMITS.fileBytes) throw new HttpError(400, `${f.name} is larger than 20 MB`);
   if (origin === "chat") await pruneChatAttachments(userId, f.bytes.length);
