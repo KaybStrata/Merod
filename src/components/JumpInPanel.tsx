@@ -98,7 +98,7 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
                   <div className="text-[10.5px] text-faint">{i.market === "stock" ? "stocks" : i.market === "crypto" ? "crypto" : "crypto + stocks"}{issue && i.include ? <span className="text-warn"> · {issue}</span> : null}</div>
                 </div>
                 <div className={cx("num shrink-0 text-right", i.paperPnl7d > 0 ? "text-up" : i.paperPnl7d < 0 ? "text-down" : "text-muted")} title="Paper profit from sold trades, last 7 days">
-                  {i.sells7d ? <><div className="font-semibold">{i.paperPnl7d >= 0 ? "+" : ""}{money(i.paperPnl7d)}</div><div className="text-[10.5px] opacity-80">{i.wins7d}/{i.sells7d} won · 7d paper</div></> : <span className="text-[11px]">no sells yet</span>}
+                  {i.sells7d ? <><div className="text-[10px] font-medium uppercase tracking-wide text-faint">Profit (sold) · 7d paper</div><div className="font-semibold">{i.paperPnl7d >= 0 ? "+" : "−"}{money(Math.abs(i.paperPnl7d))}</div><div className="text-[10.5px] opacity-80">{i.wins7d}/{i.sells7d} sales won · coins held not counted</div></> : <><div className="text-[10px] font-medium uppercase tracking-wide text-faint">Profit (sold) · 7d paper</div><span className="text-[11px]">no sales yet</span></>}
                 </div>
               </div>
               <div className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-1.5 pl-8 sm:grid-cols-4 lg:grid-cols-7">
