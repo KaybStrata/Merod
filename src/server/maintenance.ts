@@ -144,5 +144,24 @@ export async function auditPaper() {
          FROM orders WHERE user_id=$1 AND is_paper AND side='sell' AND status IN ('filled','partially_filled')`, [u.id]);
     console.warn(`[audit] owner paper: cash=$${cash.toFixed(2)} held=$${held.toFixed(2)} total=$${(cash + held).toFixed(2)} e-wallets=$${ew.toFixed(2)} put-in=$${put.toFixed(2)}`);
     ["30m", "24h", "7d", "all"].forEach((label, i) => console.warn(`[audit] owner profit ${label}: net ${Number(w[`n${i}`]).toFixed(2)} = won ${Number(w[`w${i}`]).toFixed(2)} + lost ${Number(w[`l${i}`]).toFixed(2)} over ${w[`c${i}`]} sales`));
+    // Reconciliation 1 (cash ledger): rebuild paper cash from scratch — starting balance (or last reset) + money added /
+    // taken out / moved to e-wallets + every fill's cash (sells in, buys out, fees) — and compare with the stored cash.
+    const led = await one<any>(
+      `WITH acct AS (SELECT id, COALESCE((metadata->>'starting_balance')::numeric, 100000) AS start FROM trading_accounts WHERE user_id=$1 AND kind='paper'),
+            lr AS (SELECT DISTINCT ON (account_id) account_id, amount_usd, created_at FROM transactions WHERE user_id=$1 AND kind='reset' ORDER BY account_id, created_at DESC),
+            base AS (SELECT a.id, COALESCE(lr.amount_usd, a.start) AS start, lr.created_at AS since FROM acct a LEFT JOIN lr ON lr.account_id=a.id)
+       SELECT (SELECT SUM(start) FROM base) AS start,
+              (SELECT COALESCE(SUM(t.amount_usd),0) FROM transactions t JOIN base b ON b.id=t.account_id
+                WHERE t.status='confirmed' AND t.kind IN ('deposit','withdrawal','transfer') AND (b.since IS NULL OR t.created_at > b.since)) AS flows,
+              (SELECT COALESCE(SUM(t.amount_usd),0) FROM transactions t JOIN base b ON b.id=t.account_id
+                WHERE t.status='confirmed' AND t.kind='fee' AND (b.since IS NULL OR t.created_at > b.since)) AS fees_tx,
+              (SELECT COALESCE(SUM(CASE WHEN o.side='sell' THEN x.quantity*x.price ELSE -x.quantity*x.price END - x.fee_usd),0)
+                 FROM executions x JOIN orders o ON o.id=x.order_id JOIN base b ON b.id=o.account_id WHERE b.since IS NULL OR x.executed_at > b.since) AS fills`, [u.id]);
+    const ledger = Number(led.start) + Number(led.flows) + Number(led.fees_tx) + Number(led.fills);
+    console.warn(`[audit] owner cash check: rebuilt from history $${ledger.toFixed(2)} (start ${Number(led.start).toFixed(2)} + added/moved ${Number(led.flows).toFixed(2)} + trades ${Number(led.fills).toFixed(2)} + fee records ${Number(led.fees_tx).toFixed(2)}) vs stored $${cash.toFixed(2)} → difference $${(cash - ledger).toFixed(2)}`);
+    // Reconciliation 2 (average cost): money put in + profit from every sale − what's still paid into open coins = cash.
+    const realizedAll = Number((await one<any>("SELECT COALESCE(SUM(realized_pnl),0) AS r FROM orders WHERE user_id=$1 AND is_paper AND side='sell' AND status IN ('filled','partially_filled')", [u.id]))?.r ?? 0);
+    const openCost = Number((await one<any>(`SELECT COALESCE(SUM(p.quantity*p.avg_cost),0) AS c FROM positions p JOIN trading_accounts t ON t.id=p.account_id WHERE t.user_id=$1 AND t.kind='paper' AND p.quantity > 0`, [u.id]))?.c ?? 0);
+    console.warn(`[audit] owner profit check: put in $${put.toFixed(2)} + sold profit $${realizedAll.toFixed(2)} − open coins' cost $${openCost.toFixed(2)} = $${(put + realizedAll - openCost).toFixed(2)} vs cash $${cash.toFixed(2)} → difference $${(cash - (put + realizedAll - openCost)).toFixed(2)}; open coins now worth $${held.toFixed(2)} (unrealized ${(held - openCost).toFixed(2)})`);
   }
 }
