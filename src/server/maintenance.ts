@@ -96,4 +96,53 @@ export async function logOutlierPaperSells() {
   const fix = await q<any>(`SELECT COUNT(*)::int AS n, COALESCE(SUM((data->>'profit_removed')::numeric),0) AS removed FROM system_events WHERE source='migration_077'`).catch(() => [{ n: "?", removed: 0 }]);
   const win = await q<any>(`SELECT COUNT(*)::int AS n, COALESCE(SUM(realized_pnl),0) AS pnl FROM orders WHERE is_paper AND side='sell' AND status IN ('filled','partially_filled') AND updated_at > now() - interval '30 minutes'`);
   console.warn(`[big-loss] migration 077 re-priced ${fix[0].n} sells, removed $${Number(fix[0].removed).toFixed(2)}; last 30 min: ${win[0].n} paper sells, ${Number(win[0].pnl).toFixed(2)} realized`);
+  await auditPaper().catch((e) => console.warn(`[audit] failed: ${String(e?.message ?? e).slice(0, 200)}`));
+}
+
+/**
+ * Double check of paper trading after the bad-price fixes: any fill still at an impossible price (1,000×+ away from
+ * the coin's typical hourly price over the surrounding week), open positions bought at such prices, what the
+ * corrections changed, and the owner's paper stats. Trading numbers only.
+ */
+export async function auditPaper() {
+  const { q, one } = await import("./db");
+  const bad = await q<any>(
+    `WITH med AS (
+       SELECT asset_id, percentile_cont(0.5) WITHIN GROUP (ORDER BY close) AS m FROM price_bars
+        WHERE timeframe='1h' AND ts > now() - interval '15 days' GROUP BY asset_id HAVING COUNT(*) >= 12)
+     SELECT o.side, o.source, a.symbol, o.avg_fill_price, med.m, o.realized_pnl, o.filled_quantity, o.updated_at
+       FROM orders o JOIN assets a ON a.id=o.asset_id JOIN med ON med.asset_id=o.asset_id
+      WHERE o.is_paper AND a.asset_class='crypto' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '14 days'
+        AND med.m > 0 AND (o.avg_fill_price / med.m >= 1000 OR o.avg_fill_price / med.m <= 0.001)
+        AND NOT (o.checks @> '[{"name":"price_corrected"}]')
+      ORDER BY abs(o.realized_pnl) DESC LIMIT 15`);
+  for (const r of bad) console.warn(`[audit] still-bad ${r.side} ${r.symbol} src=${r.source} px=${r.avg_fill_price} typical=${Number(r.m).toPrecision(6)} pnl=${Number(r.realized_pnl).toFixed(2)} at=${new Date(r.updated_at).toISOString()}`);
+  const pos = await q<any>(
+    `SELECT a.symbol, p.quantity, p.avg_cost, a.last_price FROM positions p JOIN trading_accounts t ON t.id=p.account_id JOIN assets a ON a.id=p.asset_id
+      WHERE t.kind='paper' AND p.quantity > 0 AND a.last_price > 0 AND p.avg_cost / a.last_price >= 1000 ORDER BY p.quantity * p.avg_cost DESC LIMIT 10`);
+  for (const r of pos) console.warn(`[audit] held-at-bad-cost ${r.symbol} qty=${r.quantity} avgCost=${r.avg_cost} now=${r.last_price} costUsd=${(Number(r.quantity) * Number(r.avg_cost)).toFixed(2)}`);
+  const ev = await q<any>(`SELECT source, message, COUNT(*)::int AS n, COALESCE(SUM((data->>'profit_removed')::numeric),0) AS removed, COALESCE(SUM((data->>'overpaid_returned')::numeric),0) AS refunded
+                             FROM system_events WHERE source IN ('migration_077','migration_078') GROUP BY source, message`);
+  for (const e of ev) console.warn(`[audit] ${e.source}: ${e.message} ×${e.n}${Number(e.removed) ? ` removed $${Number(e.removed).toFixed(2)}` : ""}${Number(e.refunded) ? ` refunded $${Number(e.refunded).toFixed(2)}` : ""}`);
+  const corrected = await one<any>(`SELECT COUNT(*) FILTER (WHERE checks @> '[{"name":"price_corrected"}]' AND side='sell')::int AS sells, COUNT(*) FILTER (WHERE checks @> '[{"name":"price_corrected"}]' AND side='buy')::int AS buys,
+                                          COUNT(*) FILTER (WHERE checks @> '[{"name":"price_correction_reverted"}]')::int AS reverted FROM orders WHERE is_paper`);
+  console.warn(`[audit] corrected now: ${corrected?.sells} sells, ${corrected?.buys} buys; restored as real: ${corrected?.reverted}; still-bad fills: ${bad.length}; positions held at a bad cost: ${pos.length}`);
+  // The owner's paper stats.
+  const owners = await q<any>("SELECT id FROM users WHERE role='super_admin'");
+  for (const u of owners) {
+    const cash = Number((await one<any>("SELECT COALESCE(SUM(cash_balance),0) AS c FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u.id]))?.c ?? 0);
+    const held = Number((await one<any>(`SELECT COALESCE(SUM(p.quantity * COALESCE(a.last_price,0)),0) AS v FROM positions p JOIN trading_accounts t ON t.id=p.account_id JOIN assets a ON a.id=p.asset_id WHERE t.user_id=$1 AND t.kind='paper' AND p.quantity > 0`, [u.id]))?.v ?? 0);
+    const ew = Number((await one<any>("SELECT COALESCE(SUM(balance),0) AS b FROM e_wallets WHERE user_id=$1", [u.id]).catch(() => ({ b: 0 })))?.b ?? 0);
+    const { investedPaper } = await import("./review/invested");
+    const put = await investedPaper(u.id);
+    const w = await one<any>(
+      `SELECT ${["30 minutes", "24 hours", "7 days", "100 years"].map((iv, i) => `
+          COALESCE(SUM(realized_pnl) FILTER (WHERE updated_at > now() - interval '${iv}'),0) AS n${i},
+          COALESCE(SUM(realized_pnl) FILTER (WHERE updated_at > now() - interval '${iv}' AND realized_pnl > 0),0) AS w${i},
+          COALESCE(SUM(realized_pnl) FILTER (WHERE updated_at > now() - interval '${iv}' AND realized_pnl < 0),0) AS l${i},
+          COUNT(*) FILTER (WHERE updated_at > now() - interval '${iv}')::int AS c${i}`).join(",")}
+         FROM orders WHERE user_id=$1 AND is_paper AND side='sell' AND status IN ('filled','partially_filled')`, [u.id]);
+    console.warn(`[audit] owner paper: cash=$${cash.toFixed(2)} held=$${held.toFixed(2)} total=$${(cash + held).toFixed(2)} e-wallets=$${ew.toFixed(2)} put-in=$${put.toFixed(2)}`);
+    ["30m", "24h", "7d", "all"].forEach((label, i) => console.warn(`[audit] owner profit ${label}: net ${Number(w[`n${i}`]).toFixed(2)} = won ${Number(w[`w${i}`]).toFixed(2)} + lost ${Number(w[`l${i}`]).toFixed(2)} over ${w[`c${i}`]} sales`));
+  }
 }
