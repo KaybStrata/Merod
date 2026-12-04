@@ -35,9 +35,22 @@ export const POST = route(async (req) => {
     try { fileIds.push(await addFile(u.id, { name: f.name || "file", type: f.type, bytes: Buffer.from(await f.arrayBuffer()) })); }
     catch (e: any) { errors.push(`✗ ${f.name}: ${e.message}`); }
   }
-  const { extractLinks, linkCommand } = await import("@/server/link-learn");
+  // Files already read by a Summary (preview) are reused instead of uploaded again.
+  const reuse = String(form.get("materialIds") ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 20);
+  if (reuse.length) {
+    const mine = await q<any>("SELECT id FROM training_materials WHERE user_id=$1 AND id = ANY($2::uuid[]) AND source_url IS NULL", [u.id, reuse]);
+    fileIds.push(...mine.map((r) => r.id));
+  }
+  const { extractLinks, linkCommand, previewTraining } = await import("@/server/link-learn");
   const links = extractLinks(note);
   if (!links.length && !fileIds.length) throw new HttpError(400, errors.length ? errors.join(" · ") : "Paste a link (YouTube, article, post…) or drop a file to train on");
+  // Summary: read everything and show what Train would do, without changing anything.
+  if (String(form.get("mode") ?? "") === "preview") {
+    const pv = await previewTraining(u.id, note, { materialIds: fileIds, target, targets: target === "pick" ? picked : undefined });
+    return ok({ preview: { ...pv, failed: [...errors, ...pv.failed] }, fileIds: pv.materialIds.filter((id) => fileIds.includes(id)) });
+  }
+  // Train: anything read by the Summary goes live now.
+  if (fileIds.length) await q("UPDATE training_materials SET active=true WHERE user_id=$1 AND id = ANY($2::uuid[])", [u.id, fileIds]);
 
   const words: Record<string, string> = {
     everything: "train everything — all bots and agents, auton and momo",

@@ -32,3 +32,18 @@ test("AVIF pictures (like hq720.avif from YouTube) upload and are turned into PN
   const row = (await one<any>("SELECT kind, mime, title FROM training_materials WHERE id=$1", [id]))!;
   assert.deepEqual({ kind: row.kind, mime: row.mime, title: row.title }, { kind: "image", mime: "image/png", title: "hq720.png" });
 });
+
+test("Train Summary: shows what it learned and what Train would change (before → after), without changing anything", async () => {
+  const { previewTraining } = await import("@/server/link-learn");
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const bot = (await one<any>(`INSERT INTO trading_bots (user_id, name, strategy_id, account_id, status, is_paper, params) VALUES ($1,'Loop A','dip_rebound_loop',$2,'running',true,'{"amount_usd":100,"take_profit_pct":2,"dip_pct":1}') RETURNING id, name`, [u, acct.id]))!;
+  const id = await addText(u, "Swing notes", "Strategy: buy after a 3% dip, take profit at 6%, always use a 4% stop loss.");
+  const pv = await previewTraining(u, "", { materialIds: [id], target: "pick", targets: [{ kind: "bot", id: bot.id, name: bot.name }] });
+  assert.equal(pv.learned[0].title, "Swing notes");
+  const pick = pv.actions.find((a) => /picked/.test(a.title))!;
+  assert.match(pick.lines[0], /Loop A \(bot\): .*take-profit 2% → 6%/, pick.lines[0]);
+  assert.match(pick.lines[0], /stop-loss none → 4%/);
+  assert.deepEqual((await one<any>("SELECT params FROM trading_bots WHERE id=$1", [bot.id]))!.params, { amount_usd: 100, take_profit_pct: 2, dip_pct: 1 }, "nothing changed");
+  assert.equal((await one<any>("SELECT active FROM training_materials WHERE id=$1", [id]))!.active, false, "not used by any AI until Train");
+});

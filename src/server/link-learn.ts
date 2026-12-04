@@ -235,3 +235,65 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
   lines.push("", "Every AI (Modo, ChatGPT, Claude, Auton and Momo) now uses these lessons." + (did.length ? "" : " Say “train my bots on it”, “make it a skill”, “train Auton on it”, “copy this” or “trade it” to act on it."));
   return { summary: lines.join("\n"), followUp };
 }
+
+/**
+ * Train tab → Summary: read the links / files and say what Merod learned and exactly what pressing Train would do,
+ * without changing anything. Materials read here stay switched off (not used by any AI) until Train is pressed.
+ */
+export async function previewTraining(userId: string, text: string, opts: { materialIds?: string[]; target: string; targets?: TrainTarget[] }) {
+  const links = extractLinks(text);
+  const before = new Map((await q<any>("SELECT id, active FROM training_materials WHERE user_id=$1 AND source_url = ANY($2)", [userId, links]).catch(() => [])).map((r) => [r.id, r.active]));
+  const { mats, failed } = await learnLinks(userId, links);
+  for (const id of opts.materialIds ?? []) {
+    const m = await learnMaterial(id);
+    if (m && m.status !== "error") mats.push(m); else failed.push(`${m?.title ?? "A file"}: couldn't read it${m?.status_detail ? ` (${m.status_detail})` : ""}`);
+  }
+  // Nothing is applied by a preview: switch off anything this preview newly saved.
+  for (const m of mats) if (!before.get(m.id)) await q("UPDATE training_materials SET active=false WHERE id=$1 AND user_id=$2", [m.id, userId]).catch(() => {});
+  const words = links.reduce((t, l) => t.split(l).join(" "), text).replace(/\s+/g, " ").trim();
+  const rules = mats.flatMap((m) => (m.lessons ?? []).map((l: any) => String(l.rule ?? "")).filter(Boolean));
+  const edits = lessonEdits([words, ...rules]);
+  const syms = await knownSymbols(mats.flatMap((m) => m.symbols ?? []), `${words} ${mats.map((m) => m.title).join(" ")}`);
+  const learned = mats.map((m) => ({
+    id: m.id, title: m.title,
+    where: m.kind === "youtube" ? "YouTube" : m.source_url ? (() => { try { return new URL(m.source_url).hostname.replace(/^www\./, ""); } catch { return "link"; } })() : m.kind === "image" ? "picture" : m.kind === "video" ? "video file" : "file",
+    summary: m.summary ? m.summary.replace(/\s+/g, " ").slice(0, 600) : null,
+    lessons: (m.lessons ?? []).slice(0, 8).map((l: any) => String(l.rule).replace(/\s+/g, " ").slice(0, 240)),
+  }));
+
+  // What Train would do, target by target.
+  const actions: { title: string; lines: string[] }[] = [];
+  const t = opts.target;
+  const fmtChange = async (kind: "bot" | "agent", id: string) => {
+    if (!Object.keys(edits).length) return "no exact numbers in these sources, so it uses the lessons as guidance";
+    if (kind === "bot") {
+      const b = await one<any>("SELECT params FROM trading_bots WHERE id=$1 AND user_id=$2", [id, userId]);
+      const p = b?.params ?? {};
+      const KEY: Record<string, [string, string, string]> = { stopLossPct: ["stop_loss_pct", "stop-loss", "%"], takeProfitPct: ["take_profit_pct", "take-profit", "%"], dipPct: ["dip_pct", "buy dip", "%"], amountUsd: ["amount_usd", "$ per trade", "$"] };
+      return Object.entries(edits).filter(([k]) => KEY[k]).map(([k, v]) => { const [col, label, u] = KEY[k]; const cur = p[col]; const f = (x: any) => (x == null || x === "" ? "none" : u === "$" ? `$${x}` : `${x}%`); return `${label} ${f(cur)} → ${f(v)}`; }).join(", ") || fmtEdit(edits);
+    }
+    return fmtEdit(edits);
+  };
+  if (t === "pick" || t === "bots" || t === "everything") {
+    const list = t === "pick" ? (opts.targets ?? []) : ((await parseTargets(userId, "all bots and agents").catch(() => null)) ?? []);
+    const lines: string[] = [];
+    for (const x of list.slice(0, 25)) lines.push(`${x.name} (${x.kind === "agent" ? "AI" : "bot"}): ${await fmtChange(x.kind as any, x.id)}`);
+    if (list.length > 25) lines.push(`…and ${list.length - 25} more ${t === "pick" ? "picked" : "bots & AIs"}, the same way`);
+    if (!list.length) lines.push(t === "pick" ? "No bots or AIs picked yet" : "You have no bots or AIs yet");
+    actions.push({ title: t === "pick" ? `Train the ${list.length} bot${list.length === 1 ? "" : "s"} / AI${list.length === 1 ? "" : "s"} you picked` : `Train all ${list.length} bots & AIs`, lines });
+  }
+  if (t === "everything" || t === "auton") {
+    actions.push({ title: "Auton", lines: [`New goal: learned from ${mats.map((m) => m.title).join(", ").slice(0, 120)}${syms.length ? ` — focus on ${syms.slice(0, 6).join(", ")}` : ""}${Object.keys(edits).length ? ` — use ${fmtEdit(edits)}` : ""}`, `Adds ${Math.min(rules.length, 10)} lesson${Math.min(rules.length, 10) === 1 ? "" : "s"} to its memory`] });
+  }
+  if (t === "everything" || t === "momo") actions.push({ title: "Momo (Advisor)", lines: ["Studies these sources and gives you tips from them"] });
+  if (t === "skill") {
+    const { extractRules, describeRules } = await import("./skills");
+    const body = [`From ${mats.map((m) => `“${m.title}”`).join(", ")}:`, ...rules.slice(0, 8)].join(" ");
+    const enf = describeRules(extractRules(body));
+    actions.push({ title: `Make a skill “Learned: ${(mats[0]?.title ?? "").slice(0, 40)}”`, lines: enf.length ? enf.map((e) => `Enforces: ${e}`) : ["Guides the AIs' decisions (nothing in it Merod can lock in as a hard rule)"] });
+  }
+  actions.push({ title: "Every AI", lines: ["Modo, ChatGPT, Claude, Auton and Momo use these lessons from now on (saved in Teach Merod, where you can turn any off)"] });
+  if (Object.keys(edits).length) actions.unshift({ title: "Numbers found", lines: [fmtEdit(edits)] });
+  if (syms.length) actions.unshift({ title: "Coins / stocks it talks about", lines: [syms.slice(0, 12).join(", ")] });
+  return { learned, failed, actions, materialIds: mats.map((m) => m.id) };
+}

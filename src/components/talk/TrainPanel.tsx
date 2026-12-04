@@ -1,6 +1,6 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
-import { GraduationCap, Paperclip, X, Loader2, Link2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { GraduationCap, Paperclip, X, Loader2, Link2, ListChecks } from "lucide-react";
 import { api, useApi } from "@/lib/api";
 import { cx, useToast } from "@/components/ui";
 
@@ -27,6 +27,12 @@ export function TrainPanel() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  // Summary (preview): what Merod learned (left) and exactly what Train will do (right). Nothing changes until Train.
+  const [preview, setPreview] = useState<null | { learned: any[]; failed: string[]; actions: { title: string; lines: string[] }[] }>(null);
+  const [readIds, setReadIds] = useState<string[]>([]);
+  const [peeking, setPeeking] = useState(false);
+  // Any change to the inputs makes the old summary out of date.
+  useEffect(() => { setPreview(null); setReadIds([]); }, [text, files, target, picked]);
   const [drag, setDrag] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const bots = useApi<{ items: { kind: "bot" | "agent"; id: string; name: string; status: string }[] }>(target === "pick" ? "/api/bots/bulk" : null).data?.items ?? [];
@@ -35,19 +41,36 @@ export function TrainPanel() {
   const linkCount = (text.match(/https?:\/\/\S+|(?:youtube\.com|youtu\.be)\/\S+/gi) ?? []).length;
 
   const add = (list: FileList | null) => { if (list?.length) setFiles((f) => [...f, ...Array.from(list)].slice(0, 10)); };
+  const form = (mode?: "preview") => {
+    const fd = new FormData();
+    fd.set("text", text); fd.set("target", target);
+    fd.set("targets", JSON.stringify(bots.filter((b) => picked.has(b.id)).map((b) => ({ kind: b.kind, id: b.id, name: b.name }))));
+    if (mode) fd.set("mode", mode);
+    // Files the Summary already read are reused (not uploaded twice).
+    if (!mode && readIds.length) fd.set("materialIds", readIds.join(","));
+    else for (const f of files) fd.append("files", f);
+    return fd;
+  };
+  const ready = () => {
+    if (!linkCount && !files.length) { toast("Paste a link (YouTube, article, post…) or add a file first", "down"); return false; }
+    if (target === "pick" && !picked.size) { toast("Tick at least one bot or AI", "down"); return false; }
+    return true;
+  };
+  async function summarize() {
+    if (!ready()) return;
+    setPeeking(true); setResult(null);
+    try { const r: any = await api("/api/train", { method: "POST", body: form("preview") }); setPreview(r.preview); setReadIds(r.fileIds ?? []); }
+    catch (e: any) { toast(e.message, "down"); } finally { setPeeking(false); }
+  }
   async function train() {
-    if (!linkCount && !files.length) return toast("Paste a link (YouTube, article, post…) or add a file first", "down");
-    if (target === "pick" && !picked.size) return toast("Tick at least one bot or AI", "down");
+    if (!ready()) return;
     setBusy(true); setResult(null);
     try {
-      const fd = new FormData();
-      fd.set("text", text); fd.set("target", target);
-      fd.set("targets", JSON.stringify(bots.filter((b) => picked.has(b.id)).map((b) => ({ kind: b.kind, id: b.id, name: b.name }))));
+      const fd = form();
       const conv = new URLSearchParams(window.location.search).get("c");
       if (conv) fd.set("conversationId", conv);
-      for (const f of files) fd.append("files", f);
       const r: any = await api("/api/train", { method: "POST", body: fd });
-      setResult(r.summary); setText(""); setFiles([]);
+      setResult(r.summary); setText(""); setFiles([]); setPreview(null); setReadIds([]);
       toast("Trained — the chatbot posted what it learned in your conversation", "up");
       try { window.dispatchEvent(new CustomEvent("merod-conv-reload", { detail: r.conversationId })); } catch { /* ignore */ }
     } catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
@@ -98,9 +121,45 @@ export function TrainPanel() {
         </div>
       )}
 
-      <button onClick={train} disabled={busy} className="mt-3 flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[12.5px] font-semibold text-bg disabled:opacity-60">
-        {busy ? <><Loader2 className="size-3.5 animate-spin" /> Reading and training… (videos can take up to a minute)</> : <><GraduationCap className="size-3.5" /> Train</>}
-      </button>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button onClick={train} disabled={busy || peeking} className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[12.5px] font-semibold text-bg disabled:opacity-60">
+          {busy ? <><Loader2 className="size-3.5 animate-spin" /> Reading and training… (videos can take up to a minute)</> : <><GraduationCap className="size-3.5" /> Train{preview ? " (do it)" : ""}</>}
+        </button>
+        <button onClick={summarize} disabled={busy || peeking} title="Read the links and files and show what Merod learned and what Train will do, without changing anything"
+          className="flex items-center gap-1.5 rounded-lg border border-accent/50 px-3 py-1.5 text-[12.5px] font-semibold text-accent-2 hover:bg-accent-soft disabled:opacity-60">
+          {peeking ? <><Loader2 className="size-3.5 animate-spin" /> Reading…</> : <><ListChecks className="size-3.5" /> Summary</>}
+        </button>
+        <span className="text-[10.5px] text-faint">Summary previews it first — nothing changes until you press Train.</span>
+      </div>
+
+      {preview && (
+        <div className="mt-3 rounded-xl border border-line bg-bg-2/40 p-2.5">
+          <div className="mb-2 flex items-center gap-2 text-[12px] font-semibold">Summary <span className="font-normal text-faint">· nothing has changed yet</span></div>
+          <div className="grid gap-2 md:grid-cols-2">
+            <div className="min-w-0 rounded-lg border border-sky-500/30 bg-sky-500/5 p-2">
+              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-sky-400">📚 What Merod learned</div>
+              {!preview.learned.length && <div className="text-faint">Nothing could be read.</div>}
+              {preview.learned.map((m) => (
+                <div key={m.id} className="mb-2 last:mb-0">
+                  <div className="font-medium">{m.title} <span className="text-[10.5px] font-normal text-faint">· {m.where}</span></div>
+                  {m.summary && <div className="mt-0.5 text-[11.5px] text-muted">{m.summary}</div>}
+                  {m.lessons.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11.5px]">{m.lessons.map((l: string, i: number) => <li key={i}>{l}</li>)}</ul>}
+                </div>
+              ))}
+              {preview.failed.length > 0 && <div className="mt-1 text-[11px] text-warn">{preview.failed.map((f) => <div key={f}>✗ {f}</div>)}</div>}
+            </div>
+            <div className="min-w-0 rounded-lg border border-accent/40 bg-accent-soft/20 p-2">
+              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-accent-2">⚙️ What Train will do</div>
+              {preview.actions.map((a) => (
+                <div key={a.title} className="mb-2 last:mb-0">
+                  <div className="font-medium">{a.title}</div>
+                  <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11.5px] text-muted">{a.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {result && (
         <div className="mt-3 rounded-xl border border-accent/30 bg-accent-soft/30 p-2.5">
