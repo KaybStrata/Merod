@@ -24,12 +24,15 @@ const TRIGGER = /\bjump(?:ing)? in\b|\breplace (?:my |the )?paper(?: money| trad
 
 /** Every paper strategy, with its last-7-day paper results (sold trades only). */
 export async function paperStrategies(userId: string): Promise<JumpItem[]> {
-  const bots = await q<any>(`SELECT b.id, b.name, b.params, b.asset_ids, b.strategy_id,
-      COALESCE((SELECT SUM(realized_pnl) FROM orders o WHERE o.source='bot' AND o.source_ref=b.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '7 days'),0) AS pnl,
-      (SELECT COUNT(*)::int FROM orders o WHERE o.source='bot' AND o.source_ref=b.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '7 days') AS sells,
-      (SELECT COUNT(*)::int FROM orders o WHERE o.source='bot' AND o.source_ref=b.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.realized_pnl > 0 AND o.updated_at > now() - interval '7 days') AS wins,
+  // One pass over the last 7 days of sells (grouped by bot / AI bot) instead of three lookups per bot — fast on busy accounts.
+  const stats = new Map<string, { pnl: number; sells: number; wins: number }>();
+  for (const r of await q<any>(`SELECT source, source_ref, COALESCE(SUM(realized_pnl),0) AS pnl, COUNT(*)::int AS sells, COUNT(*) FILTER (WHERE realized_pnl > 0)::int AS wins
+      FROM orders WHERE user_id=$1 AND side='sell' AND source IN ('bot','agent') AND status IN ('filled','partially_filled') AND updated_at > now() - interval '7 days'
+      GROUP BY source, source_ref`, [userId])) stats.set(`${r.source}:${r.source_ref}`, { pnl: Number(r.pnl), sells: r.sells, wins: r.wins });
+  const st = (kind: string, id: string) => stats.get(`${kind}:${id}`) ?? { pnl: 0, sells: 0, wins: 0 };
+  const bots = (await q<any>(`SELECT b.id, b.name, b.params, b.asset_ids, b.strategy_id,
       (SELECT array_agg(DISTINCT a.asset_class) FROM assets a WHERE a.id = ANY(b.asset_ids)) AS classes
-    FROM trading_bots b WHERE b.user_id=$1 AND b.is_paper AND b.status IN ('running','paused') ORDER BY b.created_at`, [userId]);
+    FROM trading_bots b WHERE b.user_id=$1 AND b.is_paper AND b.status IN ('running','paused') ORDER BY b.created_at`, [userId])).map((b) => ({ ...b, ...st("bot", b.id) }));
   const items: JumpItem[] = bots.map((b) => {
     const cls: string[] = b.classes ?? [];
     const market = cls.length && cls.every((c) => c === "stock" || c === "etf") ? "stock" : cls.some((c) => c === "stock" || c === "etf") ? "mixed" : "crypto";
@@ -39,12 +42,10 @@ export async function paperStrategies(userId: string): Promise<JumpItem[]> {
       takeProfitPct: p.take_profit_pct != null ? Number(p.take_profit_pct) : null, stopLossPct: Number(p.stop_loss_pct) > 0 ? Number(p.stop_loss_pct) : null };
   });
   // AI bots (agents) running on paper.
-  const agents = await q<any>(`SELECT g.id, g.name, g.capital_usd, g.asset_ids,
-      COALESCE((SELECT SUM(realized_pnl) FROM orders o WHERE o.source='agent' AND o.source_ref=g.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '7 days'),0) AS pnl,
-      (SELECT COUNT(*)::int FROM orders o WHERE o.source='agent' AND o.source_ref=g.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '7 days') AS sells,
-      (SELECT COUNT(*)::int FROM orders o WHERE o.source='agent' AND o.source_ref=g.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.realized_pnl > 0 AND o.updated_at > now() - interval '7 days') AS wins
+  const agentsRaw = await q<any>(`SELECT g.id, g.name, g.capital_usd, g.asset_ids
     FROM agents g LEFT JOIN trading_accounts t ON t.id=g.account_id
     WHERE g.user_id=$1 AND g.status IN ('running','paused','queued') AND (t.id IS NULL OR t.kind='paper' OR t.metadata->>'environment'='sandbox') ORDER BY g.created_at`, [userId]).catch(() => []);
+  const agents = agentsRaw.map((g: any) => ({ ...g, ...st("agent", g.id) }));
   for (const g of agents) items.push({ key: `agent:${g.id}`, kind: "agent", id: g.id, name: `${g.name} (AI bot)`, include: true, market: "mixed", paperPnl7d: r2(Number(g.pnl)), sells7d: g.sells, wins7d: g.wins,
     coinsNow: (g.asset_ids ?? []).length, budgetUsd: 0, perTradeUsd: 0, coins: 0, takeProfitPct: null, stopLossPct: null, mode: "replace" });
   const au = await one<any>("SELECT active, real_money, max_capital_usd FROM auton_settings WHERE user_id=$1", [userId]).catch(() => null);

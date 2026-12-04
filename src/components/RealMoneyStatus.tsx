@@ -6,7 +6,7 @@ import { cx } from "@/components/ui";
 import { MoneyBadge } from "@/components/MoneyBadge";
 
 const EXCHANGES = new Set(["coinbase_advanced", "kraken", "gemini", "bitstamp", "cryptocom", "binance_us", "okx_us"]);
-type St = "ok" | "warn" | "no";
+type St = "ok" | "warn" | "no" | "wait";
 
 /**
  * "Is my real money set up?" — one card that answers it: your own Alpaca live keys and account (real stocks), your real
@@ -15,7 +15,8 @@ type St = "ok" | "warn" | "no";
 export function RealMoneyStatus() {
   const keys = useApi<any>("/api/me/keys");
   const accts = useApi<any>("/api/wallet/accounts");
-  const rd = useApi<any>("/api/jump-in").data?.readiness;
+  const rdq = useApi<any>("/api/real-money/status");
+  const rd = rdq.data;
   if (!keys.data || !accts.data) return <div className="h-28 animate-pulse rounded-2xl bg-panel-2" />;
   const k: any[] = keys.data.keys ?? [];
   const all: any[] = (accts.data.accounts ?? []).filter((a: any) => a.status === "active" && a.kind !== "paper");
@@ -46,9 +47,9 @@ export function RealMoneyStatus() {
       <ul className="mt-3 space-y-2 text-[13px]">
         <Row st={stockSt} title="Real stocks · your Alpaca account" text={stockText} href={alpacaReal ? undefined : liveKeys.length ? "/wallet" : "#my-keys"} cta={alpacaReal ? undefined : liveKeys.length ? "Connect in Wallet & Funding" : "Add my Alpaca live keys"} />
         <Row st={cryptoSt} title="Real crypto · where crypto profit goes" text={cryptoText} href={cryptoReal.length ? undefined : "/wallet"} cta={cryptoReal.length ? undefined : "Connect an exchange or wallet"} />
-        <Row st={rd ? (rd.liveStocks && rd.liveCrypto && rd.automatedRealMoney ? "ok" : rd.liveStocks || rd.liveCrypto ? "warn" : "no") : "warn"} title="Real money switch"
+        <Row st={rd ? (rd.liveStocks && rd.liveCrypto && rd.automatedRealMoney ? "ok" : rd.liveStocks || rd.liveCrypto ? "warn" : "no") : "wait"} title="Real money switch"
           text={rd ? `Stocks ${rd.liveStocks ? "ON" : "off"} · Crypto ${rd.liveCrypto ? "ON" : "off"} · Bots & AI with real money ${rd.automatedRealMoney ? "ON" : "off"}` : "Checking…"} />
-        <Row st={rd?.twoFactor ? "ok" : "no"} title="2FA" text={rd?.twoFactor ? "On. Real-money actions ask for your code." : "Off. Real money needs 2FA (Settings → Security)."} href={rd?.twoFactor ? undefined : "/settings"} cta={rd?.twoFactor ? undefined : "Turn on 2FA"} />
+        <Row st={!rd ? "wait" : rd.twoFactor ? "ok" : "no"} title="2FA" text={!rd ? (rdq.error ? "Couldn't check right now — refresh to try again." : "Checking…") : rd.twoFactor ? "On. Real-money actions ask for your code." : "Off. Real money needs 2FA (Settings → Security)."} href={rd && !rd.twoFactor ? "/settings" : undefined} cta={rd && !rd.twoFactor ? "Turn on 2FA" : undefined} />
       </ul>
       <div className="mt-3 rounded-xl border border-[#6aa8ff]/40 bg-[rgba(106,168,255,.06)] p-3 text-[12.5px] text-muted">
         <div className="mb-1 flex items-center gap-2"><MoneyBadge kind="paper" /><span className="font-semibold text-text">Paper set-ups (no real money)</span></div>
@@ -59,12 +60,12 @@ export function RealMoneyStatus() {
 }
 
 function Row({ st, title, text, href, cta }: { st: St; title: string; text: string; href?: string; cta?: string }) {
-  const I = st === "ok" ? CheckCircle2 : st === "warn" ? AlertTriangle : XCircle;
+  const I = st === "ok" ? CheckCircle2 : st === "warn" || st === "wait" ? AlertTriangle : XCircle;
   return (
-    <li className={cx("flex gap-2.5 rounded-xl border px-3 py-2", st === "ok" ? "border-up/30 bg-up/5" : st === "warn" ? "border-warn/40 bg-warn-soft/30" : "border-down/30 bg-down-soft/20")}>
-      <I className={cx("mt-0.5 size-4 shrink-0", st === "ok" ? "text-up" : st === "warn" ? "text-warn" : "text-down")} />
+    <li className={cx("flex gap-2.5 rounded-xl border px-3 py-2", st === "ok" ? "border-up/30 bg-up/5" : st === "warn" ? "border-warn/40 bg-warn-soft/30" : st === "wait" ? "border-line bg-panel/40" : "border-down/30 bg-down-soft/20")}>
+      <I className={cx("mt-0.5 size-4 shrink-0", st === "ok" ? "text-up" : st === "warn" ? "text-warn" : st === "wait" ? "text-faint" : "text-down")} />
       <div className="min-w-0 flex-1">
-        <div className="font-semibold">{title} <span className={cx("ml-1 text-[11px] font-bold", st === "ok" ? "text-up" : st === "warn" ? "text-warn" : "text-down")}>{st === "ok" ? "READY" : st === "warn" ? "ALMOST" : "NOT SET UP"}</span></div>
+        <div className="font-semibold">{title} {st !== "wait" && <span className={cx("ml-1 text-[11px] font-bold", st === "ok" ? "text-up" : st === "warn" ? "text-warn" : "text-down")}>{st === "ok" ? "READY" : st === "warn" ? "ALMOST" : "NOT SET UP"}</span>}</div>
         <p className="text-[12.5px] text-muted">{text}</p>
         {href && cta && (href.startsWith("#") ? <a href={href} className="mt-0.5 inline-block text-[12px] text-accent-2 hover:underline">{cta} →</a> : <Link href={href} className="mt-0.5 inline-block text-[12px] text-accent-2 hover:underline">{cta} →</Link>)}
       </div>

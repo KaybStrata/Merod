@@ -24,7 +24,10 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
   // Most profitable first (by paper profit from sold trades, last 7 days); filters show only the winners.
   const [sort, setSort] = useState<"best" | "worst" | "winrate" | "trades">("best");
   const [profitOnly, setProfitOnly] = useState(false);
-  useEffect(() => { api<any>("/api/jump-in").then((r) => { setRd(r.readiness); if (!initial) setPlan(r.plan); }).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    api<any>("/api/real-money/status").then(setRd).catch(() => {});
+    if (!initial) api<any>("/api/jump-in").then((r) => setPlan(r.plan)).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return <div className={cx("text-[12px] text-faint", className)}>Loading your paper strategies…</div>;
   const set = (key: string, patch: Partial<Item>) => setPlan((p) => p && ({ ...p, items: p.items.map((i) => (i.key === key ? { ...i, ...patch } : i)) }));
   const inc = plan.items.filter((i) => i.include);
