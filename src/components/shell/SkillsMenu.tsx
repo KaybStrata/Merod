@@ -6,6 +6,8 @@ import { api, useApi } from "@/lib/api";
 import { cx, useToast } from "@/components/ui";
 import { AutoModesBar } from "@/components/AutoModesBar";
 import { SkillText } from "@/components/SkillText";
+import { ScheduleTradeForm } from "@/components/ScheduleTradeForm";
+import { Pencil } from "lucide-react";
 
 /**
  * Skills button for the prompt box. Skills are standing instructions that change how Modo, OpenAI, Claude, bots and
@@ -22,6 +24,7 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
   const [scopeRef, setScopeRef] = useState("");
   const botsList = useApi<any>(open && tab === "rules" ? "/api/bots" : null);
   const [name, setName] = useState(""), [text, setText] = useState(""), [busy, setBusy] = useState(false);
+  const [schedForm, setSchedForm] = useState<null | "new" | any>(null);
   const data = useApi<any>(open ? "/api/skills" : null);
   const all: any[] = data.data?.skills ?? [], schedules: any[] = data.data?.schedules ?? [];
   const skills = all.filter((s) => (s.kind ?? "skill") === (tab === "points" ? "point" : tab === "rules" ? "rule" : "skill"));
@@ -108,7 +111,9 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
             </>
           ) : (
             <>
-              <p className="mb-2 text-[11px] text-muted">Schedules run a prompt on their own, e.g. “every morning at 2am Los Angeles time, buy the top 10 most profitable Solana meme coins and sell on a 1% loop”.</p>
+              <p className="mb-2 text-[11px] text-muted">Schedules run on their own: a trade (“buy $50 of SOL every weekday at 9:30”) or any instruction you&apos;d type.</p>
+              {schedForm ? <div className="mb-2"><ScheduleTradeForm edit={schedForm === "new" ? undefined : schedForm} onDone={() => { setSchedForm(null); data.refresh(); }} /></div>
+                : <button onClick={() => setSchedForm("new")} className="mb-2 flex w-full items-center justify-center gap-1 rounded-md border border-accent/40 py-1.5 text-[12px] font-semibold text-accent-2 hover:bg-accent-soft"><Plus className="size-3.5" />Schedule a trade</button>}
               <div className="max-h-56 space-y-1 overflow-y-auto">
                 {data.data && !schedules.length && <p className="text-[12px] text-faint">No schedules yet.</p>}
                 {schedules.map((s) => (
@@ -119,11 +124,12 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
                       <div className="line-clamp-2 text-[12px]">{s.prompt}</div>
                       <div className="text-[10.5px] text-faint">{s.active ? `Next: ${new Date(s.next_run_at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "Paused"}{s.runs ? ` · ran ${s.runs}×` : ""}{s.last_result ? ` · last: ${String(s.last_result).slice(0, 80)}` : ""}</div>
                     </div>
+                    <button onClick={() => setSchedForm(s)} className="text-faint hover:text-text" aria-label="Edit schedule" title="Edit"><Pencil className="size-3.5" /></button>
                     <button onClick={() => remove("schedule", s.id)} className="text-faint hover:text-down" aria-label="Delete schedule"><Trash2 className="size-3.5" /></button>
                   </div>
                 ))}
               </div>
-              {onInsert && <button onClick={() => { onInsert("every day at 9am "); setOpen(false); }} className="mt-2 flex w-full items-center justify-center gap-1 rounded-md border border-line py-1.5 text-[12px] text-muted hover:text-text"><Plus className="size-3.5" />New schedule (type it in the prompt box)</button>}
+              {onInsert && <button onClick={() => { onInsert("every day at 9am "); setOpen(false); }} className="mt-2 flex w-full items-center justify-center gap-1 rounded-md border border-line py-1.5 text-[12px] text-muted hover:text-text"><Plus className="size-3.5" />Or type a schedule in the prompt box</button>}
             </>
           )}
         </div>

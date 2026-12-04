@@ -5,7 +5,8 @@ import { q, one } from "./db";
  * Prompt schedules: "every morning at 2 am Los Angeles time, buy the top 10 most profitable Solana meme coins and sell on a 1% loop".
  * The time part becomes a schedule; the rest is the prompt that runs on its own (worker loop, each minute) as if you typed it.
  */
-export type Spec = { kind: "daily" | "weekly" | "interval"; hour?: number; minute?: number; weekdays?: number[]; everyMin?: number; tz: string };
+/** once: a single run at `at` (ISO time), then the schedule turns itself off. */
+export type Spec = { kind: "daily" | "weekly" | "interval" | "once"; hour?: number; minute?: number; weekdays?: number[]; everyMin?: number; at?: string; tz: string; conversationId?: string };
 
 const TZ: [RegExp, string][] = [
   [/\b(los ang[a-z]*s|los angel[a-z]*|la|l\.a\.|pacific|pst|pdt|pt|san francisco|sf|seattle|california)\b/, "America/Los_Angeles"],
@@ -72,6 +73,7 @@ export function parseSchedule(raw: string, defaultTz = "UTC"): { spec: Spec; pro
 /** "Every day at 2:00 AM (Los Angeles time)". */
 export function describe(s: Spec) {
   const city = s.tz.split("/").pop()!.replace(/_/g, " ");
+  if (s.kind === "once") return `Once on ${new Date(s.at!).toLocaleString("en-US", { timeZone: s.tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} (${city} time)`;
   if (s.kind === "interval") return `Every ${s.everyMin! % 60 === 0 ? `${s.everyMin! / 60 === 1 ? "" : `${s.everyMin! / 60} `}hour${s.everyMin! / 60 === 1 ? "" : "s"}` : `${s.everyMin} minutes`}`;
   const h = s.hour!, m = s.minute ?? 0;
   const clock = `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
@@ -98,6 +100,7 @@ function zoned(y: number, mo: number, d: number, h: number, mi: number, tz: stri
 
 /** Next time the schedule fires after `from`. */
 export function nextRun(s: Spec, from = new Date()): Date {
+  if (s.kind === "once") return new Date(s.at!);
   if (s.kind === "interval") return new Date(from.getTime() + s.everyMin! * 60_000);
   for (let i = 0; i < 9; i++) {
     const day = partsIn(new Date(from.getTime() + i * 86_400_000), s.tz);
@@ -151,9 +154,46 @@ export async function runDueSchedules() {
       const msgs = Array.isArray(r.messages) && r.messages.length ? r.messages : [r.message];
       result = msgs.map((m: any) => m?.content ?? "").join(" · ").slice(0, 500);
     } catch (e: any) { result = `Failed: ${String(e.message).slice(0, 300)}`; }
-    await q("UPDATE prompt_schedules SET next_run_at=$2, last_result=$3 WHERE id=$1", [s.id, nextRun(s.spec), result]);
+    // One-time schedules turn themselves off after they run.
+    if (s.spec?.kind === "once") await q("UPDATE prompt_schedules SET active=false, last_result=$2 WHERE id=$1", [s.id, result]);
+    else await q("UPDATE prompt_schedules SET next_run_at=$2, last_result=$3 WHERE id=$1", [s.id, nextRun(s.spec), result]);
     const { notify } = await import("./engine/engine");
     await notify(s.user_id, "bot", `Schedule ran: ${s.label}`, `${s.prompt} → ${result}`.slice(0, 400), "/talk").catch(() => {});
   }
   return due.length;
+}
+
+/** Check a schedule from the Schedules form (or an edit): valid zone, hours, minutes, days, interval, one-time in the future. */
+export function cleanSpec(raw: any): Spec {
+  const tz = (() => { try { new Intl.DateTimeFormat("en-US", { timeZone: String(raw?.tz) }); return String(raw.tz); } catch { return "UTC"; } })();
+  const kind = ["daily", "weekly", "interval", "once"].includes(raw?.kind) ? raw.kind : "daily";
+  if (kind === "interval") {
+    const m = Math.round(Number(raw.everyMin));
+    if (!(m >= 1 && m <= 7 * 24 * 60)) throw new Error("Pick how often: between every 1 minute and every 7 days");
+    return { kind, everyMin: m, tz };
+  }
+  if (kind === "once") {
+    const at = new Date(String(raw.at));
+    if (!Number.isFinite(at.getTime())) throw new Error("Pick a date and time");
+    if (at.getTime() < Date.now() - 60_000) throw new Error("That time has already passed");
+    return { kind, at: at.toISOString(), tz };
+  }
+  const hour = Math.round(Number(raw.hour)), minute = Math.round(Number(raw.minute ?? 0));
+  if (!(hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59)) throw new Error("Pick a valid time");
+  if (kind === "weekly") {
+    const weekdays = [...new Set((raw.weekdays ?? []).map(Number).filter((d: number) => d >= 0 && d <= 6))].sort() as number[];
+    if (!weekdays.length) throw new Error("Pick at least one day");
+    return { kind, hour, minute, weekdays, tz };
+  }
+  return { kind, hour, minute, tz };
+}
+/** Edit a schedule's prompt and/or timing; it keeps its run history. */
+export async function updateSchedule(userId: string, id: string, p: { prompt?: string; spec?: Spec }) {
+  const cur = await one<any>("SELECT * FROM prompt_schedules WHERE id=$1 AND user_id=$2", [id, userId]);
+  if (!cur) throw new Error("That schedule no longer exists");
+  const spec = p.spec ?? cur.spec;
+  const prompt = (p.prompt ?? cur.prompt).trim().slice(0, 1000);
+  if (prompt.length < 3) throw new Error("Write what the schedule should do");
+  return one<any>("UPDATE prompt_schedules SET prompt=$3, spec=$4, label=$5, next_run_at=$6, active=true WHERE id=$1 AND user_id=$2 RETURNING *",
+    [id, userId, prompt, JSON.stringify(spec), describe(spec), nextRun(spec)]);
 }
