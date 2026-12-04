@@ -142,7 +142,7 @@ function privateAddress(ip: string) {
   return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
 }
 /** Server-side fetch of a public page only: http(s), public IPs, no redirects to private hosts, size and time capped. */
-async function safeFetch(url: string, accept: string, maxBytes: number): Promise<{ body: string; type: string; finalUrl: string }> {
+async function safeFetch(url: string, accept: string, maxBytes: number, opts: { headers?: Record<string, string>; method?: string; body?: string } = {}): Promise<{ body: string; type: string; finalUrl: string }> {
   let current = url;
   for (let hop = 0; hop < 4; hop++) {
     const u = new URL(current);
@@ -151,7 +151,8 @@ async function safeFetch(url: string, accept: string, maxBytes: number): Promise
     const addrs = isIP(u.hostname) ? [{ address: u.hostname }] : await lookup(u.hostname, { all: true }).catch(() => []);
     if (!addrs.length) throw new HttpError(400, "That website couldn't be found");
     if (addrs.some((a) => privateAddress(a.address))) throw new HttpError(400, "That link points to a private network address");
-    const res = await fetch(current, { redirect: "manual", signal: AbortSignal.timeout(12_000), headers: { "User-Agent": "MerodLearningBot/1.0 (+study material reader)", Accept: accept } });
+    const res = await fetch(current, { redirect: "manual", signal: AbortSignal.timeout(15_000), method: opts.method ?? "GET", body: opts.body,
+      headers: { "User-Agent": "MerodLearningBot/1.0 (+study material reader)", Accept: accept, ...(opts.headers ?? {}) } });
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) { current = new URL(res.headers.get("location")!, current).toString(); continue; }
     if (!res.ok) throw new HttpError(400, `The page answered with error ${res.status}`);
     const type = res.headers.get("content-type") ?? "";
@@ -168,25 +169,46 @@ async function safeFetch(url: string, accept: string, maxBytes: number): Promise
  * chapters, keywords, length, and the captions (creator-made English first, then auto-generated, then any language).
  */
 async function youtubeDetails(videoId: string): Promise<{ transcript: string; description: string; chapters: string[]; keywords: string[]; minutes: number | null }> {
-  const page = await safeFetch(`https://www.youtube.com/watch?v=${videoId}&hl=en`, "text/html", 4 * 1024 * 1024);
+  // YouTube hands bots a stripped page: ask like a normal browser (English, past the cookie-consent screen).
+  const BROWSER = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9", Cookie: "CONSENT=YES+cb.20240101-00-p0.en+FX+000; SOCS=CAI" };
+  const page = await safeFetch(`https://www.youtube.com/watch?v=${videoId}&hl=en&bpctr=9999999999&has_verified=1`, "text/html", 5 * 1024 * 1024, { headers: BROWSER }).catch(() => ({ body: "", type: "", finalUrl: "" }));
   const unq = (x: string) => { try { return JSON.parse(`"${x}"`); } catch { return x; } };
-  const description = unq(page.body.match(/"shortDescription":"((?:[^"\\]|\\.)*)"/)?.[1] ?? "").slice(0, 6000);
-  const keywords = (() => { try { return JSON.parse(page.body.match(/"keywords":(\[[^\]]*\])/)?.[1] ?? "[]").slice(0, 25); } catch { return []; } })();
-  const len = Number(page.body.match(/"lengthSeconds":"(\d+)"/)?.[1]);
+  let description = unq(page.body.match(/"shortDescription":"((?:[^"\\]|\\.)*)"/)?.[1] ?? "").slice(0, 6000);
+  let keywords: string[] = (() => { try { return JSON.parse(page.body.match(/"keywords":(\[[^\]]*\])/)?.[1] ?? "[]").slice(0, 25); } catch { return []; } })();
+  let len = Number(page.body.match(/"lengthSeconds":"(\d+)"/)?.[1]);
+  let tracksJson = page.body.match(/"captionTracks":(\[.*?\])/)?.[1] ?? null;
+  // Page blocked or stripped: YouTube's app API returns the same details (description, tags, length, caption links).
+  if (!description || !tracksJson) {
+    for (const client of [{ clientName: "ANDROID", clientVersion: "19.09.37", androidSdkVersion: 30 }, { clientName: "WEB", clientVersion: "2.20240101.00.00" }]) {
+      const r = await safeFetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", "application/json", 3 * 1024 * 1024, {
+        method: "POST", headers: { ...BROWSER, "Content-Type": "application/json" },
+        body: JSON.stringify({ videoId, context: { client: { ...client, hl: "en", gl: "US" } } }),
+      }).catch(() => null);
+      let j: any = null; try { j = JSON.parse(r?.body ?? "null"); } catch { j = null; }
+      const vd = j?.videoDetails;
+      if (vd) {
+        description ||= String(vd.shortDescription ?? "").slice(0, 6000);
+        if (!keywords.length) keywords = (vd.keywords ?? []).slice(0, 25);
+        if (!Number.isFinite(len)) len = Number(vd.lengthSeconds);
+      }
+      const tr = j?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+      if (!tracksJson && Array.isArray(tr) && tr.length) tracksJson = JSON.stringify(tr);
+      if (description && tracksJson) break;
+    }
+  }
   // Chapters: "0:00 Intro / 2:15 Entry rules" lines in the description.
   const chapters = description.split(/\n/).filter((l: string) => /^\s*\(?\d{1,2}:\d{2}(?::\d{2})?\)?\s+\S/.test(l)).slice(0, 40).map((l: string) => l.trim());
   let transcript = "";
-  const m = page.body.match(/"captionTracks":(\[.*?\])/);
-  if (m) {
+  if (tracksJson) {
     let tracks: any[] = [];
-    try { tracks = JSON.parse(m[1]); } catch { tracks = []; }
+    try { tracks = JSON.parse(tracksJson); } catch { tracks = []; }
     const t = tracks.find((x) => String(x.languageCode).startsWith("en") && x.kind !== "asr") ?? tracks.find((x) => String(x.languageCode).startsWith("en")) ?? tracks[0];
     if (t?.baseUrl && /^https:\/\/(www\.)?youtube\.com\//.test(t.baseUrl)) {
-      const xml = await safeFetch(t.baseUrl, "text/xml,application/xml,*/*", 2 * 1024 * 1024).catch(() => null);
+      const xml = await safeFetch(t.baseUrl, "text/xml,application/xml,*/*", 2 * 1024 * 1024, { headers: BROWSER }).catch(() => null);
       transcript = xml ? [...xml.body.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((x) => decodeEntities(decodeEntities(x[1])).replace(/<[^>]+>/g, "")).join(" ").replace(/\s+/g, " ").trim() : "";
       if (transcript.length < 100) {
         // Newer caption format.
-        const j = await safeFetch(`${t.baseUrl}&fmt=json3`, "application/json,*/*", 2 * 1024 * 1024).catch(() => null);
+        const j = await safeFetch(`${t.baseUrl}&fmt=json3`, "application/json,*/*", 2 * 1024 * 1024, { headers: BROWSER }).catch(() => null);
         try { transcript = (JSON.parse(j?.body ?? "{}").events ?? []).flatMap((e: any) => (e.segs ?? []).map((g: any) => g.utf8 ?? "")).join(" ").replace(/\s+/g, " ").trim(); } catch { /* none */ }
       }
     }
@@ -274,7 +296,7 @@ export function normalizeSpoken(text: string) {
 function phrases(text: string) {
   const flat = text.replace(/\n+/g, " ").replace(/\s+/g, " ").trim();
   const stops = (flat.match(/[.!?](\s|$)/g) ?? []).length;
-  if (stops >= flat.length / 400) return flat.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter((x) => x.length > 25 && x.length < 400);
+  if (stops >= flat.length / 400) return flat.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter((x) => (x.length > 25 || (x.length > 10 && /\d/.test(x))) && x.length < 400);
   // Captions: cut at natural breaks in speech ("then", "but", "so", "a lot of people", "which is"…), then join short pieces
   // so each phrase holds one idea; a warning ("a lot of people…", "don't…") always starts its own phrase.
   const BREAK = /\s+(?=(?:and then|then|but|so|okay|ok|now|also|next|because|after that|a lot of people|most people|some people|which is|don'?t|never|and i (?:aim|take|set|use|put|always|wait)|and (?:take|set|put|use) )\b)/i;
@@ -451,4 +473,18 @@ export async function removeMaterial(userId: string, id: string) {
 }
 export async function materialFile(userId: string, id: string) {
   return one<{ title: string; mime: string; content: Buffer }>("SELECT title, mime, content FROM training_materials WHERE id=$1 AND user_id=$2 AND content IS NOT NULL", [id, userId]);
+}
+
+/** Re-read a YouTube video that was saved with only its title (YouTube didn't share more at the time). */
+export async function refreshYoutube(userId: string, id: string) {
+  const m = await one<any>("SELECT id, source_url, text_content FROM training_materials WHERE id=$1 AND user_id=$2 AND kind='youtube'", [id, userId]);
+  if (!m || /Description:|Transcript:/.test(String(m.text_content ?? ""))) return false;
+  const yt = String(m.source_url ?? "").match(YT);
+  if (!yt) return false;
+  const d = await youtubeDetails(yt[1]).catch(() => null);
+  if (!d || (!d.description && !d.transcript)) return false;
+  const head = String(m.text_content ?? "").split("\n")[0];
+  const body = [head, d.keywords.length ? `Tags: ${d.keywords.join(", ")}` : "", d.description ? `Description:\n${d.description}` : "", d.chapters.length ? `Chapters:\n${d.chapters.join("\n")}` : "", d.transcript ? `Transcript:\n${d.transcript}` : ""].filter(Boolean).join("\n\n");
+  await q("UPDATE training_materials SET text_content=$2, status='queued', attempts=0 WHERE id=$1", [id, clip(body, LIMITS.textChars)]);
+  return true;
 }

@@ -40,6 +40,9 @@ async function learnLink(userId: string, url: string): Promise<Material> {
     if (!prev) throw e;
     id = prev.id;
     await q("UPDATE training_materials SET active=true, status=CASE WHEN status='error' THEN 'queued' ELSE status END, attempts=CASE WHEN status='error' THEN 0 ELSE attempts END WHERE id=$1", [id]);
+    // A video saved earlier with only its title: fetch its description / captions again and re-learn.
+    const { refreshYoutube } = await import("./learning/materials");
+    await refreshYoutube(userId, id).catch(() => {});
   }
   await Promise.race([processMaterial(id).catch(() => {}), new Promise((r) => setTimeout(r, 45_000))]);
   return (await one<Material>("SELECT id, kind, title, source_url, status, status_detail, summary, lessons, symbols, learned_by, tags FROM training_materials WHERE id=$1", [id]))!;
@@ -61,9 +64,21 @@ export function lessonEdits(texts: string[]): Edit {
 }
 
 /** Coins/stocks the material names that Merod can trade. */
+/** Ordinary words that are also real tickers ("ALL", "YOU", "FOR"…) and Merod's own words: never read as coins/stocks. */
+const NOT_TICKERS = new Set(("ALL YOU FOR EVER ZERO THE AND ARE BUT NOT CAN HAS HAD HIS HER ITS OUR OUT NEW NOW ONE TWO DAY WAY WHO WHY HOW "
+  + "BEST GOOD BIG TOP LOW HIGH JUST LIKE MAKE MORE MOST ONLY OPEN REAL SAFE SEE SO GO ON AT BY IF IN IS IT OF OR TO UP US WE AN AS BE DO "
+  + "ME MY NO OK HE AM PM TV ATH ROI USD EUR GBP PNL IPO CEO CFO ETF ETFS DCA RSI EMA SMA MACD VWAP ATR ADX TP SL RR APY APR NFT NFTS DEFI "
+  + "AI AIS BOT BOTS AUTON MOMO TOMO MEROD MODO GPT YOLO FOMO HODL LIVE NEXT LAST WEEK YEAR TIME FREE EASY FAST GAIN LOSS RISK PLAN EDGE "
+  + "WIN WINS LOSE CASH FUND FUNDS STOCK STOCKS COIN COINS CRYPTO TRADE TRADES TRADING STRATEGY NEED HELP TIPS FULL HALF").split(/\s+/));
+const NAMES: Record<string, string> = { bitcoin: "BTC", ethereum: "ETH", ether: "ETH", solana: "SOL", dogecoin: "DOGE", cardano: "ADA", ripple: "XRP", xrp: "XRP", chainlink: "LINK", avalanche: "AVAX", polkadot: "DOT", litecoin: "LTC", tesla: "TSLA", nvidia: "NVDA", apple: "AAPL", microsoft: "MSFT", amazon: "AMZN" };
 async function knownSymbols(symbols: string[], extra: string) {
-  const fromText = [...extra.toUpperCase().matchAll(/\$?\b([A-Z]{2,6})\b/g)].map((m) => m[1]);
-  const want = [...new Set([...fromText, ...(symbols ?? []).map((s) => s.toUpperCase())])].slice(0, 40);
+  // Only real tickers: "$SOL", words already in capitals that aren't ordinary words, or spelled-out names (Bitcoin → BTC).
+  const fromText = [
+    ...[...extra.matchAll(/\$([A-Za-z]{2,6})\b/g)].map((m) => m[1].toUpperCase()),
+    ...[...extra.matchAll(/(?<![A-Za-z$])([A-Z]{2,6})(?![a-z])/g)].map((m) => m[1]).filter((w) => !NOT_TICKERS.has(w)),
+    ...[...extra.toLowerCase().matchAll(/\b([a-z]{3,10})\b/g)].map((m) => NAMES[m[1]]).filter(Boolean),
+  ];
+  const want = [...new Set([...fromText, ...(symbols ?? []).map((s) => s.toUpperCase()).filter((w) => !NOT_TICKERS.has(w))])].slice(0, 40);
   if (!want.length) return [] as string[];
   const rows = await q<{ symbol: string }>("SELECT DISTINCT ON (upper(symbol)) upper(symbol) AS symbol FROM assets WHERE upper(symbol) = ANY($1::text[]) AND last_price > 0", [want]).catch(() => []);
   const found = new Set(rows.map((r) => r.symbol));
@@ -226,16 +241,20 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
   else if (wantExec) followUp = /\bsell\b/.test(w) ? `sell ${sym}` : `buy $${amt} of ${sym}${edits.stopLossPct ? ` with a ${edits.stopLossPct}% stop loss` : ""}${edits.takeProfitPct ? ` and ${edits.takeProfitPct}% take profit` : ""}`;
   if (followUp) did.push(`${wantCopy ? "Copying its strategy into a bot" : "Acting on it"}: “${followUp}”.`);
 
-  // What the trained bot will do (or would do, if you make one).
-  lines.push("", "🤖 What the trained bot will do");
-  if (trainedPlans.length) lines.push(...trainedPlans);
-  else if (sym || Object.keys(edits).length) {
-    lines.push(`${wantCopy ? "Your new bot" : "A bot trained on this"} would: ${planText({ syms: sym ? [sym] : [], dip: edits.dipPct ?? 3, tp: edits.takeProfitPct ?? 5, sl: edits.stopLossPct ?? null, amt })}`);
-    if (!wantCopy) lines.push(`Say “make this bot” to create it, or “train <bot name> with this” to teach one you already have (works while it runs; send as many links as you like, now or later).`);
-  } else lines.push("Nothing in it gives a coin or numbers to trade on yet — add a link with a concrete strategy, or say which coin (e.g. “make this bot on SOL”).");
-  if (did.length) lines.push("", "Done:", ...did);
-  lines.push("", "Every AI (Modo, ChatGPT, Claude, Auton and Tomo) now uses these lessons." + (did.length ? "" : " Say “train my bots on it”, “make it a skill”, “train Auton on it”, “copy this” or “trade it” to act on it."));
-  return { summary: lines.join("\n"), followUp };
+  // ⚙️ What Tomo is doing with it comes FIRST, then what it learned.
+  const act: string[] = ["⚙️ What I'm doing with it"];
+  const changedBots = trainedPlans.filter((p) => /\(changed: /.test(p));
+  if (trainedPlans.length) {
+    act.push(`• Trained ${trainedPlans.length} bot${trainedPlans.length === 1 ? "" : "s"}: ${changedBots.length ? `${changedBots.length} got new settings (${fmtEdit(edits)})` : "no exact numbers in these sources, so they use the lessons as guidance (their Auto trainer reads them)"}.`);
+    for (const p of (changedBots.length ? changedBots : trainedPlans).slice(0, 5)) act.push(`   ${p.replace(/^•\s*/, "– ")}`);
+    if (trainedPlans.length > 5) act.push(`   …and ${trainedPlans.length - 5} more, the same way.`);
+  } else if (wantAdjust && Object.keys(edits).length === 0 && !did.length) act.push("• No bots changed: these sources don't state exact numbers (stop-loss, take-profit, dip, $ per trade).");
+  for (const d of did) act.push(d.startsWith("  ") ? d : `• ${d}`);
+  if (sym || Object.keys(edits).length) act.push(`• A bot trained on this would: ${planText({ syms: sym ? [sym] : [], dip: edits.dipPct ?? 3, tp: edits.takeProfitPct ?? 5, sl: edits.stopLossPct ?? null, amt })}${trainedPlans.length || wantCopy ? "" : " — say “make this bot” to create it."}`);
+  act.push("• Every AI (Modo, ChatGPT, Claude, Auton) and Tomo's tips use these lessons from now on, and new bots start out knowing them.");
+  const thin = mats.filter((m) => m.kind === "youtube" && !(m.lessons ?? []).length);
+  if (thin.length) act.push(`• ${thin.length === mats.length ? "YouTube only shared" : `${thin.length} video${thin.length === 1 ? "" : "s"}: YouTube only shared`} the title${thin.length === 1 ? "" : "s"}, so there were no rules to apply yet. To teach the full strategy, open the video → ⋯ → Show transcript, copy it, and paste it here.`);
+  return { summary: [...act, "", ...lines].join("\n"), followUp };
 }
 
 /**

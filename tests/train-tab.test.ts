@@ -16,6 +16,9 @@ test("Train tab: a file (no links) trains only the bot you picked and reads back
   const r = await linkCommand(u, "train", { materialIds: [id], targets: [{ kind: "bot", id: picked.id, name: picked.name }] });
   assert.ok(r, "a file alone is enough");
   assert.match(r!.summary, /What I learned/);
+  assert.match(r!.summary, /^⚙️ What I'm doing with it/, "what it does comes first");
+  assert.match(r!.summary, /Trained 1 bot/);
+  assert.doesNotMatch(r!.summary, /Coins\/stocks it talks about:.*\b(ALL|YOU|FOR|EVER|ZERO|AUTON|MOMO|TOMO)\b/, "no ordinary words as coins");
   assert.match(r!.summary, /My SOL strategy notes/);
   const p = (await one<any>("SELECT params FROM trading_bots WHERE id=$1", [picked.id]))!.params;
   const o = (await one<any>("SELECT params FROM trading_bots WHERE id=$1", [other.id]))!.params;
