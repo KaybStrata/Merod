@@ -90,11 +90,11 @@ export function TalkActivity() {
   }
   // Poll every 4 s while the panel is open; every 20 s while closed (just to keep the new-item badge current).
   useEffect(() => { pull(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const t = setInterval(() => pull(), open ? 4000 : 20_000); return () => clearInterval(t); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setInterval(() => { if (document.visibilityState === "visible") pull(); }, open ? 4000 : 20_000); return () => clearInterval(t); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!open || src === "all") return;
     pullFiltered(src);
-    const t = setInterval(() => pullFiltered(src), src === "profit" || src === "loss" ? 4000 : 8000);
+    const t = setInterval(() => { if (document.visibilityState === "visible") pullFiltered(src); }, src === "profit" || src === "loss" ? 4000 : 8000);
     return () => clearInterval(t);
   }, [open, src, effConv, dialSec]); // eslint-disable-line react-hooks/exhaustive-deps
   // Switching tab (or scope): start this tab's own feed fresh.

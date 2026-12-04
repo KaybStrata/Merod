@@ -166,6 +166,8 @@ const timers = [
   every("real_history", 90_000, async () => { if (!(await simulationOn())) await backfillRealHistory(3); }),
   every("paper_triggers", 500, processPaperTriggers),
   // Every 0.5 s: price-watching bots check their coin twice a second (owner request).
+  every("db_stuck_queries", 60_000, async () => (await import("@/server/maintenance")).cancelStuckQueries()),
+  every("db_shrink", 1_800_000, async () => (await import("@/server/maintenance")).shrinkBloatedTables()),
   every("bots", 500, () => tickDueBots(WORKER_ID, 100)),
   every("bot_variants", 600_000, async () => (await import("@/server/bots/variants")).decideVariants()),
   every("hot_prices", 1000, async () => (await import("@/server/market/prices")).refreshHotPrices()),

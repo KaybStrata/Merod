@@ -1,0 +1,65 @@
+import "@/lib/server-only-shim";
+import pg from "pg";
+import { env } from "./env";
+import { sslFor } from "./db";
+
+/**
+ * Database upkeep the worker runs on its own.
+ *
+ * 1. Stuck queries: a query left running for minutes (e.g. from a container that was replaced mid-query) stops
+ *    Postgres from cleaning up old row versions, so busy tables like trading_bots swell to gigabytes and every
+ *    screen slows down. Anything active for more than 3 minutes is cancelled (vacuums are left alone).
+ * 2. Bloated small tables: when a table holds far more dead rows than live ones, it is rewritten (VACUUM FULL)
+ *    with a short lock timeout so it never queues behind live traffic for long.
+ */
+async function withClient<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const c = new pg.Client({ connectionString: env.databaseUrl, ssl: sslFor(env.databaseUrl) });
+  await c.connect();
+  try { return await fn(c); } finally { await c.end().catch(() => {}); }
+}
+
+export async function cancelStuckQueries(maxSeconds = 180) {
+  return withClient(async (c) => {
+    const r = await c.query(
+      `SELECT pid, pg_cancel_backend(pid) AS cancelled, round(extract(epoch FROM now()-query_start))::int AS secs, left(query, 80) AS q
+         FROM pg_stat_activity
+        WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'active'
+          AND backend_type = 'client backend' AND query_start < now() - make_interval(secs => $1)
+          AND query NOT ILIKE '%vacuum%' AND query NOT ILIKE '%create index%'`, [maxSeconds]);
+    // Cancelled queries that ignore the cancel (or idle-in-transaction ones holding snapshots) are ended outright.
+    await c.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+        WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'
+          AND ((state = 'active' AND query_start < now() - make_interval(secs => $1 * 2) AND query NOT ILIKE '%vacuum%' AND query NOT ILIKE '%create index%')
+            OR (state LIKE 'idle in transaction%' AND state_change < now() - interval '5 minutes'))`, [maxSeconds]);
+    for (const x of r.rows) console.warn(`[maintenance] cancelled a query stuck for ${x.secs}s: ${x.q}`);
+    return r.rows.length;
+  });
+}
+
+export async function shrinkBloatedTables() {
+  // Old snapshots would keep the dead rows alive through the rewrite, so clear stuck queries first.
+  await cancelStuckQueries().catch(() => 0);
+  return withClient(async (c) => {
+    await c.query("SET statement_timeout = '10min'; SET lock_timeout = '4s'");
+    const { rows } = await c.query(
+      `SELECT relname FROM pg_stat_user_tables
+        WHERE schemaname = 'public' AND n_dead_tup > 5000 AND n_dead_tup > n_live_tup * 5 AND n_live_tup < 100000
+        ORDER BY n_dead_tup DESC LIMIT 10`);
+    const done: string[] = [];
+    for (const r of rows) {
+      const t = String(r.relname).replace(/"/g, "");
+      try {
+        const t0 = Date.now();
+        await c.query(`VACUUM (FULL, ANALYZE) "${t}"`);
+        done.push(t);
+        console.log(`[maintenance] rewrote ${t} in ${Date.now() - t0}ms`);
+      } catch (e: any) {
+        // Busy right now (lock timeout) → a plain vacuum still frees the space for reuse; the rewrite retries later.
+        await c.query(`VACUUM (ANALYZE) "${t}"`).catch(() => {});
+        console.warn(`[maintenance] ${t}: ${String(e?.message ?? e).slice(0, 120)} — ran a plain vacuum instead`);
+      }
+    }
+    return done;
+  });
+}

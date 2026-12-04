@@ -30,9 +30,24 @@ function matches(i: Item, f: Filter) {
   return GROUP[f] ? GROUP[f]!.includes(i.source) : i.source === f;
 }
 
+// Identical requests from the same person within ~1.5 s (several open panels/tabs polling at once) share one result.
+const recent = new Map<string, { at: number; p: Promise<any> }>();
 export const GET = route(async (req) => {
   const u = await requireUser();
-  const sp = new URL(req.url).searchParams;
+  const url = new URL(req.url);
+  const sp0 = new URLSearchParams(url.search);
+  // `since` moves every poll; round it to 2 s so concurrent pollers line up.
+  if (sp0.get("since")) sp0.set("since", String(Math.floor(Number(sp0.get("since")) / 2000) * 2000));
+  const key = `${u.id}?${sp0.toString()}`;
+  const hit = recent.get(key);
+  if (hit && Date.now() - hit.at < 1500) return ok(await hit.p);
+  const p = build(u, url.searchParams);
+  recent.set(key, { at: Date.now(), p });
+  if (recent.size > 500) for (const [k, v] of recent) if (Date.now() - v.at > 5000) recent.delete(k);
+  try { return ok(await p); } catch (e) { recent.delete(key); throw e; }
+});
+
+async function build(u: Awaited<ReturnType<typeof requireUser>>, sp: URLSearchParams) {
   // `filter` narrows the stream on the server, so chatty sources (bot status lines every tick) can't push trades out of
   // the list: all | order | bot | agent | auto | modo | copy | buy | sell | profit | loss. Filtered views look back 30 days.
   const filter = (sp.get("filter") ?? "all") as Filter;
@@ -188,13 +203,13 @@ export const GET = route(async (req) => {
          FROM orders o WHERE o.user_id=$1 AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > $2${tabCond.replace(/\$4/g, "$3").replace(/\$5/g, "$4").replace(/\$6/g, "$5")}`,
       [u.id, since, ...tabArgs]);
     const summary = { gains: Number(sum?.gains ?? 0), losses: Number(sum?.losses ?? 0), net: Number(sum?.gains ?? 0) + Number(sum?.losses ?? 0), wins: Number(sum?.wins ?? 0), losers: Number(sum?.losers ?? 0), best: Number(sum?.best ?? 0), worst: Number(sum?.worst ?? 0), since: since.toISOString() };
-    return ok({ items: kept.slice(0, lim), filter, now: Date.now(), summary });
+    return { items: kept.slice(0, lim), filter, now: Date.now(), summary };
   }
-  if (filter !== "all") return ok({ items: kept.slice(0, lim), filter, now: Date.now() });
+  if (filter !== "all") return { items: kept.slice(0, lim), filter, now: Date.now() };
   // "All": up to half the list is reserved for trades (orders, fills, Mimic, Auto/Modo buys and closes), so a bot that
   // logs a status line every few seconds can never push your buys and sells out of view.
   const isTrade = (i: Item) => i.side !== undefined || i.pnl !== undefined;
   const trades = kept.filter(isTrade).slice(0, Math.ceil(lim / 2));
   const rest = kept.filter((i) => !isTrade(i)).slice(0, lim - trades.length);
-  return ok({ items: [...trades, ...rest].sort((a, b) => b.at.localeCompare(a.at)), filter, now: Date.now() });
-});
+  return { items: [...trades, ...rest].sort((a, b) => b.at.localeCompare(a.at)), filter, now: Date.now() };
+}
