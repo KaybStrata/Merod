@@ -363,9 +363,9 @@ export const PROVIDERS: ProviderDefinition[] = [
     docsUrl: "https://docs.alpaca.markets/", signupUrl: "https://app.alpaca.markets/signup",
     authMethod: "api_key", supportsWebhooks: false, supportsOAuth: true,
     credentials: [
-      { name: "ALPACA_API_KEY", label: "API key ID", secret: true, required: true },
-      { name: "ALPACA_API_SECRET", label: "API secret key", secret: true, required: true },
-      { name: "ALPACA_CLIENT_ID", label: "OAuth app client ID (optional: for connecting users' own Alpaca accounts)", secret: false, required: false },
+      { name: "ALPACA_API_KEY", label: "Trading API key ID", secret: true, required: true, help: "From your Alpaca dashboard → API Keys (Trading API, not Broker API). Live keys start with AK, paper keys with PK." },
+      { name: "ALPACA_API_SECRET", label: "Trading API secret key", secret: true, required: true, help: "Shown once by Alpaca when you create or regenerate the key." },
+      { name: "ALPACA_CLIENT_ID", label: "OAuth app client ID (optional — leave empty for your own account)", secret: false, required: false },
       { name: "ALPACA_CLIENT_SECRET", label: "OAuth app client secret (optional)", secret: true, required: false },
     ],
     settings: [{ key: "base_url", label: "Base URL (ALPACA_BASE_URL)", defaults: { sandbox: "https://paper-api.alpaca.markets", production: "https://api.alpaca.markets" } }],
