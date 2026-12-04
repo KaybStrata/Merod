@@ -48,12 +48,24 @@ test("Jump in: asks first, plans from the answers, and goes live only with 2FA +
     // Switches on + a real wallet → a real copy is created, the paper bot pauses.
     await q("UPDATE feature_flags SET enabled=true WHERE key IN ('automated_real_money','live_crypto_trading')"); invalidateFlags?.();
     const { clearFlagCache } = await import("@/server/flags") as any; clearFlagCache?.();
-    await q("INSERT INTO trading_accounts (user_id, kind, label, provider_id, network, status) VALUES ($1,'wallet','My Solana wallet','jupiter','solana','active')", [u]);
-    const r = await executeJumpIn(u, planned.message.plan.plan, totpCode(secret));
-    assert.equal(r.done.length, 1, JSON.stringify(r));
-    const real = (await one<any>("SELECT is_paper, params, asset_ids, jumped_from FROM trading_bots WHERE jumped_from=$1", [bot.id]))!;
-    assert.equal(real.is_paper, false); assert.equal(Number(real.params.amount_usd), 100); assert.equal(real.asset_ids.length, 5); assert.equal(Number(real.params.stop_loss_pct), 4);
-    assert.equal((await one<any>("SELECT status FROM trading_bots WHERE id=$1", [bot.id]))!.status, "paused");
+    const w1 = (await one<any>("INSERT INTO trading_accounts (user_id, kind, label, provider_id, network, status) VALUES ($1,'wallet','My Solana wallet','jupiter','solana','active') RETURNING id", [u]))!.id;
+    const w2 = (await one<any>("INSERT INTO trading_accounts (user_id, kind, label, provider_id, network, status) VALUES ($1,'wallet','Second wallet','jupiter','solana','active') RETURNING id", [u]))!.id;
+    // A copy on the account you pick: the paper bot keeps running.
+    const p1 = structuredClone(planned.message.plan.plan); const bi = p1.items.find((i: any) => i.kind === "bot"); bi.mode = "copy"; bi.accountId = w2;
+    const r1 = await executeJumpIn(u, p1, totpCode(secret));
+    assert.equal(r1.done.length, 1, JSON.stringify(r1));
+    const copy = (await one<any>("SELECT is_paper, account_id, params, asset_ids FROM trading_bots WHERE jumped_from=$1 AND id<>$1", [bot.id]))!;
+    assert.equal(copy.is_paper, false); assert.equal(copy.account_id, w2); assert.equal(Number(copy.params.amount_usd), 100); assert.equal(copy.asset_ids.length, 5); assert.equal(Number(copy.params.stop_loss_pct), 4);
+    assert.equal((await one<any>("SELECT status, is_paper FROM trading_bots WHERE id=$1", [bot.id]))!.is_paper, true, "paper bot untouched");
+    // Replace (default): the original bot itself switches to real money.
+    const r2 = await executeJumpIn(u, planned.message.plan.plan, totpCode(secret));
+    assert.equal(r2.done.length, 1, JSON.stringify(r2));
+    const orig = (await one<any>("SELECT is_paper, account_id, jumped_from, params FROM trading_bots WHERE id=$1", [bot.id]))!;
+    assert.equal(orig.is_paper, false); assert.equal(orig.jumped_from, bot.id); assert.equal(orig.account_id, w1); assert.equal(Number(orig.params.amount_usd), 100);
+    // Someone else's account id is refused.
+    const p3 = structuredClone(planned.message.plan.plan); p3.items.find((i: any) => i.kind === "bot").accountId = randomUUID();
+    const r3 = await executeJumpIn(u, p3, totpCode(secret));
+    assert.match(r3.skipped.join(" "), /isn't one of your real accounts/);
   } finally {
     for (const f of flags) await q("UPDATE feature_flags SET enabled=$2 WHERE key=$1", [f.key, f.enabled]);
   }

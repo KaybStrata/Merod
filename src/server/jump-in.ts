@@ -9,7 +9,9 @@ import { HttpError } from "./errors";
  * versions are paused (replaced) unless you keep them running.
  */
 export type JumpItem = {
-  key: string; kind: "bot" | "auton" | "auto"; id: string | null; name: string; include: boolean;
+  key: string; kind: "bot" | "agent" | "auton" | "auto"; id: string | null; name: string; include: boolean;
+  /** which real account it trades from (null = Merod picks the right one for its market) */ accountId?: string | null;
+  /** replace = the original bot / AI switches to real money; copy = a real copy runs and the paper one keeps going */ mode?: "replace" | "copy";
   market: "crypto" | "stock" | "mixed"; paperPnl7d: number; sells7d: number; wins7d: number;
   coinsNow: number; budgetUsd: number; perTradeUsd: number; coins: number; takeProfitPct: number | null; stopLossPct: number | null;
 };
@@ -36,6 +38,15 @@ export async function paperStrategies(userId: string): Promise<JumpItem[]> {
       coinsNow: (b.asset_ids ?? []).length, budgetUsd: 0, perTradeUsd: Number(p.amount_usd ?? 0), coins: (b.asset_ids ?? []).length,
       takeProfitPct: p.take_profit_pct != null ? Number(p.take_profit_pct) : null, stopLossPct: Number(p.stop_loss_pct) > 0 ? Number(p.stop_loss_pct) : null };
   });
+  // AI bots (agents) running on paper.
+  const agents = await q<any>(`SELECT g.id, g.name, g.capital_usd, g.asset_ids,
+      COALESCE((SELECT SUM(realized_pnl) FROM orders o WHERE o.source='agent' AND o.source_ref=g.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '7 days'),0) AS pnl,
+      (SELECT COUNT(*)::int FROM orders o WHERE o.source='agent' AND o.source_ref=g.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '7 days') AS sells,
+      (SELECT COUNT(*)::int FROM orders o WHERE o.source='agent' AND o.source_ref=g.id::text AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.realized_pnl > 0 AND o.updated_at > now() - interval '7 days') AS wins
+    FROM agents g LEFT JOIN trading_accounts t ON t.id=g.account_id
+    WHERE g.user_id=$1 AND g.status IN ('running','paused','queued') AND (t.id IS NULL OR t.kind='paper' OR t.metadata->>'environment'='sandbox') ORDER BY g.created_at`, [userId]).catch(() => []);
+  for (const g of agents) items.push({ key: `agent:${g.id}`, kind: "agent", id: g.id, name: `${g.name} (AI bot)`, include: true, market: "mixed", paperPnl7d: r2(Number(g.pnl)), sells7d: g.sells, wins7d: g.wins,
+    coinsNow: (g.asset_ids ?? []).length, budgetUsd: 0, perTradeUsd: 0, coins: 0, takeProfitPct: null, stopLossPct: null, mode: "replace" });
   const au = await one<any>("SELECT active, real_money, max_capital_usd FROM auton_settings WHERE user_id=$1", [userId]).catch(() => null);
   if (au?.active && !au.real_money) {
     const s = await one<any>(`SELECT COALESCE(SUM(o.realized_pnl),0) AS pnl, COUNT(*)::int AS sells, COUNT(*) FILTER (WHERE o.realized_pnl > 0)::int AS wins FROM orders o
@@ -69,7 +80,9 @@ export async function readiness(userId: string) {
   if (!f.automated_real_money) blockers.push({ key: "auto_real", text: "Real-money bots are switched off", fix: "Turn on automated real-money trading (Real money switch, needs 2FA)", href: "/admin" });
   return {
     twoFactor: !!u?.totp_enabled, automatedRealMoney: !!f.automated_real_money, liveCrypto: !!f.live_crypto_trading, liveStocks: !!f.live_brokerage_trading,
-    stockAccount: stockAcct ? { id: stockAcct.id, label: stockAcct.label } : null, cryptoAccount: cryptoAcct ? { id: cryptoAcct.id, label: cryptoAcct.label } : null,
+    stockAccount: stockAcct ? { id: stockAcct.id as string, label: stockAcct.label as string, market: "stock" as const } : null, cryptoAccount: cryptoAcct ? { id: cryptoAcct.id as string, label: cryptoAcct.label as string, market: "crypto" as const } : null,
+    /** every real account you can pick, and which market it's for */
+    accounts: real.map((a) => ({ id: a.id, label: a.label, market: (a.kind === "brokerage" && !EXCHANGE_IDS.has(a.provider_id) ? "stock" : "crypto") as "stock" | "crypto" })),
     blockers,
     marketBlock: (m: JumpItem["market"]): string | null => {
       const needStock = m !== "crypto", needCrypto = m !== "stock";
@@ -124,6 +137,7 @@ export function buildPlan(items: JumpItem[], ans: Answers): JumpPlan {
     if (ans.stopLossPct) i.stopLossPct = ans.stopLossPct;
     else if (i.stopLossPct == null && i.kind !== "auton") i.stopLossPct = 5; // real money gets a safety stop unless you say otherwise
   }
+  for (const i of chosen) i.mode = i.kind === "bot" ? (ans.keepPaper ? "copy" : (i.mode ?? "replace")) : "replace";
   return { items: chosen, totalUsd: total, keepPaper: ans.keepPaper ?? false };
 }
 
@@ -170,7 +184,7 @@ export async function jumpInCommand(userId: string, text: string, conversationId
     message: [
       `🚀 **Jump in plan: ${money(plan.totalUsd)} of real money across ${inc.length} strateg${inc.length === 1 ? "y" : "ies"}.**`,
       ...inc.map((i) => `• ${i.name}: ${money(i.budgetUsd)}${i.kind === "bot" ? ` · ${money(i.perTradeUsd)} per trade on ${i.coins} coin${i.coins === 1 ? "" : "s"}` : i.kind === "auto" ? ` · ${money(i.perTradeUsd)} per trade` : " max capital"}${i.takeProfitPct ? ` · sells at +${i.takeProfitPct}%` : ""}${i.stopLossPct ? ` · stop-loss −${i.stopLossPct}%` : ""}`),
-      plan.keepPaper ? `Paper versions keep running alongside.` : `Paper versions will be paused (replaced by the real ones).`,
+      plan.keepPaper ? `Bots get a real-money copy; the paper versions keep running.` : `The original bots and AI switch to real money (replace). Pick "copy" on any bot to keep its paper version too.`,
       `Adjust anything below, then enter your 2FA code to go live. Nothing uses real money until you do.`,
     ].join("\n"),
   };
@@ -184,32 +198,50 @@ export async function executeJumpIn(userId: string, plan: JumpPlan, code: string
   if (rd.blockers.length) throw new HttpError(400, `Can't go live yet: ${rd.blockers.map((b) => `${b.text} (${b.fix})`).join("; ")}`);
   const { createBot, BotConfigSchema } = await import("./bots/service");
   const done: string[] = [], skipped: string[] = [];
+  const accountFor = (i: JumpItem) => {
+    if (i.accountId) return rd.accounts.find((a) => a.id === i.accountId) ?? null; // only your own real accounts
+    return i.market === "stock" ? rd.stockAccount : i.market === "crypto" ? rd.cryptoAccount : (rd.cryptoAccount ?? rd.stockAccount);
+  };
   for (const i of plan.items.filter((x) => x.include && x.budgetUsd > 0)) {
-    const block = rd.marketBlock(i.market);
+    const acct = accountFor(i);
+    if (i.accountId && !acct) { skipped.push(`${i.name}: that account isn't one of your real accounts`); continue; }
+    const block = i.accountId ? (acct!.market === "stock" ? (rd.liveStocks ? null : "Real stock trading is switched off (Real money switch)") : (rd.liveCrypto ? null : "Real crypto trading is switched off (Real money switch)")) : rd.marketBlock(i.market);
     if (block) { skipped.push(`${i.name}: ${block}`); continue; }
     if (i.kind === "bot" && i.id) {
       const b = await one<any>("SELECT * FROM trading_bots WHERE id=$1 AND user_id=$2", [i.id, userId]);
       if (!b) { skipped.push(`${i.name}: not found`); continue; }
-      const acct = i.market === "stock" ? rd.stockAccount : rd.cryptoAccount;
       const params = { ...(b.params ?? {}), amount_usd: i.perTradeUsd, ...(i.takeProfitPct ? { take_profit_pct: i.takeProfitPct } : {}), ...(i.stopLossPct ? { stop_loss_pct: i.stopLossPct } : {}) };
-      const real = await createBot(userId, BotConfigSchema.parse({
-        minLiquidityUsd: Number(b.min_liquidity_usd ?? 0), maxSlippageBps: Number(b.max_slippage_bps ?? 100), maxPriceDeviationPct: Number(b.max_price_deviation_pct ?? 5), allowRisky: b.allow_risky ?? undefined,
-        name: `${b.name} · REAL`.slice(0, 80), description: `Real-money copy of ${b.name} (Jump in)`, strategyId: b.strategy_id, params, assetIds: (b.asset_ids ?? []).slice(0, Math.max(1, i.coins)),
-        markets: b.markets ?? [], accountId: acct?.id, isPaper: false, maxPositionUsd: Math.max(i.perTradeUsd, Math.min(i.budgetUsd, i.perTradeUsd * 2)), schedule: b.schedule ?? "every_1m",
-        approvalRequired: false, start: true, createdFromPrompt: "Jump in",
-      }), "user");
-      await q("UPDATE trading_bots SET jumped_from=$2 WHERE id=$1", [real.id, b.id]);
-      if (!plan.keepPaper) await q("UPDATE trading_bots SET status='paused' WHERE id=$1 AND status='running'", [b.id]);
-      done.push(`${real.name}: ${money(i.perTradeUsd)} per trade on ${Math.min(i.coins, (b.asset_ids ?? []).length)} coin(s), budget ${money(i.budgetUsd)}`);
+      const assets = (b.asset_ids ?? []).slice(0, Math.max(1, i.coins));
+      const maxPos = Math.max(i.perTradeUsd, Math.min(i.budgetUsd, i.perTradeUsd * 2));
+      if ((i.mode ?? (plan.keepPaper ? "copy" : "replace")) === "replace") {
+        // The original bot itself switches to real money (same name, same history), on the account you picked.
+        await q(`UPDATE trading_bots SET account_id=$3, is_paper=false, params=$4, asset_ids=$5, max_position_usd=$6, jumped_from=id, state='{}'::jsonb, updated_at=now() WHERE id=$1 AND user_id=$2`,
+          [b.id, userId, acct!.id, JSON.stringify(params), assets, maxPos]);
+        await q("INSERT INTO bot_activity_logs (bot_id, level, message) VALUES ($1,'control',$2)", [b.id, `Jump in: switched from paper to REAL money on ${acct!.label} — ${money(i.perTradeUsd)} per trade, ${assets.length} coin(s), budget ${money(i.budgetUsd)}`]);
+        if (b.status !== "running") { const { setBotStatus } = await import("./bots/runner"); await setBotStatus(userId, b.id, "start", "user").catch(() => {}); }
+        done.push(`${b.name} now trades REAL money on ${acct!.label}: ${money(i.perTradeUsd)} per trade on ${assets.length} coin(s), budget ${money(i.budgetUsd)}`);
+      } else {
+        const real = await createBot(userId, BotConfigSchema.parse({
+          minLiquidityUsd: Number(b.min_liquidity_usd ?? 0), maxSlippageBps: Number(b.max_slippage_bps ?? 100), maxPriceDeviationPct: Number(b.max_price_deviation_pct ?? 5), allowRisky: b.allow_risky ?? undefined,
+          name: `${b.name} · REAL`.slice(0, 80), description: `Real-money copy of ${b.name} (Jump in)`, strategyId: b.strategy_id, params, assetIds: assets,
+          markets: b.markets ?? [], accountId: acct!.id, isPaper: false, maxPositionUsd: maxPos, schedule: b.schedule ?? "every_1m",
+          approvalRequired: false, start: true, createdFromPrompt: "Jump in",
+        }), "user");
+        await q("UPDATE trading_bots SET jumped_from=$2 WHERE id=$1", [real.id, b.id]);
+        done.push(`${real.name} (copy, paper keeps running) on ${acct!.label}: ${money(i.perTradeUsd)} per trade on ${assets.length} coin(s), budget ${money(i.budgetUsd)}`);
+      }
+    } else if (i.kind === "agent" && i.id) {
+      const g = await one<any>("UPDATE agents SET account_id=$3, capital_usd=$4, updated_at=now() WHERE id=$1 AND user_id=$2 RETURNING name", [i.id, userId, acct!.id, i.budgetUsd]).catch(() => null);
+      if (!g) { skipped.push(`${i.name}: not found`); continue; }
+      done.push(`AI bot ${g.name} now trades REAL money on ${acct!.label} with ${money(i.budgetUsd)} capital`);
     } else if (i.kind === "auton") {
       const { setAuton } = await import("./auton/engine");
       await setAuton(userId, { realMoney: true, maxCapitalUsd: i.budgetUsd, active: true });
       done.push(`Auton now trades real money, up to ${money(i.budgetUsd)}`);
     } else if (i.kind === "auto") {
       const { saveSettings } = await import("./auto/engine");
-      const acct = rd.cryptoAccount ?? rd.stockAccount;
       await saveSettings(userId, { enabled: true, accountId: acct?.id ?? null, tradeUsd: i.perTradeUsd, maxDailyUsd: i.budgetUsd, ...(i.takeProfitPct ? { takeProfitPct: i.takeProfitPct } : {}), ...(i.stopLossPct ? { stopLossPct: i.stopLossPct } : {}) });
-      done.push(`Modo / auto trading now uses your real account: ${money(i.perTradeUsd)} per trade, up to ${money(i.budgetUsd)} a day`);
+      done.push(`Modo / auto trading now uses ${acct?.label ?? "your real account"}: ${money(i.perTradeUsd)} per trade, up to ${money(i.budgetUsd)} a day`);
     }
   }
   await q("UPDATE jump_in_sessions SET status='done', result=$2, updated_at=now() WHERE user_id=$1 AND status IN ('asking','planned')", [userId, JSON.stringify({ done, skipped })]);

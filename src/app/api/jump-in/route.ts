@@ -15,7 +15,7 @@ export const GET = route(async () => {
 });
 
 const Item = z.object({
-  key: z.string(), kind: z.enum(["bot", "auton", "auto"]), id: z.string().uuid().nullable(), name: z.string().max(120), include: z.boolean(),
+  key: z.string(), kind: z.enum(["bot", "agent", "auton", "auto"]), accountId: z.string().uuid().nullable().optional(), mode: z.enum(["replace", "copy"]).optional(), id: z.string().uuid().nullable(), name: z.string().max(120), include: z.boolean(),
   market: z.enum(["crypto", "stock", "mixed"]), paperPnl7d: z.number(), sells7d: z.number(), wins7d: z.number(), coinsNow: z.number(),
   budgetUsd: z.number().min(0).max(1e9), perTradeUsd: z.number().min(0).max(1e8), coins: z.number().int().min(0).max(1000),
   takeProfitPct: z.number().min(0).max(1000).nullable(), stopLossPct: z.number().min(0).max(100).nullable(),

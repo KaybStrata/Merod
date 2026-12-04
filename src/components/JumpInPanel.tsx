@@ -5,7 +5,7 @@ import { Rocket, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { cx, useToast } from "@/components/ui";
 
-type Item = { key: string; kind: "bot" | "auton" | "auto"; id: string | null; name: string; include: boolean; market: "crypto" | "stock" | "mixed"; paperPnl7d: number; sells7d: number; wins7d: number; coinsNow: number; budgetUsd: number; perTradeUsd: number; coins: number; takeProfitPct: number | null; stopLossPct: number | null };
+type Item = { key: string; kind: "bot" | "agent" | "auton" | "auto"; id: string | null; accountId?: string | null; mode?: "replace" | "copy"; name: string; include: boolean; market: "crypto" | "stock" | "mixed"; paperPnl7d: number; sells7d: number; wins7d: number; coinsNow: number; budgetUsd: number; perTradeUsd: number; coins: number; takeProfitPct: number | null; stopLossPct: number | null };
 type Plan = { items: Item[]; totalUsd: number; keepPaper: boolean };
 const money = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
@@ -42,7 +42,7 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
   return (
     <div className={cx("rounded-xl border border-warn/40 bg-warn-soft/20 p-3 text-[12.5px]", className)}>
       <div className="flex items-center gap-2 font-semibold"><Rocket className="size-4 text-warn" /> Jump in · paper → 💵 real money</div>
-      <p className="mt-1 text-[11.5px] text-muted">Same strategies, real money. Change any number, untick what you don&apos;t want, then confirm with 2FA. Paper results don&apos;t guarantee real ones: real fills can be worse, especially on small coins.</p>
+      <p className="mt-1 text-[11.5px] text-muted">Every bot and AI that trades on paper is listed. For each one, choose whether it goes real, how much real money it gets, which real account it uses, and whether the bot itself switches to real (replace) or a real copy runs next to the paper one. Then confirm with 2FA. Paper results don&apos;t guarantee real ones: real fills can be worse, especially on small coins.</p>
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5">Total real money <input inputMode="decimal" className={num} defaultValue={plan.totalUsd || ""} placeholder="500" onBlur={(e) => spread(Number(e.target.value) || 0)} /></label>
@@ -50,8 +50,8 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
       </div>
 
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[640px] border-separate border-spacing-y-1 text-[12px]">
-          <thead><tr className="text-left text-[10.5px] text-faint"><th></th><th>Strategy</th><th>Paper, 7 days (sold)</th><th>Real $</th><th>$ / trade</th><th>Coins</th><th>% per loop</th><th>Stop-loss %</th></tr></thead>
+        <table className="w-full min-w-[900px] border-separate border-spacing-y-1 text-[12px]">
+          <thead><tr className="text-left text-[10.5px] text-faint"><th></th><th>Bot / AI</th><th>Paper, 7 days (sold)</th><th>Real $</th><th>Real account</th><th>Paper version</th><th>$ / trade</th><th>Coins</th><th>% per loop</th><th>Stop-loss %</th></tr></thead>
           <tbody>
             {plan.items.map((i) => {
               const issue = marketIssue(i.market);
@@ -61,10 +61,25 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
                   <td className="pr-2"><div className="font-medium">{i.name}</div><div className="text-[10.5px] text-faint">{i.market === "stock" ? "stocks" : i.market === "crypto" ? "crypto" : "crypto + stocks"}{issue && i.include ? <span className="text-warn"> · {issue}</span> : null}</div></td>
                   <td className={cx("num", i.paperPnl7d > 0 ? "text-up" : i.paperPnl7d < 0 ? "text-down" : "text-muted")}>{i.sells7d ? `${i.paperPnl7d >= 0 ? "+" : ""}${money(i.paperPnl7d)} · ${i.wins7d}/${i.sells7d} won` : "no sells yet"}</td>
                   <td><input inputMode="decimal" className={num} value={i.budgetUsd || ""} onChange={(e) => set(i.key, { budgetUsd: Number(e.target.value) || 0 })} /></td>
-                  <td>{i.kind === "auton" ? <span className="text-[11px] text-faint">Auton decides</span> : <input inputMode="decimal" className={num} value={i.perTradeUsd || ""} onChange={(e) => set(i.key, { perTradeUsd: Number(e.target.value) || 0 })} />}</td>
+                  <td>{i.kind === "auton" ? <span className="text-[11px] text-faint">your real accounts</span> : (() => {
+                    const opts = (rd?.accounts ?? []).filter((a: any) => i.market === "mixed" || a.market === i.market);
+                    return opts.length ? (
+                      <select value={i.accountId ?? ""} onChange={(e) => set(i.key, { accountId: e.target.value || null })} className="max-w-36 rounded-md border border-line bg-bg-2 px-1 py-0.5 text-[11.5px]" title="Which real account this one trades from">
+                        <option value="">Auto (best match)</option>
+                        {opts.map((a: any) => <option key={a.id} value={a.id}>{a.label} · {a.market}</option>)}
+                      </select>
+                    ) : <span className="text-[11px] text-warn">none connected</span>;
+                  })()}</td>
+                  <td>{i.kind === "bot" ? (
+                    <select value={i.mode ?? "replace"} onChange={(e) => set(i.key, { mode: e.target.value as "replace" | "copy" })} className="rounded-md border border-line bg-bg-2 px-1 py-0.5 text-[11.5px]"
+                      title="Replace: this bot itself switches to real money. Copy: a real copy runs and the paper bot keeps going.">
+                      <option value="replace">Replace (bot goes real)</option><option value="copy">Copy (keep paper too)</option>
+                    </select>
+                  ) : <span className="text-[11px] text-faint">switches to real</span>}</td>
+                  <td>{i.kind === "auton" || i.kind === "agent" ? <span className="text-[11px] text-faint">Auton decides</span> : <input inputMode="decimal" className={num} value={i.perTradeUsd || ""} onChange={(e) => set(i.key, { perTradeUsd: Number(e.target.value) || 0 })} />}</td>
                   <td>{i.kind === "bot" ? <input inputMode="numeric" className={cx(num, "w-14")} value={i.coins || ""} onChange={(e) => set(i.key, { coins: Math.max(1, Math.min(i.coinsNow || 1, Number(e.target.value) || 1)) })} title={`Up to ${i.coinsNow} (the coins this bot trades now)`} /> : <span className="text-[11px] text-faint">—</span>}</td>
-                  <td>{i.kind === "auton" ? <span className="text-[11px] text-faint">—</span> : <input inputMode="decimal" className={cx(num, "w-14")} value={i.takeProfitPct ?? ""} onChange={(e) => set(i.key, { takeProfitPct: e.target.value === "" ? null : Number(e.target.value) })} />}</td>
-                  <td>{i.kind === "auton" ? <span className="text-[11px] text-faint">—</span> : <input inputMode="decimal" className={cx(num, "w-14")} value={i.stopLossPct ?? ""} onChange={(e) => set(i.key, { stopLossPct: e.target.value === "" ? null : Number(e.target.value) })} />}</td>
+                  <td>{i.kind === "auton" || i.kind === "agent" ? <span className="text-[11px] text-faint">—</span> : <input inputMode="decimal" className={cx(num, "w-14")} value={i.takeProfitPct ?? ""} onChange={(e) => set(i.key, { takeProfitPct: e.target.value === "" ? null : Number(e.target.value) })} />}</td>
+                  <td>{i.kind === "auton" || i.kind === "agent" ? <span className="text-[11px] text-faint">—</span> : <input inputMode="decimal" className={cx(num, "w-14")} value={i.stopLossPct ?? ""} onChange={(e) => set(i.key, { stopLossPct: e.target.value === "" ? null : Number(e.target.value) })} />}</td>
                 </tr>
               );
             })}
@@ -74,7 +89,10 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
 
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[12px]">
         <span>Total: <b className="num">{money(total)}</b> real money across {inc.length} strateg{inc.length === 1 ? "y" : "ies"}</span>
-        <label className="flex items-center gap-1.5 text-muted"><input type="checkbox" checked={plan.keepPaper} onChange={(e) => setPlan({ ...plan, keepPaper: e.target.checked })} /> Keep paper versions running too (otherwise they pause)</label>
+        <span className="flex items-center gap-2 text-muted">All bots:
+          <button onClick={() => setPlan({ ...plan, keepPaper: false, items: plan.items.map((i) => (i.kind === "bot" ? { ...i, mode: "replace" } : i)) })} className="rounded-md border border-line px-1.5 py-0.5 text-[11px] hover:text-text">Replace</button>
+          <button onClick={() => setPlan({ ...plan, keepPaper: true, items: plan.items.map((i) => (i.kind === "bot" ? { ...i, mode: "copy" } : i)) })} className="rounded-md border border-line px-1.5 py-0.5 text-[11px] hover:text-text">Copy (keep paper)</button>
+        </span>
       </div>
 
       {rd && (
