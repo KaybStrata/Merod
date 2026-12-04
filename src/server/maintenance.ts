@@ -151,6 +151,27 @@ export async function auditPaper() {
       const fb = await one<any>(`SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE (data->>'fallback')::boolean)::int AS fb FROM audit_logs WHERE user_id=$1 AND action='ai.prompt' AND created_at > now() - interval '24 hours'`, [u.id]);
       console.warn(`[audit] owner AI: claude=${ai.claude} chatgpt=${ai.chatgpt}; prompts 24h=${fb?.n ?? 0}, answered without the outside AI=${fb?.fb ?? 0}`);
     } catch (e: any) { console.warn(`[audit] owner AI check failed: ${String(e?.message ?? e).slice(0, 120)}`); }
+    // What migration 081 restored, per coin: how far the restored price is from the coin's 15-day typical price.
+    const restored = await q<any>(
+      `WITH med AS (SELECT asset_id, percentile_cont(0.5) WITHIN GROUP (ORDER BY close) AS m FROM price_bars WHERE timeframe='1h' AND ts > now() - interval '15 days' GROUP BY asset_id)
+       SELECT a.symbol, o.side, COUNT(*)::int AS n, SUM(o.realized_pnl) AS pnl,
+              SUM(o.filled_quantity * (o.avg_fill_price - (e->>'fair_price')::numeric)) AS dollars,
+              MIN(o.avg_fill_price / NULLIF(med.m, 0)) AS rmin, MAX(o.avg_fill_price / NULLIF(med.m, 0)) AS rmax, MAX(med.m) AS typical
+         FROM orders o JOIN assets a ON a.id=o.asset_id LEFT JOIN med ON med.asset_id=o.asset_id
+         CROSS JOIN LATERAL (SELECT e FROM jsonb_array_elements(o.checks) e WHERE e->>'name'='price_correction_reverted' AND e->>'reason'='real price before a crash' LIMIT 1) x
+        WHERE o.user_id=$1 AND o.is_paper GROUP BY a.symbol, o.side ORDER BY abs(SUM(o.filled_quantity * (o.avg_fill_price - (e->>'fair_price')::numeric))) DESC LIMIT 25`, [u.id]).catch((e) => { console.warn(`[audit] 081 list failed: ${e.message}`); return []; });
+    for (const r of restored) console.warn(`[audit] 081 restored ${r.symbol} ${r.side} ×${r.n}: dollars ${Number(r.dollars).toFixed(2)}, pnl now ${Number(r.pnl).toFixed(2)}, price/typical ${Number(r.rmin).toPrecision(3)}..${Number(r.rmax).toPrecision(3)} (typical ${Number(r.typical).toPrecision(4)})`);
+    // Cash check per paper account (to find which one is off).
+    const per = await q<any>(
+      `WITH acct AS (SELECT id, cash_balance, COALESCE((metadata->>'starting_balance')::numeric, 100000) AS start FROM trading_accounts WHERE user_id=$1 AND kind='paper'),
+            lr AS (SELECT DISTINCT ON (account_id) account_id, amount_usd, created_at FROM transactions WHERE user_id=$1 AND kind='reset' ORDER BY account_id, created_at DESC)
+       SELECT a.id, a.cash_balance, COALESCE(lr.amount_usd, a.start)
+              + COALESCE((SELECT SUM(t.amount_usd) FROM transactions t WHERE t.account_id=a.id AND t.status='confirmed' AND t.kind IN ('deposit','withdrawal','transfer','fee') AND (lr.created_at IS NULL OR t.created_at > lr.created_at)),0)
+              + COALESCE((SELECT SUM(CASE WHEN o.side='sell' THEN x.quantity*x.price ELSE -x.quantity*x.price END - x.fee_usd) FROM executions x JOIN orders o ON o.id=x.order_id WHERE o.account_id=a.id AND (lr.created_at IS NULL OR x.executed_at > lr.created_at)),0) AS rebuilt,
+              (SELECT COALESCE(SUM(platform_fee_usd),0) FROM orders WHERE account_id=a.id) AS pfees,
+              (SELECT COALESCE(SUM(amount_usd),0) FROM transactions WHERE account_id=a.id AND kind='fee') AS fee_tx
+         FROM acct a LEFT JOIN lr ON lr.account_id=a.id`, [u.id]);
+    for (const r of per) console.warn(`[audit] cash per account ${String(r.id).slice(0, 8)}: stored ${Number(r.cash_balance).toFixed(2)} rebuilt ${Number(r.rebuilt).toFixed(2)} diff ${(Number(r.cash_balance) - Number(r.rebuilt)).toFixed(2)} · platform fees on orders ${Number(r.pfees).toFixed(2)} vs fee records ${Number(r.fee_tx).toFixed(2)}`);
     // Where the week's losses came from: the 8 worst hours, with coins, sources and whether a price correction touched them.
     const hours = await q<any>(
       `SELECT date_trunc('hour', o.updated_at) AS h, COUNT(*)::int AS n, SUM(o.realized_pnl) AS pnl,
