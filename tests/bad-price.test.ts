@@ -139,3 +139,34 @@ test("Migration 080: a young coin (14 hours old) sold at a bad tick is re-priced
   await q(readFileSync("migrations/080_replay_bad_price_young_coins.sql", "utf8"));
   assert.ok(Math.abs(Number((await one<any>("SELECT realized_pnl FROM orders WHERE id=$1", [sell]))!.realized_pnl)) < 0.01, "fake $1.2M profit on a young coin removed");
 });
+
+test("Migration 081: a crashed coin's real pre-crash sale (wrongly corrected) is restored; MU's real bad tick stays corrected", async () => {
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const cash = async () => Number((await one<any>("SELECT cash_balance FROM trading_accounts WHERE id=$1", [acct.id]))!.cash_balance);
+  const mk = async (sym: string, last: number) => (await one<any>(`INSERT INTO assets (symbol, name, asset_class, venue, identifier, last_price, price_source, tradability) VALUES ($1,$1,'crypto','solana',$2,$3,'dexscreener','paper_tradable') RETURNING id`, [sym, `${sym}${randomUUID().slice(0, 8)}`, last]))!.id as string;
+  const fill = async (asset: string, side: string, qty: number, px: number, pnl: number, hAgo: number, orig?: number) => {
+    const checks = orig ? JSON.stringify([{ name: "price_corrected", ok: true, original_price: orig, fair_price: px }]) : "[]";
+    const o = (await one<any>(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl, checks, created_at, updated_at)
+       VALUES ($1,$2,$3,'paper',$4,'copy',$5,'market',$6,true,'filled',$6,$7,$8,$9::jsonb, now() - make_interval(hours => $10), now() - make_interval(hours => $10)) RETURNING id`, [u, acct.id, asset, randomUUID(), side, qty, px, pnl, checks, hAgo]))!;
+    await q("INSERT INTO executions (order_id, provider_fill_id, quantity, price, fee_usd, executed_at) VALUES ($1,$2,$3,$4,0, now() - make_interval(hours => $5))", [o.id, `f-${o.id}`, qty, px, hAgo]);
+    return o.id as string;
+  };
+  // SCAM: copies bought 20M at $0.00007 ($1,400) three times that morning; the sale at $0.00007 was "corrected" to the
+  // crashed $1.5e-10, showing a fake −$1,400 loss.
+  const scam = await mk("SCAMX", 1.5e-10);
+  for (const h of [30, 29, 28]) await fill(scam, "buy", 20_000_000, 0.00007, 0, h);
+  const sell = await fill(scam, "sell", 60_000_000, 1.5e-10, -4200, 27, 0.00007);
+  // MU: real price $730 (candles + fills before), a sale at $25M was rightly corrected to $745.
+  const mu = await mk("MUX2", 730);
+  await q(`INSERT INTO price_bars (asset_id, timeframe, ts, open, high, low, close, volume, source) SELECT $1,'1h', date_trunc('hour', now()) - make_interval(hours => h), 730,730,730,730,0,'dexscreener' FROM generate_series(0, 48) h`, [mu]);
+  for (const h of [30, 29, 28]) await fill(mu, "buy", 0.01, 730, 0, h);
+  const muSell = await fill(mu, "sell", 0.03, 745, 0.45, 27, 25_000_000);
+  const c0 = await cash();
+  await q(readFileSync("migrations/081_undo_wrong_corrections_on_crashed_coins.sql", "utf8"));
+  const s = (await one<any>("SELECT avg_fill_price, realized_pnl FROM orders WHERE id=$1", [sell]))!;
+  assert.equal(Number(s.avg_fill_price), 0.00007, "real pre-crash price restored");
+  assert.ok(Math.abs(Number(s.realized_pnl)) < 0.01, `fake −$4,200 loss gone, now ${s.realized_pnl}`);
+  assert.ok(Math.abs((await cash()) - c0 - 4200) < 0.01, "the $4,200 comes back to paper cash");
+  assert.equal(Number((await one<any>("SELECT avg_fill_price FROM orders WHERE id=$1", [muSell]))!.avg_fill_price), 745, "MU bad tick stays corrected");
+});
