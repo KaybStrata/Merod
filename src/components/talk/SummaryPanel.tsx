@@ -21,7 +21,7 @@ function Lines({ text, compact }: { text: string; compact?: boolean }) {
 
 /**
  * Talk sidebar: a live summary of everything in Merod (money, switches, trades, bots, AI bots, Auton, auto switches,
- * Mimic, skills/rules, schedules, e-wallets, alerts, Momo, learning, Map, funding, needs attention). Pick a window;
+ * Mimic, skills/rules, schedules, e-wallets, alerts, Tomo, learning, Map, funding, needs attention). Pick a window;
  * it refreshes every minute and on new trades. Expand for the full view.
  */
 export function SummaryPanel({ className }: { className?: string }) {

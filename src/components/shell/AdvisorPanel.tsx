@@ -61,19 +61,19 @@ export function droppedLinks(e: React.DragEvent): string | null {
   return links.length ? links.slice(0, 5).join(" ") : null;
 }
 
-/** "Train Momo": paste or drop any link (YouTube, news, strategy page); add words like "and train my bots on it". */
-function MomoTrain({ busy, onTeach, big }: { busy: boolean; onTeach: (t: string) => void; big?: boolean }) {
+/** "Train Tomo": paste or drop any link (YouTube, news, strategy page); add words like "and train my bots on it". */
+function TomoTrain({ busy, onTeach, big }: { busy: boolean; onTeach: (t: string) => void; big?: boolean }) {
   const [v, setV] = useState("");
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (v.trim()) { onTeach(v.trim()); setV(""); } }} className="flex items-center gap-1">
-      <input value={v} onChange={(e) => setV(e.target.value)} placeholder={big ? "Train Momo: paste or drop a link (YouTube, news…) + optional “train my bots on it”" : "Train Momo: paste or drop a link"}
+      <input value={v} onChange={(e) => setV(e.target.value)} placeholder={big ? "Train Tomo: paste or drop a link (YouTube, news…) + optional “train my bots on it”" : "Train Tomo: paste or drop a link"}
         className={cx("min-w-0 flex-1 rounded-md border border-line bg-bg-2 px-2 outline-none focus:border-accent/60", big ? "py-1.5 text-[12.5px]" : "py-1 text-[11px]")} />
       <button disabled={busy || !v.trim()} className={cx("shrink-0 rounded-md bg-grad px-2 font-semibold text-bg disabled:opacity-50", big ? "py-1.5 text-[12px]" : "py-1 text-[10.5px]")}>{busy ? <Loader2 className="size-3 animate-spin" /> : "Learn"}</button>
     </form>
   );
 }
 
-/** Left sidebar section: Momo (the Advisor) on/off switch, status and the newest suggestions. */
+/** Left sidebar section: Tomo (the Advisor) on/off switch, status and the newest suggestions. */
 export function AdvisorPanel({ className, onOpenAll }: { className?: string; onOpenAll?: () => void }) {
   const toast = useToast();
   const { data, refresh } = useApi<any>("/api/advisor?limit=20", { refreshMs: 30_000 });
@@ -97,11 +97,11 @@ export function AdvisorPanel({ className, onOpenAll }: { className?: string; onO
     try {
       const r = await api("/api/momo/learn", { method: "POST", json: { text } });
       setLearned(r.summary); setPop(true); await refresh(); advisorChanged();
-      toast("Momo learned from it", "up");
+      toast("Tomo learned from it", "up");
     } catch (e: any) { toast(e.message, "down"); } finally { setTeaching(false); }
   }
   async function setOn(v: boolean) {
-    try { await api("/api/advisor", { method: "POST", json: { active: v } }); if (v) await api("/api/advisor/run", { method: "POST" }).catch(() => {}); await refresh(); advisorChanged(); toast(v ? "Momo on: it keeps analysing until you turn it off" : "Momo off", "up"); }
+    try { await api("/api/advisor", { method: "POST", json: { active: v } }); if (v) await api("/api/advisor/run", { method: "POST" }).catch(() => {}); await refresh(); advisorChanged(); toast(v ? "Tomo on: it keeps analysing until you turn it off" : "Tomo off", "up"); }
     catch (e: any) { toast(e.message, "down"); }
   }
   return (
@@ -111,12 +111,12 @@ export function AdvisorPanel({ className, onOpenAll }: { className?: string; onO
       <div className="flex items-center gap-1.5">
         <button onClick={toggleOpen} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] font-semibold" aria-expanded={open}>
           {open ? <ChevronDown className="size-3 text-faint" /> : <ChevronRight className="size-3 text-faint" />}
-          <Lightbulb className={cx("size-3.5", on ? "text-accent-2" : "text-faint")} />Momo
+          <Lightbulb className={cx("size-3.5", on ? "text-accent-2" : "text-faint")} />Tomo
           {on && tips.length > 0 && <span className="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent-2">{tips.length}</span>}
         </button>
-        <button onClick={() => setPop((v) => !v)} title="Open Momo in a big panel (every suggestion, fully explained)" aria-label="Expand Momo"
+        <button onClick={() => setPop((v) => !v)} title="Open Tomo in a big panel (every suggestion, fully explained)" aria-label="Expand Tomo"
           className={cx("rounded-md p-1 hover:bg-panel-2", pop ? "text-accent-2" : "text-faint hover:text-text")}><Maximize2 className="size-3.5" /></button>
-        <button role="switch" aria-checked={on} aria-label="Momo on/off" onClick={() => setOn(!on)} title={on ? "Advisor is on: analysing markets and your trading continuously. Click to turn off." : "Turn on: Merod continuously analyses coin/stock data and your trades, bots, agents and prompts, and suggests improvements."}
+        <button role="switch" aria-checked={on} aria-label="Tomo on/off" onClick={() => setOn(!on)} title={on ? "Advisor is on: analysing markets and your trading continuously. Click to turn off." : "Turn on: Merod continuously analyses coin/stock data and your trades, bots, agents and prompts, and suggests improvements."}
           className={cx("relative h-4 w-7 shrink-0 rounded-full transition-colors", on ? "bg-accent" : "bg-panel-2 ring-1 ring-line")}>
           <span className={cx("absolute top-0.5 size-3 rounded-full bg-white transition-all", on ? "left-3.5" : "left-0.5")} />
         </button>
@@ -125,7 +125,7 @@ export function AdvisorPanel({ className, onOpenAll }: { className?: string; onO
         <div className="mt-1.5 space-y-1">
           <div className="px-0.5 text-[10.5px] text-faint">{on ? `Watching markets + your trading · every ${everyLabel(s.every_sec ?? (s.every_min ?? 10) * 60)}${s.last_run_at ? ` · checked ${ago(s.last_run_at)}` : ""}` : "Off. Turn on for continuous suggestions on coins, stocks, trades, bots, agents and prompts."}</div>
           {on && !tips.length && <div className="px-0.5 py-1 text-[11px] text-muted">No suggestions right now. You'll see them here as soon as there's something worth doing.</div>}
-          <MomoTrain busy={teaching} onTeach={teach} />
+          <TomoTrain busy={teaching} onTeach={teach} />
           {tips.slice(0, 3).map((t) => <TipRow key={t.id} t={t} onDone={refresh} compact />)}
           {onOpenAll
             ? <button onClick={onOpenAll} className="block px-0.5 pt-0.5 text-left text-[11px] text-accent-2 hover:underline">{tips.length > 3 ? `See all ${tips.length} suggestions →` : "Advisor settings & history →"}</button>
@@ -139,14 +139,14 @@ export function AdvisorPanel({ className, onOpenAll }: { className?: string; onO
             <div className="flex items-center gap-2 border-b border-line px-4 py-3">
               <Lightbulb className={cx("size-4", on ? "text-accent-2" : "text-faint")} />
               <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-semibold">Momo <span className="font-normal text-muted">· {tips.length} suggestion{tips.length === 1 ? "" : "s"}</span></div>
+                <div className="text-[14px] font-semibold">Tomo <span className="font-normal text-muted">· {tips.length} suggestion{tips.length === 1 ? "" : "s"}</span></div>
                 <div className="text-[11px] text-faint">{on ? `Watching markets + your trading · every ${everyLabel(s.every_sec ?? (s.every_min ?? 10) * 60)}${s.last_run_at ? ` · checked ${ago(s.last_run_at)}` : ""}` : "Off: turn it on with the switch in the sidebar."}</div>
               </div>
               {onOpenAll && <button onClick={() => { setPop(false); onOpenAll(); }} className="text-[11.5px] text-accent-2 hover:underline">Settings & history</button>}
               <button onClick={() => setPop(false)} className="rounded-md p-1 text-faint hover:text-text" aria-label="Close"><X className="size-4" /></button>
             </div>
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-              <MomoTrain busy={teaching} onTeach={teach} big />
+              <TomoTrain busy={teaching} onTeach={teach} big />
               {learned && <pre className="whitespace-pre-wrap rounded-lg border border-accent/30 bg-accent/5 p-2.5 font-sans text-[12px] leading-relaxed text-text">{learned}</pre>}
               {tips.map((t) => <TipRow key={t.id} t={t} onDone={refresh} />)}
               {!tips.length && <p className="p-2 text-[12.5px] text-muted">{on ? "No suggestions right now. New ones appear here as markets move and you trade." : "Turn the Advisor on to get continuous suggestions."}</p>}

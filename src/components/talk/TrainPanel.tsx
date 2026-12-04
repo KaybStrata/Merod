@@ -3,20 +3,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { GraduationCap, Paperclip, X, Loader2, Link2, ListChecks } from "lucide-react";
 import { api, useApi } from "@/lib/api";
 import { cx, useToast } from "@/components/ui";
+import { AdvisorPanel } from "@/components/shell/AdvisorPanel";
 
 type Target = "everything" | "bots" | "auton" | "momo" | "skill" | "pick";
 const TARGETS: { id: Target; label: string; hint: string }[] = [
-  { id: "everything", label: "Everything", hint: "Every AI (Modo, ChatGPT, Claude, Momo), all bots & AI bots, and Auton" },
+  { id: "everything", label: "Everything", hint: "Every AI (Modo, ChatGPT, Claude, Tomo), all bots & AI bots, and Auton" },
   { id: "bots", label: "All bots & AIs", hint: "Every bot and AI bot gets the lessons and their numbers (stop-loss, take-profit, dip, $ per trade)" },
   { id: "pick", label: "Pick bots / AIs", hint: "Only the ones you tick below" },
   { id: "auton", label: "Auton", hint: "Auton takes the lessons as goals and focuses on the coins/stocks named" },
-  { id: "momo", label: "Momo", hint: "The Advisor studies it and gives you tips from it" },
+  { id: "momo", label: "Tips only", hint: "Tomo studies it and only gives you tips from it (nothing else changes)" },
   { id: "skill", label: "Make a skill", hint: "Turns the lessons into a skill (rules Merod enforces)" },
 ];
 
 /**
  * Train: paste links from anywhere (YouTube especially) and drop files to teach Merod's trading — everything, all bots &
- * AIs, Auton, Momo, a new skill, or just the bots / AIs you pick. The chatbot repeats back what it learned and what it saved
+ * AIs, Auton, Tomo, a new skill, or just the bots / AIs you pick. The chatbot repeats back what it learned and what it saved
  * and changed, here and in your Talk conversation.
  */
 export function TrainPanel() {
@@ -78,8 +79,8 @@ export function TrainPanel() {
 
   return (
     <div className="h-full overflow-y-auto p-3 text-[12.5px]">
-      <div className="flex items-center gap-2 text-[13.5px] font-semibold"><GraduationCap className="size-4 text-accent-2" /> Train Merod</div>
-      <p className="mt-0.5 text-[11.5px] text-muted">Paste links from anywhere (YouTube videos, articles, X posts, strategy pages) or drop files (PDF, text, CSV, pictures, videos). Merod reads them, saves the lessons and puts them to work, then tells you exactly what it learned and changed.</p>
+      <div className="flex items-center gap-2 text-[13.5px] font-semibold"><GraduationCap className="size-4 text-accent-2" /> Tomo · train &amp; advise</div>
+      <p className="mt-0.5 text-[11.5px] text-muted">Give Tomo links from anywhere (YouTube videos, articles, X posts, strategy pages) or files (PDF, text, CSV, pictures). Tomo studies them, and what it learns goes live behind the scenes: your bots (new ones too), Auton and every AI use it, and Tomo turns it into tips below. Works free with Merod&apos;s own reader; Claude/ChatGPT read deeper when they have credits.</p>
 
       <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files); const t = e.dataTransfer.getData("text"); if (t) setText((x) => `${x}${x ? "\n" : ""}${t}`); }}
@@ -168,6 +169,11 @@ export function TrainPanel() {
           <div className="mt-1.5 text-[10.5px] text-faint">Also posted in your Talk conversation. Lessons are saved to Teach Merod (Learning) where you can turn any of them off.</div>
         </div>
       )}
+
+      <div className="mt-4 border-t border-line pt-3">
+        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-faint">Tomo&apos;s tips (live)</div>
+        <AdvisorPanel />
+      </div>
     </div>
   );
 }

@@ -17,7 +17,7 @@ test("Merod's free reader learns rules from raw YouTube captions (no punctuation
   assert.match(text, /3% dip/); assert.match(text, /5% stop loss/); assert.match(text, /10%/);
   const e = lessonEdits(out.lessons.map((l) => l.rule));
   assert.equal(e.stopLossPct, 5); assert.equal(e.takeProfitPct, 10);
-  assert.ok(out.lessons.every((l) => l.confidence === "low"), "labelled low confidence");
+  assert.ok(out.lessons.every((l) => l.confidence !== "high"), "never high confidence from the free reader");
   assert.ok(!/subscribe/.test(text), "no filler");
 });
 
@@ -32,4 +32,18 @@ test("With no working AI key, Merod still learns a text with its own reader (no 
   const m = (await one<any>("SELECT status, learned_by, status_detail, lessons FROM training_materials WHERE id=$1", [id]))!;
   assert.equal(m.status, "learned", m.status_detail);
   assert.ok(m.lessons.length >= 2);
+});
+
+test("Tomo's reader: indicators, timeframes, risk/reward, and warnings kept as 'Avoid' (never applied to bots)", () => {
+  const captions = "so on the one hour chart i wait until the r s i is below thirty and the twenty ema is curling up then i buy salana "
+    + "with a two percent stop loss and i aim for one to three risk reward take profit at six percent "
+    + "a lot of people use a fifty percent stop loss which is crazy that is a terrible idea dont do that";
+  const out = ruleReader("RSI scalping", captions);
+  const text = out.lessons.map((l) => l.rule).join(" | ");
+  assert.match(text, /RSI/); assert.match(text, /Solana/i); assert.match(text, /1:3/);
+  assert.ok(out.lessons.some((l) => /^Avoid:.*50% stop loss/i.test(l.rule)), text);
+  const e = lessonEdits(out.lessons.map((l) => l.rule));
+  assert.equal(e.stopLossPct, 2, `the 50% warning must not become the stop-loss: ${JSON.stringify(e)}`);
+  assert.equal(e.takeProfitPct, 6);
+  assert.match(out.summary, /Risk\/reward: 1:3/);
 });

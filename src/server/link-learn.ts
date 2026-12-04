@@ -8,12 +8,12 @@ import { parseEdits, parseTargets, applyEdits, fmtEdit, type Edit } from "./ai/b
  * YouTube serves them), news articles, blog posts, strategy pages.
  *
  * Every link is read once (safely: public sites only, size/time capped) and turned into lessons that every AI then
- * uses (Modo, ChatGPT, Claude, Auton, Momo). What else happens depends on the words around the link:
+ * uses (Modo, ChatGPT, Claude, Auton, Tomo). What else happens depends on the words around the link:
  *   learn / study (default)              → lessons saved and used from now on
  *   train / adjust / tune  + bots/<name> → the numbers in the lessons (stop-loss, take-profit, dip, $ per trade) are applied to them
  *   + skills / "as a skill"              → a skill is made from the lessons
  *   + auton                              → Auton gets the lessons as goals and focuses on the coins/stocks named
- *   + momo                               → Momo (the Advisor) studies it and gives tips from it
+ *   + momo                               → Tomo (the Advisor) studies it and gives tips from it
  *   copy / replicate / make a bot        → a bot that trades the strategy is prepared (follows the normal approval rules)
  *   execute / trade it / buy / sell      → the trade is prepared on the named coin/stock (follows the normal approval rules)
  */
@@ -49,6 +49,8 @@ async function learnLink(userId: string, url: string): Promise<Material> {
 export function lessonEdits(texts: string[]): Edit {
   const out: Edit = {};
   for (const t of texts) {
+    // Warnings ("Avoid: a 50% stop loss…") are never applied as settings.
+    if (/^\s*avoid\b/i.test(t)) continue;
     const e: Edit = { ...(parseEdits(t) ?? {}) };
     // "a 4% dip", "4% pullback", "drops 5%", "dip of 3%"
     const dip = t.match(/(\d+(?:\.\d+)?)\s*%\s*(?:dip|drop|pull ?back|decline|correction)|(?:dips?|drops?|pull ?backs?|falls?)\s*(?:of|by)?\s*(\d+(?:\.\d+)?)\s*%/i);
@@ -140,7 +142,7 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
   const toBots = /\b(bots?|agents?|everything|all)\b/.test(w);
   const toSkills = /\bskills?\b/.test(w);
   const toAuton = /\bauton\b/.test(w);
-  const toMomo = opts.momo || /\bmomo\b|\badvis(?:or|er)\b/.test(w);
+  const toTomo = opts.momo || /\b(?:momo|tomo)\b|\badvis(?:or|er)\b/.test(w);
 
   const lines: string[] = [];
   const { mats, failed } = await learnLinks(userId, links);
@@ -168,13 +170,13 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
   if (syms.length) lines.push(`Coins/stocks it talks about: ${syms.slice(0, 10).join(", ")}`);
   if (Object.keys(edits).length) lines.push(`Numbers it uses: ${fmtEdit(edits)}`);
 
-  // Everyone learns, Momo included: tag it so the Advisor turns it into tips.
+  // Everyone learns, Tomo included: tag it so the Advisor turns it into tips.
   for (const m of mats) await q("UPDATE training_materials SET tags = (SELECT array_agg(DISTINCT t) FROM unnest(tags || ARRAY['momo']) t) WHERE id=$1", [m.id]).catch(() => {});
 
   const did: string[] = [];
   // Train / adjust bots & agents.
   const trainedPlans: string[] = [];
-  if (wantAdjust && (toBots || (!toSkills && !toAuton && !toMomo))) {
+  if (wantAdjust && (toBots || (!toSkills && !toAuton && !toTomo))) {
     const named = opts.targets?.length ? opts.targets : await parseTargets(userId, words).catch(() => null);
     // A named bot gets trained; "my bots / all bots" trains every bot; otherwise ask which one (never all by accident).
     const targets = named?.length ? named : toBots ? await parseTargets(userId, "all bots and agents").catch(() => null) : null;
@@ -209,7 +211,7 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
     await q(`INSERT INTO auton_settings (user_id, goals, memory) VALUES ($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET goals=$2, memory=$3`, [userId, goals, JSON.stringify(memory)]);
     did.push(`Auton trained: new goal “${goal.slice(0, 160)}”. It uses these lessons on its next check.`);
   }
-  if (toMomo) did.push("Momo studied it and will give you tips from it in the Advisor.");
+  if (toTomo) did.push("Tomo studied it and will give you tips from it in the Advisor.");
 
   // Copy → a bot; execute → a trade. Both go through the normal prompt pipeline (same approvals and limits).
   const amt = Number(words.match(/\$\s?(\d[\d,]*(?:\.\d+)?)/)?.[1]?.replace(/,/g, "") ?? edits.amountUsd ?? 100);
@@ -232,7 +234,7 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
     if (!wantCopy) lines.push(`Say “make this bot” to create it, or “train <bot name> with this” to teach one you already have (works while it runs; send as many links as you like, now or later).`);
   } else lines.push("Nothing in it gives a coin or numbers to trade on yet — add a link with a concrete strategy, or say which coin (e.g. “make this bot on SOL”).");
   if (did.length) lines.push("", "Done:", ...did);
-  lines.push("", "Every AI (Modo, ChatGPT, Claude, Auton and Momo) now uses these lessons." + (did.length ? "" : " Say “train my bots on it”, “make it a skill”, “train Auton on it”, “copy this” or “trade it” to act on it."));
+  lines.push("", "Every AI (Modo, ChatGPT, Claude, Auton and Tomo) now uses these lessons." + (did.length ? "" : " Say “train my bots on it”, “make it a skill”, “train Auton on it”, “copy this” or “trade it” to act on it."));
   return { summary: lines.join("\n"), followUp };
 }
 
@@ -285,14 +287,14 @@ export async function previewTraining(userId: string, text: string, opts: { mate
   if (t === "everything" || t === "auton") {
     actions.push({ title: "Auton", lines: [`New goal: learned from ${mats.map((m) => m.title).join(", ").slice(0, 120)}${syms.length ? ` — focus on ${syms.slice(0, 6).join(", ")}` : ""}${Object.keys(edits).length ? ` — use ${fmtEdit(edits)}` : ""}`, `Adds ${Math.min(rules.length, 10)} lesson${Math.min(rules.length, 10) === 1 ? "" : "s"} to its memory`] });
   }
-  if (t === "everything" || t === "momo") actions.push({ title: "Momo (Advisor)", lines: ["Studies these sources and gives you tips from them"] });
+  if (t === "everything" || t === "momo") actions.push({ title: "Tomo (Advisor)", lines: ["Studies these sources and gives you tips from them"] });
   if (t === "skill") {
     const { extractRules, describeRules } = await import("./skills");
     const body = [`From ${mats.map((m) => `“${m.title}”`).join(", ")}:`, ...rules.slice(0, 8)].join(" ");
     const enf = describeRules(extractRules(body));
     actions.push({ title: `Make a skill “Learned: ${(mats[0]?.title ?? "").slice(0, 40)}”`, lines: enf.length ? enf.map((e) => `Enforces: ${e}`) : ["Guides the AIs' decisions (nothing in it Merod can lock in as a hard rule)"] });
   }
-  actions.push({ title: "Every AI", lines: ["Modo, ChatGPT, Claude, Auton and Momo use these lessons from now on (saved in Teach Merod, where you can turn any off)"] });
+  actions.push({ title: "Every AI", lines: ["Modo, ChatGPT, Claude, Auton and Tomo use these lessons from now on (saved in Teach Merod, where you can turn any off)"] });
   if (Object.keys(edits).length) actions.unshift({ title: "Numbers found", lines: [fmtEdit(edits)] });
   if (syms.length) actions.unshift({ title: "Coins / stocks it talks about", lines: [syms.slice(0, 12).join(", ")] });
   return { learned, failed, actions, materialIds: mats.map((m) => m.id) };

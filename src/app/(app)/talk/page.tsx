@@ -42,7 +42,7 @@ function Talk() {
     if (narrate) sysNote(v === "all" ? "📣 Talk now announces everything happening across Merod." : "📣 Talk now announces only what this tab started."); };
   const setNarrate = (on: boolean) => { setNarrateState(on); try { localStorage.setItem("merod-talk-narrate", on ? "1" : "0"); } catch { /* ignore */ }
     sysNote(on ? (narrScope === "all"
-      ? "📣 Talk is on: I'll announce everything happening across Merod as it happens — trades from every bot, AI bot, Auton, auto trading, Modo, Mimic, signals and you; warnings; Momo tips; alerts; e-wallet deposits; schedules; Map runs; lessons learned; deposits and withdrawals; switches and settings. Busy bursts are grouped, and every 15 minutes I'll post a short recap."
+      ? "📣 Talk is on: I'll announce everything happening across Merod as it happens — trades from every bot, AI bot, Auton, auto trading, Modo, Mimic, signals and you; warnings; Tomo tips; alerts; e-wallet deposits; schedules; Map runs; lessons learned; deposits and withdrawals; switches and settings. Busy bursts are grouped, and every 15 minutes I'll post a short recap."
       : "📣 Talk is on for this tab: the trades, bots, agents and Auton started from this tab will tell you here what they do, as it happens.")
       : "Talk is off. Everything is still in Activity and the Summary panel."); };
   const narrSince = useRef(0);

@@ -6,8 +6,8 @@ import { one, q } from "@/server/db";
 /**
  * Train tab (Talk's floating window): paste links (YouTube, articles, X posts, strategy pages…) and/or drop files,
  * pick what learns from them, and Merod reads everything, saves the lessons and applies them:
- *   everything  → every AI (Modo, ChatGPT, Claude, Momo) + all bots & AI bots + Auton
- *   bots        → all bots & AI bots       auton → Auton       momo → Momo (Advisor)       skill → a new skill
+ *   everything  → every AI (Modo, ChatGPT, Claude, Tomo) + all bots & AI bots + Auton
+ *   bots        → all bots & AI bots       auton → Auton       momo → Tomo (Advisor)       skill → a new skill
  *   pick        → only the bots / AIs you ticked
  * The read-back (what it learned + what it changed) is also posted to your Talk conversation by the chatbot.
  */
@@ -61,7 +61,7 @@ export const POST = route(async (req) => {
     pick: "train",
   };
   const lk = await linkCommand(u.id, `${note}\n${words[target] ?? words.everything}`, { materialIds: fileIds, targets: target === "pick" ? picked : undefined, momo: target === "momo" || target === "everything" });
-  const who = target === "pick" ? picked.map((t) => t.name).join(", ") : { everything: "everything (all AIs, bots, Auton and Momo)", bots: "all bots & AI bots", auton: "Auton", momo: "Momo", skill: "a new skill" }[target] ?? "everything";
+  const who = target === "pick" ? picked.map((t) => t.name).join(", ") : { everything: "everything (all AIs, bots, Auton and Tomo)", bots: "all bots & AI bots", auton: "Auton", momo: "Tomo", skill: "a new skill" }[target] ?? "everything";
   const summary = [`🎓 Training ${who}`, `Here's what I learned and what I'm saving and putting to work:`, "", lk?.summary ?? "Nothing could be read.", ...(errors.length ? ["", ...errors] : [])].join("\n");
 
   // The chatbot repeats it back in your Talk conversation.

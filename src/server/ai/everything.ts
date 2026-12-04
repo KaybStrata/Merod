@@ -4,7 +4,7 @@ import { one, q } from "../db";
 /**
  * "Summarize everything" — one plain-words status of every single thing flowing through Merod for a time window:
  * money and P&L, switches, trades (by source, rejections), bots, AI bots, Auton, auto switches, auto trading / Modo,
- * Mimic, signals, skills / points / rules, schedules, e-wallets, alerts, Momo, learning, Map, deposits / withdrawals,
+ * Mimic, signals, skills / points / rules, schedules, e-wallets, alerts, Tomo, learning, Map, deposits / withdrawals,
  * notifications, and a "needs attention" list. Built only from the database, so it's exact and needs no AI key.
  * Ask for one area ("status of Auton and e-wallets") to get just those parts.
  */
@@ -24,7 +24,7 @@ const AREA_WORDS: [Area, RegExp][] = [
   ["trades", /\b(trades?|orders?|buys?|sells?|rejected|fills?)\b/], ["bots", /\bbots?\b/], ["agents", /\b(ai bots?|agents?|fleets?)\b/],
   ["auton", /\bauton\b/], ["automodes", /\bauto[\s-]?(switch|trainer|gainer|adjuster|scanner)/], ["auto", /\b(auto[\s-]?trading|modo)\b/],
   ["mimic", /\b(mimic|copy)\b/], ["signals", /\bsignals?\b/], ["skills", /\b(skills?|points?|rules?)\b/], ["schedules", /\bschedules?\b/],
-  ["ewallets", /\be-?wallets?\b/], ["alerts", /\balerts?\b/], ["momo", /\b(momo|advisor|tips?)\b/], ["learning", /\b(learn(ing)?|links?|lessons?)\b/],
+  ["ewallets", /\be-?wallets?\b/], ["alerts", /\balerts?\b/], ["momo", /\b(momo|tomo|advisor|tips?)\b/], ["learning", /\b(learn(ing)?|links?|lessons?)\b/],
   ["map", /\bmaps?\b/], ["funding", /\b(deposits?|withdraw(al)?s?|funding|transfers?)\b/], ["notifications", /\bnotifications?\b/],
 ];
 
@@ -105,7 +105,7 @@ export async function summarizeEverything(userId: string, text: string): Promise
     const on = [...modes.map((m) => m.mode).filter((m) => m !== "trainer"), ...((tr ? tr.enabled : true) ? ["trainer"] : [])];
     out.push(`\n🎛️ Switches`);
     out.push(`• Bot trading: ${r?.bot_trading === false ? "OFF" : "ON"} · Never block: ${r?.never_block ? "on" : "off"} · Emergency stop: ${r?.trading_halted ? "ENGAGED" : "off"}`);
-    out.push(`• Auton: ${au?.active ? `on (every ${au.every_sec}s)` : "off"} · Momo: ${adv?.active === false ? "off" : adv ? "on" : "off"} · Auto trading: ${at?.enabled ? "on" : "off"} · Modo autopilot: ${at?.modo_autopilot ? "on" : "off"}`);
+    out.push(`• Auton: ${au?.active ? `on (every ${au.every_sec}s)` : "off"} · Tomo: ${adv?.active === false ? "off" : adv ? "on" : "off"} · Auto trading: ${at?.enabled ? "on" : "off"} · Modo autopilot: ${at?.modo_autopilot ? "on" : "off"}`);
     out.push(`• Auto switches on: ${on.length ? on.map((m) => `auto ${m}`).join(", ") : "none"}`);
     if (r?.trading_halted) attention.push("Your emergency stop is engaged — nothing automated trades until you turn it off (Settings → Risk).");
     if (r?.bot_trading === false) attention.push("Bot trading is OFF (master switch) — bots, AI bots and Auton won't trade.");
@@ -260,11 +260,11 @@ export async function summarizeEverything(userId: string, text: string): Promise
     if ((a?.active ?? 0) || (a?.fired ?? 0) || focus.includes("alerts")) { out.push(`\n🔔 Alerts`); out.push(`• ${plural(a?.active ?? 0, "price alert")} waiting, ${a?.fired ?? 0} triggered ${label}.`); }
   }
 
-  // ── Momo (Advisor)
+  // ── Tomo (Advisor)
   if (want("momo")) {
     const t = await safe(() => q<any>("SELECT title FROM advisor_tips WHERE user_id=$1 AND created_at >= $2 AND dismissed_at IS NULL AND applied_at IS NULL ORDER BY priority, id DESC LIMIT 3", [userId, since]), [] as any[]);
     const n = await safe(() => one<any>("SELECT COUNT(*)::int AS n FROM advisor_tips WHERE user_id=$1 AND created_at >= $2", [userId, since]), null);
-    if ((n?.n ?? 0) || focus.includes("momo")) { out.push(`\n💡 Momo`); out.push(`• ${plural(n?.n ?? 0, "tip")} ${label}${t.length ? ` — ${t.map((x) => `“${String(x.title).slice(0, 70)}”`).join(" | ")}` : ""}.`); }
+    if ((n?.n ?? 0) || focus.includes("momo")) { out.push(`\n💡 Tomo`); out.push(`• ${plural(n?.n ?? 0, "tip")} ${label}${t.length ? ` — ${t.map((x) => `“${String(x.title).slice(0, 70)}”`).join(" | ")}` : ""}.`); }
   }
 
   // ── Learning

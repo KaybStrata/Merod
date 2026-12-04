@@ -207,6 +207,11 @@ export async function activeRules(userId: string, ctx?: { source?: string | null
 export async function applySkillsToNew(userId: string, kind: "bot" | "agent", id: string, name: string) {
   const r = await activeRules(userId);
   if (r.edits) await applyEdits(userId, [{ kind, id, name }], r.edits).catch(() => {});
+  // Tomo: a new bot starts out knowing everything Tomo has been trained on (its Auto trainer and AI use the lessons).
+  if (kind === "bot") await q(`INSERT INTO bot_training (bot_id, material_id, user_id)
+      SELECT $1::uuid, m.id, $2 FROM training_materials m
+       WHERE m.user_id=$2 AND m.active AND m.origin <> 'chat' AND m.status='learned' AND m.tags && ARRAY['momo','tomo']
+       ORDER BY m.created_at DESC LIMIT 50 ON CONFLICT DO NOTHING`, [id, userId]).catch(() => {});
 }
 
 /**

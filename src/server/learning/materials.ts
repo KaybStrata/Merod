@@ -163,17 +163,35 @@ async function safeFetch(url: string, accept: string, maxBytes: number): Promise
   throw new HttpError(400, "Too many redirects");
 }
 /** Best effort: the video's captions (the same text as YouTube → ⋯ → Show transcript), when YouTube serves them. */
-async function youtubeTranscript(videoId: string): Promise<string> {
+/**
+ * Everything YouTube shows publicly for a video: description (creators often write the whole strategy there),
+ * chapters, keywords, length, and the captions (creator-made English first, then auto-generated, then any language).
+ */
+async function youtubeDetails(videoId: string): Promise<{ transcript: string; description: string; chapters: string[]; keywords: string[]; minutes: number | null }> {
   const page = await safeFetch(`https://www.youtube.com/watch?v=${videoId}&hl=en`, "text/html", 4 * 1024 * 1024);
+  const unq = (x: string) => { try { return JSON.parse(`"${x}"`); } catch { return x; } };
+  const description = unq(page.body.match(/"shortDescription":"((?:[^"\\]|\\.)*)"/)?.[1] ?? "").slice(0, 6000);
+  const keywords = (() => { try { return JSON.parse(page.body.match(/"keywords":(\[[^\]]*\])/)?.[1] ?? "[]").slice(0, 25); } catch { return []; } })();
+  const len = Number(page.body.match(/"lengthSeconds":"(\d+)"/)?.[1]);
+  // Chapters: "0:00 Intro / 2:15 Entry rules" lines in the description.
+  const chapters = description.split(/\n/).filter((l: string) => /^\s*\(?\d{1,2}:\d{2}(?::\d{2})?\)?\s+\S/.test(l)).slice(0, 40).map((l: string) => l.trim());
+  let transcript = "";
   const m = page.body.match(/"captionTracks":(\[.*?\])/);
-  if (!m) return "";
-  let tracks: any[] = [];
-  try { tracks = JSON.parse(m[1]); } catch { return ""; }
-  const t = tracks.find((x) => String(x.languageCode).startsWith("en") && x.kind !== "asr") ?? tracks.find((x) => String(x.languageCode).startsWith("en")) ?? tracks[0];
-  if (!t?.baseUrl || !/^https:\/\/(www\.)?youtube\.com\//.test(t.baseUrl)) return "";
-  const xml = await safeFetch(t.baseUrl, "text/xml,application/xml,*/*", 2 * 1024 * 1024);
-  const text = [...xml.body.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((x) => decodeEntities(decodeEntities(x[1])).replace(/<[^>]+>/g, "")).join(" ").replace(/\s+/g, " ").trim();
-  return text.length > 100 ? text : "";
+  if (m) {
+    let tracks: any[] = [];
+    try { tracks = JSON.parse(m[1]); } catch { tracks = []; }
+    const t = tracks.find((x) => String(x.languageCode).startsWith("en") && x.kind !== "asr") ?? tracks.find((x) => String(x.languageCode).startsWith("en")) ?? tracks[0];
+    if (t?.baseUrl && /^https:\/\/(www\.)?youtube\.com\//.test(t.baseUrl)) {
+      const xml = await safeFetch(t.baseUrl, "text/xml,application/xml,*/*", 2 * 1024 * 1024).catch(() => null);
+      transcript = xml ? [...xml.body.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((x) => decodeEntities(decodeEntities(x[1])).replace(/<[^>]+>/g, "")).join(" ").replace(/\s+/g, " ").trim() : "";
+      if (transcript.length < 100) {
+        // Newer caption format.
+        const j = await safeFetch(`${t.baseUrl}&fmt=json3`, "application/json,*/*", 2 * 1024 * 1024).catch(() => null);
+        try { transcript = (JSON.parse(j?.body ?? "{}").events ?? []).flatMap((e: any) => (e.segs ?? []).map((g: any) => g.utf8 ?? "")).join(" ").replace(/\s+/g, " ").trim(); } catch { /* none */ }
+      }
+    }
+  }
+  return { transcript: transcript.length > 100 ? transcript : "", description, chapters, keywords, minutes: Number.isFinite(len) ? Math.round(len / 60) : null };
 }
 
 /** Readable text from an article page (drops scripts, styles, navigation; keeps headings, paragraphs, lists). */
@@ -201,9 +219,16 @@ export async function addLink(userId: string, raw: string) {
       const r = await safeFetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${yt[1]}`)}`, "application/json", 100_000);
       const j = JSON.parse(r.body); title = String(j.title ?? title).slice(0, 200); author = String(j.author_name ?? "").slice(0, 100);
     } catch { /* keep generic title */ }
-    const transcript = await youtubeTranscript(yt[1]).catch(() => "");
+    const d = await youtubeDetails(yt[1]).catch(() => ({ transcript: "", description: "", chapters: [] as string[], keywords: [] as string[], minutes: null }));
+    const body = [
+      `YouTube video: "${title}"${author ? ` by ${author}` : ""}${d.minutes ? ` (${d.minutes} min)` : ""}.`,
+      d.keywords.length ? `Tags: ${d.keywords.join(", ")}` : "",
+      d.description ? `Description:\n${d.description}` : "",
+      d.chapters.length ? `Chapters:\n${d.chapters.join("\n")}` : "",
+      d.transcript ? `Transcript:\n${d.transcript}` : "",
+    ].filter(Boolean).join("\n\n");
     const row = await one<{ id: string }>("INSERT INTO training_materials (user_id, kind, title, source_url, mime, text_content) VALUES ($1,'youtube',$2,$3,'video/youtube',$4) RETURNING id",
-      [userId, title, url, clip(`YouTube video: "${title}"${author ? ` by ${author}` : ""}.${transcript ? `\n\nTranscript:\n${transcript}` : ""}`, LIMITS.textChars)]);
+      [userId, title, url, clip(body, LIMITS.textChars)]);
     return row!.id;
   }
   const page = await safeFetch(url, "text/html,text/plain,application/pdf;q=0.9,*/*;q=0.5", LIMITS.pageBytes);
@@ -216,7 +241,12 @@ export async function addLink(userId: string, raw: string) {
 }
 
 /* ───────── Learning ───────── */
-const KEY_PHRASES = /\b(stop[- ]?loss|take[- ]?profit|profit target|buy when|sell when|buy the|sell the|enter|entry|exit|support|resistance|breakout|break out|moving average|ema|sma|rsi|macd|vwap|volume|trend|risk|position size|dip|pullback|retrace|target|never|always|rule|avoid|don't|do not|only buy|only sell|scale in|scale out|trailing)\b/i;
+const KEY_PHRASES = /\b(stop[- ]?loss|take[- ]?profit|profit target|buy when|sell when|buy the|sell the|enter|entry|exit|support|resistance|breakout|break out|moving average|ema|sma|rsi|macd|vwap|bollinger|fibonacci|fib|volume|trend|risk|reward|position size|dip|pullback|retrace|target|never|always|rule|avoid|don't|do not|only buy|only sell|scale in|scale out|trailing|golden cross|death cross|crosses|oversold|overbought|candle|wick|liquidity|market cap|timeframe|time frame|chart)\b/i;
+/** The creator warns against it (so it's an "avoid", never something to do). */
+const WARNING = /\b(mistake|wrong|bad idea|crazy|terrible|don'?t (?:ever )?do|never do|stupid|dumb|avoid|a lot of people|most people|beginners)\b/i;
+/** Spoken / caption spellings of common trading words. */
+const FIX_WORDS: [RegExp, string][] = [[/\br\s?s\s?i\b/gi, "RSI"], [/\bm\s?a\s?c\s?d\b/gi, "MACD"], [/\be\s?m\s?a\b/gi, "EMA"], [/\bs\s?m\s?a\b/gi, "SMA"], [/\bv\s?wap\b/gi, "VWAP"],
+  [/\bsalana|solano|sol ana\b/gi, "Solana"], [/\bbit coin\b/gi, "Bitcoin"], [/\btake profits?\b/gi, "take profit"], [/\bstop losses\b/gi, "stop loss"]];
 const NUM_WORDS: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, half: 0.5 };
 /**
  * Make spoken / caption text readable for rules: "five percent" → "5%", "twenty five percent" → "25%", "1.5 percent" →
@@ -224,12 +254,20 @@ const NUM_WORDS: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, f
  */
 export function normalizeSpoken(text: string) {
   let t = text.replace(/\[(?:music|applause|laughter|inaudible)[^\]]*\]/gi, " ").replace(/>>/g, " ");
+  for (const [re, to] of FIX_WORDS) t = t.replace(re, to);
+  // "one to three risk reward" → "1:3 risk reward"
+  t = t.replace(/\b(one|two|three|four|five)\s+(?:to|2)\s+(one|two|three|four|five|six)\b(?=\s*(?:risk|reward|r\b))/gi, (_m, a: string, b: string) => `${NUM_WORDS[a.toLowerCase()]}:${NUM_WORDS[b.toLowerCase()]}`);
   const word = Object.keys(NUM_WORDS).join("|");
   t = t.replace(new RegExp(`\\b(${word})(?:[ -](one|two|three|four|five|six|seven|eight|nine))?\\s+(percent|per cent|%)`, "gi"),
     (_m, a: string, b: string | undefined) => `${NUM_WORDS[a.toLowerCase()] + (b ? NUM_WORDS[b.toLowerCase()] : 0)}%`);
   t = t.replace(new RegExp(`\\b(?:a |one )?(${word})(?:[ -](one|two|three|four|five|six|seven|eight|nine))?\\s+(?:dollars|bucks)`, "gi"),
     (_m, a: string, b: string | undefined) => `$${NUM_WORDS[a.toLowerCase()] + (b ? NUM_WORDS[b.toLowerCase()] : 0)}`);
   t = t.replace(/(\d+(?:\.\d+)?)\s*(?:percent|per cent)\b/gi, "$1%").replace(/(\d+(?:\.\d+)?)\s*(?:dollars|bucks)\b/gi, "$$$1");
+  // Number words next to trading words: "below thirty" → "below 30", "twenty EMA" → "20 EMA", "one hour chart" → "1 hour chart".
+  const NW = `(${word})(?:[ -](one|two|three|four|five|six|seven|eight|nine))?`;
+  const val = (a: string, b?: string) => NUM_WORDS[a.toLowerCase()] + (b ? NUM_WORDS[b.toLowerCase()] : 0);
+  t = t.replace(new RegExp(`\\b${NW}\\s+(EMA|SMA|MA|moving average|hour|hr|minute|min|day|week|period|candle|x)\\b`, "gi"), (_m, a: string, b: string | undefined, k: string) => `${val(a, b)} ${k}`);
+  t = t.replace(new RegExp(`\\b(below|above|under|over|than|at|hits?|reaches?|crosses?)\\s+${NW}\\b`, "gi"), (_m, p0: string, a: string, b: string | undefined) => `${p0} ${val(a, b)}`);
   return t;
 }
 /** Split into sentences; captions without punctuation are cut into short overlapping phrases instead. */
@@ -237,9 +275,21 @@ function phrases(text: string) {
   const flat = text.replace(/\n+/g, " ").replace(/\s+/g, " ").trim();
   const stops = (flat.match(/[.!?](\s|$)/g) ?? []).length;
   if (stops >= flat.length / 400) return flat.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter((x) => x.length > 25 && x.length < 400);
-  const w = flat.split(" "), out: string[] = [];
-  for (let i = 0; i < w.length; i += 14) out.push(w.slice(i, i + 26).join(" "));
-  return out.filter((x) => x.length > 25);
+  // Captions: cut at natural breaks in speech ("then", "but", "so", "a lot of people", "which is"…), then join short pieces
+  // so each phrase holds one idea; a warning ("a lot of people…", "don't…") always starts its own phrase.
+  const BREAK = /\s+(?=(?:and then|then|but|so|okay|ok|now|also|next|because|after that|a lot of people|most people|some people|which is|don'?t|never|and i (?:aim|take|set|use|put|always|wait)|and (?:take|set|put|use) )\b)/i;
+  const WARN_START = /^(?:a lot of people|most people|some people|which is|don'?t|never)\b/i;
+  const bits = flat.split(BREAK).map((x) => x.trim()).filter(Boolean);
+  const out: string[] = [];
+  let cur = "";
+  for (const b of bits) {
+    const words = (cur ? `${cur} ${b}` : b).split(" ").length;
+    if (cur && (WARN_START.test(b) || words > 28)) { out.push(cur); cur = b; }
+    else cur = cur ? `${cur} ${b}` : b;
+    if (cur.split(" ").length >= 10 && !WARN_START.test(cur)) { out.push(cur); cur = ""; }
+  }
+  if (cur) out.push(cur);
+  return out.filter((x) => x.length > 20);
 }
 /**
  * Merod's own reader (free, no AI key or credits): finds the sentences that state trading rules — entries, exits,
@@ -252,8 +302,8 @@ export function ruleReader(title: string, text: string): LessonsOut {
   const scored = sentences.map((s) => {
     let sc = 0;
     if (KEY_PHRASES.test(s)) sc += 2;
-    if (/\d+(?:\.\d+)?%|\$\d/.test(s)) sc += 2;
-    if (/\b(should|must|never|always|when|if|only|rule)\b/i.test(s)) sc += 1;
+    if (/\d+(?:\.\d+)?%|\$\d|\b\d+:\d\b|\b(?:rsi|ema|sma|ma)\s*\d+|\d+\s*(?:ema|sma|ma|day|period)\b|\b\d+\s*(?:m|h|min|minute|hour|hr|d|day)\s*(?:chart|candle|timeframe)/i.test(s)) sc += 2;
+    if (/\b(should|must|never|always|when|if|only|rule|wait for|until)\b/i.test(s)) sc += 1;
     return { s, sc };
   }).filter((x) => x.sc >= 3);
   // Keep the best, de-duplicated (overlapping caption phrases repeat words), in reading order.
@@ -264,11 +314,26 @@ export function ruleReader(title: string, text: string): LessonsOut {
   for (const m of norm.matchAll(/\$([A-Z]{1,6})\b/g)) symbols.add(m[1]);
   for (const s of sentences.slice(0, 200)) { const a = extractAsset(s); if (a.symbol && a.symbol.length <= 6) symbols.add(a.symbol); if (symbols.size >= 20) break; }
   const kindOf = (s: string) => /stop|risk|size|never|avoid|don't|do not/i.test(s) ? "risk" : /exit|sell|take[- ]?profit|target|scale out/i.test(s) ? "exit" : /buy|enter|entry|breakout|dip|pullback|scale in/i.test(s) ? "entry" : "general";
+  // Warnings become "Avoid: …" (never applied as numbers to bots).
+  const lessons = rules.map((r) => {
+    const avoid = WARNING.test(r);
+    const rule = avoid ? `Avoid: ${r}` : r;
+    const strong = /\d/.test(r) && KEY_PHRASES.test(r);
+    return { title: (avoid ? "Avoid: " : "") + r.split(/[,.;:]/)[0].slice(0, 54), rule, kind: (avoid ? "risk" : kindOf(r)) as any, applies_to: ["all"], confidence: (strong && !avoid ? "medium" : "low") as "medium" | "low" };
+  });
+  // One-glance strategy card from what was found.
+  const all = rules.join(" ");
+  const pick = (re: RegExp) => [...new Set([...all.matchAll(re)].map((m) => m[0].trim()))].slice(0, 4);
+  const card = [
+    pick(/\b(?:rsi\s*\d*\s*(?:is\s*)?(?:below|under|above|over)\s*\d+|\d+\s*(?:ema|sma|ma)\b|(?:ema|sma)\s*\d+|macd\s*\w*\s*cross\w*|golden cross|death cross|vwap|bollinger\w*|volume\s*\w*\s*\d+x?)/gi).length ? `Indicators: ${pick(/\b(?:rsi\s*\d*\s*(?:is\s*)?(?:below|under|above|over)\s*\d+|\d+\s*(?:ema|sma|ma)\b|(?:ema|sma)\s*\d+|macd\s*\w*\s*cross\w*|golden cross|death cross|vwap|bollinger\w*|volume\s*\w*\s*\d+x?)/gi).join(", ")}` : "",
+    pick(/\b\d+\s*(?:m|min|minute|h|hr|hour|d|day|w|week)s?\s*(?:chart|candles?|timeframe)\b/gi).length ? `Timeframe: ${pick(/\b\d+\s*(?:m|min|minute|h|hr|hour|d|day|w|week)s?\s*(?:chart|candles?|timeframe)\b/gi).join(", ")}` : "",
+    pick(/\b\d+:\d+\b(?=\s*(?:risk|reward|r\b))/gi).length ? `Risk/reward: ${pick(/\b\d+:\d+\b(?=\s*(?:risk|reward|r\b))/gi).join(", ")}` : "",
+  ].filter(Boolean).join(" · ");
   const lead = sentences.slice(0, 3).join(" ").slice(0, 400);
   return {
-    summary: rules.length ? `${title}: ${rules.length} trading rule${rules.length === 1 ? "" : "s"} found — ${rules.slice(0, 2).join(" · ").slice(0, 400)}` : (lead || `Saved "${title}".`),
-    lessons: rules.map((r) => ({ title: r.split(/[,.;:]/)[0].slice(0, 60), rule: r, kind: kindOf(r) as any, applies_to: ["all"], confidence: "low" as const })),
-    symbols: [...symbols].slice(0, 30), tags: ["merod-reader"],
+    summary: rules.length ? `${title}: ${rules.length} trading rule${rules.length === 1 ? "" : "s"} found${card ? ` (${card})` : ""} — ${rules.filter((r) => !WARNING.test(r)).slice(0, 2).join(" · ").slice(0, 400)}` : (lead || `Saved "${title}".`),
+    lessons,
+    symbols: [...symbols].slice(0, 30), tags: ["merod-reader", "tomo"],
   };
 }
 
@@ -329,7 +394,8 @@ export async function processMaterial(id: string) {
       return done(out.lessons.length ? "learned" : "saved", `${out.lessons.length ? `Learned ${out.lessons.length} lesson${out.lessons.length > 1 ? "s" : ""} from the video's transcript.` : "Read the transcript, but found no clear trading rules."}${r.note ? ` ${r.note}` : ""}`, { ...out, tags: [...(out.tags ?? []), "youtube"] }, r.by);
     }
     if (m.kind === "youtube") {
-      const note = "Only the video's title and channel can be read from YouTube. For full learning, paste the transcript or key points (YouTube → ⋯ → Show transcript) as text.";
+      const hasDesc = String(m.text_content ?? "").includes("Description:");
+      const note = hasDesc ? "YouTube didn't share this video's captions, so Tomo learned from its title, description and chapters. For the full lesson, paste the transcript (YouTube → ⋯ → Show transcript) as text." : "Only the video's title and channel can be read from YouTube. For full learning, paste the transcript or key points (YouTube → ⋯ → Show transcript) as text.";
       const r = await learn({ kind: "text", title: m.title, text: m.text_content ?? "" });
       return done(r.out.lessons.length ? "learned" : "saved", `${note}${r.note ? ` ${r.note}` : ""}`, { ...r.out, tags: [...(r.out.tags ?? []), "youtube"] }, r.by);
     }

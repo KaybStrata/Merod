@@ -93,7 +93,7 @@ export function TalkComposer({ onSend, busy, suggestions, placeholder, voice, bo
             <ControlGroup label="Talk">
               <Seg on={!narrate} onClick={() => onNarrate(false)} icon={BellOff} title="Off: bots, agents and trades don't post here (everything is still in Activity)">Off</Seg>
               {narrate && onNarrScope && <>
-                <Seg on={narrScope === "all"} onClick={() => onNarrScope("all")} icon={Megaphone} title="Announce everything happening across Merod: every trade, bot, AI bot, Auton, auto trading, Modo, Mimic, signal, warning, Momo tip, alert, e-wallet deposit, schedule, Map run, lesson learned, deposit/withdrawal and switch — plus a recap every 15 minutes">All</Seg>
+                <Seg on={narrScope === "all"} onClick={() => onNarrScope("all")} icon={Megaphone} title="Announce everything happening across Merod: every trade, bot, AI bot, Auton, auto trading, Modo, Mimic, signal, warning, Tomo tip, alert, e-wallet deposit, schedule, Map run, lesson learned, deposit/withdrawal and switch — plus a recap every 15 minutes">All</Seg>
                 <Seg on={narrScope === "tab"} onClick={() => onNarrScope("tab")} icon={Megaphone} title="Announce only what this tab started (its prompts' trades, its bots, AI bots and Auton)">Tab</Seg>
               </>}
               <Seg on={narrate} onClick={() => onNarrate(true)} icon={Megaphone} title="On: every bot, agent, Auto/Modo, Mimic and trade action is posted into this conversation as it happens (and spoken if voice is on). Applies to all current and future bots and agents.">On</Seg>

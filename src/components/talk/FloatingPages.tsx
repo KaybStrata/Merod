@@ -16,7 +16,7 @@ import { GraduationCap } from "lucide-react";
 export type FloatTab = "map" | "ewallets" | "trade" | "portfolio" | "agents" | "bots" | "auton" | "mimic" | "edit" | "advisor" | "settings" | "train" | "jumpin" | "activity";
 const TABS: { id: FloatTab; label: string; icon: any; href?: string }[] = [
   { id: "jumpin", label: "Jump in", icon: Rocket },
-  { id: "train", label: "Train", icon: GraduationCap },
+  { id: "train", label: "Tomo", icon: Lightbulb },
   { id: "activity", label: "Activity", icon: ListChecks, href: "/activity" },
   { id: "map", label: "Map", icon: MapIcon, href: "/map" },
   { id: "trade", label: "Trade", icon: CandlestickChart, href: "/trade" },
@@ -25,7 +25,7 @@ const TABS: { id: FloatTab; label: string; icon: any; href?: string }[] = [
   { id: "auton", label: "Auton", icon: Cpu },
   { id: "mimic", label: "Mimic", icon: Repeat, href: "/mimic" },
   { id: "edit", label: "Edit all", icon: SlidersHorizontal },
-  { id: "advisor", label: "Momo", icon: Lightbulb, href: "/advisor" },
+  { id: "advisor", label: "Tomo history", icon: GraduationCap, href: "/advisor" },
   { id: "ewallets", label: "E-wallets", icon: PiggyBank, href: "/e-wallets" },
   { id: "settings", label: "Settings", icon: Settings, href: "/settings" },
 ];
@@ -39,7 +39,7 @@ type Win = { id: number; tab: FloatTab; x: number; y: number; w: number; h: numb
 
 /**
  * Floating windows on every screen (Talk and Classic): Jump in, Train, Map, Trade, Portfolio, Bots, Auton, Mimic, Edit all,
- * Momo, E-wallets, Activity, Settings. Open as many as you like at once. Each window: drag the title bar to move it, drag
+ * Tomo, E-wallets, Activity, Settings. Open as many as you like at once. Each window: drag the title bar to move it, drag
  * the corner to resize, "–" to minimize it to the dock at the bottom, the square to maximize / restore, "+" to open another
  * window, × to close. Click a window to bring it to the front. Positions are remembered per page.
  */

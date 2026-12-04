@@ -47,7 +47,7 @@ const GROUPS: { label: string | null; items: NavItem[] }[] = [
   { label: "Insight", items: [
     { href: "/live", label: "Activity", icon: Activity, also: ["/activity", "/world"] },
     { href: "/review", label: "Review", icon: ClipboardCheck },
-    { href: "/advisor", label: "Momo (Advisor)", icon: Lightbulb },
+    { href: "/advisor", label: "Tomo (train & tips)", icon: Lightbulb },
     { href: "/analytics", label: "Analytics", icon: LineChart, also: ["/portfolio", "/progress"] },
     { href: "/research", label: "Research", icon: Search, also: ["/news"] },
     { href: "/learning", label: "AI Learning", icon: Brain, also: ["/training"] },
