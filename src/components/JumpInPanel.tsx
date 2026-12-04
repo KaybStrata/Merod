@@ -21,6 +21,7 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ done: string[]; skipped: string[] } | null>(null);
+  const [totalText, setTotalText] = useState(initial?.totalUsd ? String(initial.totalUsd) : "");
   // Most profitable first (by paper profit from sold trades, last 7 days); filters show only the winners.
   const [sort, setSort] = useState<"best" | "worst" | "winrate" | "trades">("best");
   const [profitOnly, setProfitOnly] = useState(false);
@@ -59,7 +60,7 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
       <p className="mt-1 text-[11.5px] text-muted">Every bot and AI that trades on paper is listed. For each one, choose whether it goes real, how much real money it gets, which real account it uses, and whether the bot itself switches to real (replace) or a real copy runs next to the paper one. Then confirm with 2FA. Paper results don&apos;t guarantee real ones: real fills can be worse, especially on small coins.</p>
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1.5">Total real money <input inputMode="decimal" className={num} defaultValue={plan.totalUsd || ""} placeholder="500" onBlur={(e) => spread(Number(e.target.value) || 0)} /></label>
+        <label className="flex items-center gap-1.5">Total real money <input inputMode="decimal" className={num} value={totalText} placeholder="500" onChange={(e) => { setTotalText(e.target.value); spread(Number(e.target.value.replace(/[$,]/g, "")) || 0); }} /></label>
         <span className="text-[11px] text-faint">split evenly across the ticked strategies (you can edit each below)</span>
       </div>
 

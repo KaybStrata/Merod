@@ -4,6 +4,8 @@ import { createPortal } from "react-dom";
 import { Rocket, X } from "lucide-react";
 import { cx } from "@/components/ui";
 import { JumpInPanel } from "@/components/JumpInPanel";
+import { LiveFunds } from "@/components/LiveFunds";
+import { JumpInChat } from "@/components/JumpInChat";
 
 /** Top-bar "Jump in" button: opens a large panel to move paper strategies to real money (2FA to go live). */
 export function JumpInButton({ className }: { className?: string }) {
@@ -22,12 +24,14 @@ export function JumpInButton({ className }: { className?: string }) {
       </button>
       {open && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/85 p-3 backdrop-blur-sm sm:p-8" onClick={() => setOpen(false)}>
-          <div className="fade-up w-full max-w-5xl" onClick={(e) => e.stopPropagation()}>
+          <div className="fade-up w-full max-w-[1500px] space-y-3" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center justify-between">
               <div className="rounded-md bg-bg-2 px-2 py-1 text-[15px] font-semibold text-text">🚀 Jump in</div>
               <button onClick={() => setOpen(false)} className="rounded-md bg-bg-2 p-1.5 text-muted hover:text-text" aria-label="Close"><X className="size-4" /></button>
             </div>
+            <LiveFunds />
             <JumpInPanel className="bg-bg-2" />
+            <JumpInChat />
             <p className="mt-2 rounded-md bg-bg-2 px-2 py-1.5 text-center text-[11px] text-muted">You can also type “jump in” or “replace paper money with real money using the same strategies” in the chat. Everything Jump in does shows in Activity → Jump in.</p>
           </div>
         </div>, document.body)}
