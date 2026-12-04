@@ -11,7 +11,7 @@ import { ModeSwitch } from "./ModeSwitch";
 import { TalkActivity } from "./TalkActivity";
 import { MapLink } from "@/components/shell/MapLink";
 import { AdvisorPanel } from "@/components/shell/AdvisorPanel";
-import { FloatingPages, openFloat } from "./FloatingPages";
+import { openFloat } from "./FloatingPages";
 import { TalkTabs } from "./TalkTabs";
 import { api, useApi } from "@/lib/api";
 import { Button, Modal, cx, useToast } from "@/components/ui";
@@ -34,7 +34,6 @@ export function TalkFrame({ children }: { children: React.ReactNode }) {
   useEffect(() => setDrawer(false), [pathname]);
   return (
     <div className="app-glow flex h-[100dvh] overflow-hidden">
-      <FloatingPages />
       <aside className="hidden w-[272px] shrink-0 border-r border-line bg-bg-2 lg:block"><Suspense fallback={null}><Rail /></Suspense></aside>
       {drawer && (
         <div className="fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={() => setDrawer(false)}>

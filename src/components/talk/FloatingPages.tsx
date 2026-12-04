@@ -1,6 +1,10 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CandlestickChart, PieChart, Sparkles, Bot, Settings, SlidersHorizontal, Lightbulb, Map as MapIcon, PiggyBank, Trash2, Cpu, ListChecks, Wand2, MessageSquare, Repeat, X, Minus, ExternalLink, Maximize2, Loader2 } from "lucide-react";
+import { CandlestickChart, PieChart, Sparkles, Bot, Settings, SlidersHorizontal, Lightbulb, Map as MapIcon, PiggyBank, Trash2, Cpu, ListChecks, Wand2, MessageSquare, Repeat, X, Minus, ExternalLink, Maximize2, Minimize2, Loader2, Plus, Rocket } from "lucide-react";
+import { createPortal } from "react-dom";
+import { JumpInPanel } from "@/components/JumpInPanel";
+import { LiveFunds } from "@/components/LiveFunds";
+import { JumpInChat } from "@/components/JumpInChat";
 import { api, useApi } from "@/lib/api";
 import { SkillsSection, AutonSection, TradesSection, PromptsSection } from "./EditAllSections";
 import { cx, useToast } from "@/components/ui";
@@ -8,9 +12,11 @@ import { BotTradingSwitch } from "@/components/BotTradingSwitch";
 import { TrainPanel } from "./TrainPanel";
 import { GraduationCap } from "lucide-react";
 
-export type FloatTab = "map" | "ewallets" | "trade" | "portfolio" | "agents" | "bots" | "auton" | "mimic" | "edit" | "advisor" | "settings" | "train";
+export type FloatTab = "map" | "ewallets" | "trade" | "portfolio" | "agents" | "bots" | "auton" | "mimic" | "edit" | "advisor" | "settings" | "train" | "jumpin" | "activity";
 const TABS: { id: FloatTab; label: string; icon: any; href?: string }[] = [
+  { id: "jumpin", label: "Jump in", icon: Rocket },
   { id: "train", label: "Train", icon: GraduationCap },
+  { id: "activity", label: "Activity", icon: ListChecks, href: "/activity" },
   { id: "map", label: "Map", icon: MapIcon, href: "/map" },
   { id: "trade", label: "Trade", icon: CandlestickChart, href: "/trade" },
   { id: "portfolio", label: "Portfolio", icon: PieChart, href: "/analytics" },
@@ -22,77 +28,130 @@ const TABS: { id: FloatTab; label: string; icon: any; href?: string }[] = [
   { id: "ewallets", label: "E-wallets", icon: PiggyBank, href: "/e-wallets" },
   { id: "settings", label: "Settings", icon: Settings, href: "/settings" },
 ];
-/** Open the floating window on a tab from anywhere in Talk. */
-export const openFloat = (tab: FloatTab) => { try { window.dispatchEvent(new CustomEvent("merod-float", { detail: tab })); } catch { /* ignore */ } };
+/** Open (or bring to the front) a floating window on any screen. `fresh` opens another window even if one is already showing that page. */
+export const openFloat = (tab: FloatTab, fresh = false) => { try { window.dispatchEvent(new CustomEvent("merod-float", { detail: { tab, fresh } })); } catch { /* ignore */ } };
 
 const load = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
 
+type Win = { id: number; tab: FloatTab; x: number; y: number; w: number; h: number; min: boolean; max: boolean; z: number };
+
 /**
- * Talk's floating window: Trade, Portfolio, Agents, Bots, Settings and "Edit all" (change every bot/agent at once) on top
- * of the conversation, without leaving Talk. Drag the title bar to move it, drag the corner to resize, "–" to tuck it away.
- * Classic pages load inside it without their sidebar; pages you've opened stay loaded while you switch tabs.
+ * Floating windows on every screen (Talk and Classic): Jump in, Train, Map, Trade, Portfolio, Bots, Auton, Mimic, Edit all,
+ * Momo, E-wallets, Activity, Settings. Open as many as you like at once. Each window: drag the title bar to move it, drag
+ * the corner to resize, "–" to minimize it to the dock at the bottom, the square to maximize / restore, "+" to open another
+ * window, × to close. Click a window to bring it to the front. Positions are remembered per page.
  */
 export function FloatingPages() {
-  const [open, setOpen] = useState(false);
-  const [min, setMin] = useState(false);
-  const [tab, setTab] = useState<FloatTab>("edit");
-  const [seen, setSeen] = useState<Set<FloatTab>>(new Set());
-  const [pos, setPos] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  const drag = useRef<{ dx: number; dy: number } | null>(null);
-  const box = useRef<HTMLDivElement>(null);
+  const [wins, setWins] = useState<Win[]>([]);
+  const top = useRef(100);
+  const nextId = useRef(1);
+  const [embedded, setEmbedded] = useState(true);
+  useEffect(() => { try { setEmbedded(window.self !== window.top || new URLSearchParams(location.search).get("embed") === "1"); } catch { setEmbedded(true); } }, []);
+
+  const focus = (id: number) => setWins((ws) => ws.map((w) => (w.id === id ? { ...w, z: ++top.current, min: false } : w)));
+  const patch = (id: number, p: Partial<Win>) => setWins((ws) => ws.map((w) => (w.id === id ? { ...w, ...p } : w)));
+  const close = (id: number) => setWins((ws) => ws.filter((w) => w.id !== id));
+  const open = (tab: FloatTab, fresh = false) => setWins((ws) => {
+    if (tab === "agents") tab = "bots";
+    const have = ws.find((w) => w.tab === tab);
+    if (have && !fresh) return ws.map((w) => (w.id === have.id ? { ...w, min: false, z: ++top.current } : w));
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const w = Math.min(tab === "jumpin" ? 980 : 860, vw - 24), h = Math.min(Math.round(vh * 0.8), 780);
+    const saved = load<{ x: number; y: number; w: number; h: number } | null>(`merod-win-${tab}`, null);
+    const k = ws.length;
+    const base = saved && !have ? saved : { x: Math.max(12, vw - w - 24 - k * 28), y: 64 + k * 28, w, h };
+    return [...ws, { id: nextId.current++, tab, ...base, x: Math.min(Math.max(0, base.x), vw - 160), y: Math.min(Math.max(0, base.y), vh - 60), min: false, max: false, z: ++top.current }];
+  });
 
   useEffect(() => {
-    const on = (e: Event) => { let t = (e as CustomEvent).detail as FloatTab; if (t === "agents") t = "bots"; setTab(t); setOpen(true); setMin(false); setSeen((s) => new Set(s).add(t)); };
+    const on = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      const { tab, fresh } = typeof d === "string" ? { tab: d as FloatTab, fresh: false } : (d as { tab: FloatTab; fresh?: boolean });
+      open(tab, !!fresh);
+    };
     window.addEventListener("merod-float", on);
     return () => window.removeEventListener("merod-float", on);
-  }, []);
-  useEffect(() => {
-    if (pos || !open) return;
-    const w = Math.min(860, window.innerWidth - 32), h = Math.min(Math.round(window.innerHeight * 0.78), 760);
-    setPos(load("merod-float-pos", { x: Math.max(16, window.innerWidth - w - 24), y: 72, w, h }));
-  }, [open, pos]);
-  // Remember size after the user resizes with the corner handle.
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (embedded || typeof document === "undefined") return null;
+  const minimized = wins.filter((w) => w.min);
+  return createPortal(
+    <>
+      {wins.filter((w) => !w.min).map((w) => (
+        <FloatWindow key={w.id} win={w} onFocus={() => focus(w.id)} onPatch={(p) => patch(w.id, p)} onClose={() => close(w.id)} onOpen={(t) => open(t, true)} />
+      ))}
+      {minimized.length > 0 && (
+        <div className="fixed bottom-3 left-1/2 flex max-w-[calc(100vw-120px)] -translate-x-1/2 flex-wrap justify-center gap-1.5" style={{ zIndex: 5000 }}>
+          {minimized.map((w) => { const t = TABS.find((x) => x.id === w.tab)!; return (
+            <span key={w.id} className="flex items-center rounded-full border border-accent/50 bg-panel shadow-2xl">
+              <button onClick={() => focus(w.id)} className="flex items-center gap-1.5 py-1.5 pl-3 pr-1.5 text-[12px] font-semibold hover:text-accent-2" title={`Restore ${t.label}`}><t.icon className="size-3.5 text-accent-2" />{t.label}<Maximize2 className="size-3 text-faint" /></button>
+              <button onClick={() => close(w.id)} className="py-1.5 pl-0.5 pr-2.5 text-faint hover:text-text" aria-label={`Close ${t.label}`}><X className="size-3" /></button>
+            </span>
+          ); })}
+        </div>
+      )}
+    </>, document.body);
+}
+
+/** One floating window. */
+function FloatWindow({ win, onFocus, onPatch, onClose, onOpen }: { win: Win; onFocus: () => void; onPatch: (p: Partial<Win>) => void; onClose: () => void; onOpen: (t: FloatTab) => void }) {
+  const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState(false);
+  const [seen, setSeen] = useState<Set<FloatTab>>(new Set([win.tab]));
+  const cur = TABS.find((t) => t.id === win.tab)!;
+  // Remember the size after a corner resize (not while maximized).
   useEffect(() => {
     const el = box.current;
-    if (!el || !open) return;
-    const ro = new ResizeObserver(() => { if (pos) { const next = { ...pos, w: el.offsetWidth, h: el.offsetHeight }; save("merod-float-pos", next); } });
+    if (!el || win.max) return;
+    const ro = new ResizeObserver(() => { const w = el.offsetWidth, h = el.offsetHeight; if (Math.abs(w - win.w) > 2 || Math.abs(h - win.h) > 2) { onPatch({ w, h }); save(`merod-win-${win.tab}`, { x: win.x, y: win.y, w, h }); } });
     ro.observe(el); return () => ro.disconnect();
-  }, [open, pos]);
-
-  if (!open || !pos) return null;
-  const cur = TABS.find((t) => t.id === tab)!;
-  if (min) return (
-    <button onClick={() => setMin(false)} className="fixed bottom-4 right-4 z-[60] flex items-center gap-2 rounded-full border border-accent/50 bg-panel px-3.5 py-2 text-[12.5px] font-semibold shadow-2xl hover:border-accent">
-      <cur.icon className="size-4 text-accent-2" />{cur.label}<Maximize2 className="size-3.5 text-faint" />
-    </button>
-  );
+  }, [win.max, win.x, win.y, win.w, win.h, win.tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const style: React.CSSProperties = win.max
+    ? { left: 8, top: 8, width: "calc(100vw - 16px)", height: "calc(100dvh - 16px)", zIndex: 60 + win.z }
+    : { left: win.x, top: win.y, width: win.w, height: win.h, zIndex: 60 + win.z, resize: "both", minWidth: 340, minHeight: 240, maxWidth: "calc(100vw - 16px)", maxHeight: "calc(100dvh - 16px)" };
   return (
-    <div ref={box} className="fixed z-[60] flex flex-col overflow-hidden rounded-2xl border border-line-2 bg-bg-2 shadow-[0_20px_70px_rgba(0,0,0,.6)]"
-      style={{ left: pos.x, top: pos.y, width: pos.w, height: pos.h, resize: "both", minWidth: 380, minHeight: 300, maxWidth: "calc(100vw - 16px)", maxHeight: "calc(100dvh - 16px)" }}>
+    <div ref={box} onPointerDownCapture={onFocus} className="fixed flex flex-col overflow-hidden rounded-2xl border border-line-2 bg-bg-2 shadow-[0_20px_70px_rgba(0,0,0,.6)]" style={style}>
       <div className="flex cursor-move select-none items-center gap-1 border-b border-line bg-panel/80 px-2 py-1.5"
-        onPointerDown={(e) => { if ((e.target as HTMLElement).closest("button,a")) return; drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
-        onPointerMove={(e) => { if (!drag.current) return; const x = Math.min(window.innerWidth - 120, Math.max(-pos.w + 160, e.clientX - drag.current.dx)), y = Math.min(window.innerHeight - 40, Math.max(0, e.clientY - drag.current.dy)); setPos({ ...pos, x, y }); }}
-        onPointerUp={() => { if (drag.current) save("merod-float-pos", pos); drag.current = null; }}>
-        <div className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
-          {TABS.map((t) => (
-            <button key={t.id} onClick={() => { setTab(t.id); setSeen((s) => new Set(s).add(t.id)); }}
-              className={cx("flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12.5px]", tab === t.id ? "bg-accent/15 text-text" : "text-muted hover:bg-panel-2 hover:text-text")}>
-              <t.icon className="size-3.5" />{t.label}
-            </button>
-          ))}
+        onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest("button,a,select")) onPatch({ max: !win.max }); }}
+        onPointerDown={(e) => { if (win.max || (e.target as HTMLElement).closest("button,a,select")) return; drag.current = { dx: e.clientX - win.x, dy: e.clientY - win.y }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
+        onPointerMove={(e) => { if (!drag.current) return; onPatch({ x: Math.min(window.innerWidth - 120, Math.max(-win.w + 160, e.clientX - drag.current.dx)), y: Math.min(window.innerHeight - 40, Math.max(0, e.clientY - drag.current.dy)) }); }}
+        onPointerUp={() => { if (drag.current) save(`merod-win-${win.tab}`, { x: win.x, y: win.y, w: win.w, h: win.h }); drag.current = null; }}>
+        <cur.icon className="ml-1 size-3.5 shrink-0 text-accent-2" />
+        <select value={win.tab} onChange={(e) => { const t = e.target.value as FloatTab; setSeen((s) => new Set(s).add(t)); onPatch({ tab: t }); }}
+          className="min-w-0 max-w-[45%] cursor-pointer bg-transparent text-[12.5px] font-semibold text-text outline-none" title="Switch what this window shows">
+          {TABS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select>
+        <div className="flex-1" />
+        <div className="relative">
+          <button onClick={() => setMenu((m) => !m)} className="rounded-md p-1.5 text-faint hover:text-text" title="Open another window" aria-label="Open another window"><Plus className="size-3.5" /></button>
+          {menu && (
+            <div className="absolute right-0 top-8 z-10 w-44 rounded-xl border border-line bg-panel p-1 shadow-2xl" onMouseLeave={() => setMenu(false)}>
+              {TABS.map((t) => <button key={t.id} onClick={() => { setMenu(false); onOpen(t.id); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] text-muted hover:bg-panel-2 hover:text-text"><t.icon className="size-3.5" />{t.label}</button>)}
+            </div>
+          )}
         </div>
         {cur.href && <a href={cur.href} className="rounded-md p-1.5 text-faint hover:text-text" title="Open as a full page"><ExternalLink className="size-3.5" /></a>}
-        <button onClick={() => setMin(true)} className="rounded-md p-1.5 text-faint hover:text-text" title="Tuck away (keeps your place)" aria-label="Minimize"><Minus className="size-3.5" /></button>
-        <button onClick={() => setOpen(false)} className="rounded-md p-1.5 text-faint hover:text-text" title="Close" aria-label="Close"><X className="size-3.5" /></button>
+        <button onClick={() => onPatch({ min: true })} className="rounded-md p-1.5 text-faint hover:text-text" title="Minimize (to the dock at the bottom)" aria-label="Minimize"><Minus className="size-3.5" /></button>
+        <button onClick={() => onPatch({ max: !win.max })} className="rounded-md p-1.5 text-faint hover:text-text" title={win.max ? "Restore size" : "Maximize"} aria-label={win.max ? "Restore" : "Maximize"}>{win.max ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}</button>
+        <button onClick={onClose} className="rounded-md p-1.5 text-faint hover:text-down" title="Close" aria-label="Close"><X className="size-3.5" /></button>
       </div>
       <div className="relative min-h-0 flex-1">
-        {tab === "edit" && <EditAll />}
-        {tab === "train" && <TrainPanel />}
-        {tab === "auton" && <div className="h-full overflow-y-auto"><AutonSection /></div>}
-        {TABS.filter((t) => t.href && (seen.has(t.id) || tab === t.id)).map((t) => (
+        {win.tab === "edit" && <EditAll />}
+        {win.tab === "train" && <TrainPanel />}
+        {win.tab === "auton" && <div className="h-full overflow-y-auto"><AutonSection /></div>}
+        {win.tab === "jumpin" && (
+          <div className="h-full space-y-3 overflow-y-auto p-3">
+            <LiveFunds />
+            <JumpInPanel className="bg-bg-2" />
+            <JumpInChat />
+            <p className="text-center text-[11px] text-muted">You can also type “jump in” in any chat. Everything Jump in does shows in Activity → Jump in.</p>
+          </div>
+        )}
+        {TABS.filter((t) => t.href && (seen.has(t.id) || win.tab === t.id)).map((t) => (
           <iframe key={t.id} src={`${t.href}?embed=1`} title={t.label} allow="microphone; clipboard-write"
-            className={cx("absolute inset-0 h-full w-full border-0 bg-bg", tab === t.id ? "block" : "hidden")} />
+            className={cx("absolute inset-0 h-full w-full border-0 bg-bg", win.tab === t.id ? "block" : "hidden")} />
         ))}
       </div>
     </div>

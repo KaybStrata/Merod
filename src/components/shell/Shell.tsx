@@ -19,6 +19,7 @@ import { ModeSwitch } from "@/components/talk/ModeSwitch";
 import { MapLink } from "./MapLink";
 import { AdvisorPanel } from "./AdvisorPanel";
 import { TalkFrame } from "@/components/talk/TalkFrame";
+import { FloatingPages } from "@/components/talk/FloatingPages";
 import { Logo } from "./Logo";
 import { ToastProvider, useToast, cx, Modal, Button } from "@/components/ui";
 import { api, useApi } from "@/lib/api";
@@ -64,6 +65,7 @@ export function Shell({ user, children }: { user: ShellUser; children: React.Rea
     <ToastProvider>
       <ShellProvider user={user}>
         <Frame>{children}</Frame>
+        <FloatingPages />
       </ShellProvider>
     </ToastProvider>
   );
