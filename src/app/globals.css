@@ -204,3 +204,6 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
   .text-accent, .text-accent-2, .bg-grad, .bg-accent, .bg-accent-soft, .text-grad, .gold-waves, .gold-waves .w-bright, .nav-active::after,
   .bg-grad::after, .bg-accent::after, [class^="border-accent"]::after, [class*=" border-accent"]::after { animation: none !important; }
 }
+
+/* Never scroll the page sideways; wide tables scroll inside their own box. `clip` keeps sticky headers working. */
+html, body { overflow-x: clip; max-width: 100%; }

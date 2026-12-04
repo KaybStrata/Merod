@@ -188,7 +188,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         </button>
       )}
       <RightRail open={railOpen} onToggle={toggleRail} />
-      <div className={cx("transition-[padding]", collapsed ? "lg:pl-0" : "lg:pl-56", railOpen ? "xl:pr-80" : "xl:pr-0")}>
+      <div className={cx("min-w-0 overflow-x-clip transition-[padding]", collapsed ? "lg:pl-0" : "lg:pl-56", railOpen ? "xl:pr-80" : "xl:pr-0")}>
         <TopBar onMenu={() => setMobileOpen(true)} unread={me.data?.unread ?? 0} connected={connected} onModo={() => { try { localStorage.setItem("merod-rail-tab", "modo"); } catch {} if (!railOpen) toggleRail(); window.dispatchEvent(new Event("merod-rail-tab")); }} />
         <main className="mx-auto max-w-[1680px] px-4 pb-28 pt-4 sm:px-6">{children}</main>
       </div>
@@ -204,14 +204,15 @@ function marketStatus(now = new Date()) {
   const day = ny.getDay(), mins = ny.getHours() * 60 + ny.getMinutes();
   const open = 9 * 60 + 30, close = 16 * 60;
   const fmt = (m: number) => `${Math.floor(m / 60)}h ${m % 60}m`;
-  if (day >= 1 && day <= 5 && mins >= open && mins < close) return { open: true, text: `NYSE open · closes in ${fmt(close - mins)}` };
-  if (day >= 1 && day <= 5 && mins < open) return { open: false, text: `NYSE closed · opens today 9:30am ET (in ${fmt(open - mins)})` };
+  if (day >= 1 && day <= 5 && mins >= open && mins < close) return { open: true, text: `NYSE open · closes in ${fmt(close - mins)}`, short: `NYSE open · ${fmt(close - mins)}` };
+  if (day >= 1 && day <= 5 && mins < open) return { open: false, text: `NYSE closed · opens today 9:30am ET (in ${fmt(open - mins)})`, short: `NYSE opens 9:30 ET · ${fmt(open - mins)}` };
   // After the close or on a weekend: the next weekday at 9:30am Eastern (US holidays not modelled).
   let add = 1, d = (day + 1) % 7;
   while (d === 0 || d === 6) { add++; d = (d + 1) % 7; }
   const toOpen = add * 24 * 60 - mins + open;
   const when = add === 1 ? "tomorrow" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d];
-  return { open: false, text: `NYSE closed · opens ${when} 9:30am ET (in ${toOpen >= 24 * 60 ? `${Math.floor(toOpen / 1440)}d ${fmt(toOpen % 1440)}` : fmt(toOpen)}) · crypto 24/7` };
+  const inTxt = toOpen >= 24 * 60 ? `${Math.floor(toOpen / 1440)}d ${fmt(toOpen % 1440)}` : fmt(toOpen);
+  return { open: false, text: `NYSE closed · opens ${when} 9:30am ET (in ${inTxt}) · crypto 24/7`, short: `NYSE opens ${when} 9:30 ET · ${inTxt}` };
 }
 
 /** Page title in the top bar: small section crumb + title with one word in gold serif italic. */
@@ -263,10 +264,10 @@ function TopBar({ onMenu, unread, connected, onModo }: { onMenu: () => void; unr
   const [mkt, setMkt] = useState(() => marketStatus());
   useEffect(() => { const t = setInterval(() => setMkt(marketStatus()), 30_000); return () => clearInterval(t); }, []);
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-4 border-b border-line bg-bg/85 px-4 backdrop-blur sm:px-6">
+    <header className="sticky top-0 z-20 flex h-14 min-w-0 items-center gap-2 border-b border-line bg-bg/85 px-3 backdrop-blur sm:px-4 2xl:gap-4 2xl:px-6">
       <button onClick={onMenu} className="rounded-lg p-2 text-muted hover:text-text lg:hidden" aria-label="Menu"><Menu className="size-5" /></button>
       <TitleBlock />
-      <div className={cx("relative w-full", title ? "ml-auto max-w-sm" : "max-w-md")}>
+      <div className={cx("relative w-full min-w-[110px]", title ? "ml-auto max-w-sm" : "max-w-md")}>
         <Search className="pointer-events-none absolute left-3 top-1/2 size-[15px] -translate-y-1/2 text-faint" />
         <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={(e) => { if (e.key === "Enter" && !results.length && !agentHits.length) ask(); }}
@@ -290,14 +291,14 @@ function TopBar({ onMenu, unread, connected, onModo }: { onMenu: () => void; unr
           </div>
         )}
       </div>
-      <div className={cx("flex shrink-0 items-center gap-2", !title && "ml-auto")}>
-        <span className="hidden items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[11px] text-muted xl:flex"><span className={cx("size-1.5 rounded-full", mkt.open ? "bg-up pulse-dot" : "bg-faint")} />{mkt.text}</span>
+      <div className={cx("flex shrink-0 items-center gap-1.5 2xl:gap-2", !title && "ml-auto")}>
+        <span title={mkt.text} className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-2.5 py-1 text-[11px] text-muted lg:flex"><span className={cx("size-1.5 shrink-0 rounded-full", mkt.open ? "bg-up pulse-dot" : "bg-faint")} /><span className="2xl:hidden">{mkt.short}</span><span className="hidden 2xl:inline">{mkt.text}</span></span>
         <MapLink />
         <ProfitMapButton />
         <ModeSwitch callout />
         <JumpInButton />
         <TradingModeSwitch mode={user.tradingMode} className="hidden sm:flex" />
-        <Link href="/wallet" className="hidden h-8 items-center gap-1.5 rounded-lg bg-grad px-3 text-[12.5px] font-semibold text-bg sm:flex"><Plus className="size-3.5" /> Deposit</Link>
+        <Link href="/wallet" title="Deposit" className="hidden h-8 shrink-0 items-center gap-1.5 rounded-lg bg-grad px-2.5 text-[12.5px] font-semibold text-bg sm:flex"><Plus className="size-3.5" /><span className="hidden 2xl:inline">Deposit</span></Link>
         <span title={connected ? "Realtime connected" : "Realtime offline — polling"} className={cx("hidden size-2 rounded-full sm:block", connected ? "bg-up pulse-dot" : "bg-faint")} />
         <Link href="/alerts" className="relative rounded-xl p-2.5 text-muted hover:text-text" aria-label="Notifications">
           <Bell className="size-[18px]" strokeWidth={1.6} />

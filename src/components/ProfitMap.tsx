@@ -83,7 +83,7 @@ export function ProfitMapButton() {
     <>
       <button ref={btn} onClick={() => setOpen((v) => !v)} title="Profit map: real profit (sold trades only) for every source and time frame"
         className={cx("flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-medium", open ? "border-[#39ff14]/60 text-[#39ff14]" : "border-line text-muted hover:border-line-2 hover:text-text")}>
-        <Grid3x3 className="size-3.5" /><span className="hidden sm:inline">Profit map</span>
+        <Grid3x3 className="size-3.5" /><span className="hidden 2xl:inline">Profit map</span>
       </button>
       {open && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-[70]" onClick={() => setOpen(false)}>

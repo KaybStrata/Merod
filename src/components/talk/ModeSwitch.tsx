@@ -57,7 +57,7 @@ export function ModeSwitch({ callout = false, force = false }: { callout?: boole
           </>
         )}
       </div>
-      <kbd title="Toggle Classic ⇄ Talk" className="hidden rounded border border-line-2 px-1 py-px text-[10px] text-faint lg:block">⌘ .</kbd>
+      <kbd title="Toggle Classic ⇄ Talk" className="hidden rounded border border-line-2 px-1 py-px text-[10px] text-faint 2xl:block">⌘ .</kbd>
       {showCallout && (
         <div role="dialog" aria-label="Talk mode" className="fade-up absolute right-0 top-10 z-40 w-[300px] rounded-xl border border-accent/40 bg-panel p-3.5 shadow-2xl">
           <div className="flex items-start gap-2.5">

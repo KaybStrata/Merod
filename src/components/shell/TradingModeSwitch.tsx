@@ -29,12 +29,12 @@ export function TradingModeSwitch({ mode, className }: { mode: "paper" | "live";
     <>
       <button onClick={() => (live ? set("paper") : setOpen(true))} disabled={busy} role="switch" aria-checked={live}
         title={live ? "Your account trades with REAL money. Click to go back to paper (instant)." : "Your account trades with paper money. Click to switch to real money (needs 2FA)."}
-        className={cx("flex h-8 items-center gap-2 rounded-md border px-2 text-[10px] font-bold tracking-wider disabled:opacity-60", live ? "border-down/50 bg-down-soft text-down" : "border-warn/40 bg-warn-soft text-warn", className)}>
-        <span className={live ? "opacity-50" : ""}>PAPER</span>
+        className={cx("flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-2 text-[10px] font-bold tracking-wider disabled:opacity-60", live ? "border-down/50 bg-down-soft text-down" : "border-warn/40 bg-warn-soft text-warn", className)}>
+        <span className={live ? "hidden opacity-50 2xl:inline" : ""}>PAPER</span>
         <span className={cx("relative h-4 w-7 rounded-full transition-colors", live ? "bg-down" : "bg-panel-2 ring-1 ring-warn/40")}>
           <span className={cx("absolute top-0.5 size-3 rounded-full bg-white transition-all", live ? "left-[14px]" : "left-0.5")} />
         </span>
-        <span className={live ? "" : "opacity-50"}>REAL MONEY</span>
+        <span className={live ? "" : "hidden opacity-50 2xl:inline"}>REAL MONEY</span>
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title="Switch your account to real money?">
         <form onSubmit={(e) => { e.preventDefault(); set("live", code); }} className="space-y-3 text-sm">

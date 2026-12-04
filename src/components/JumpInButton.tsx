@@ -20,7 +20,7 @@ export function JumpInButton({ className }: { className?: string }) {
     <>
       <button onClick={() => setOpen(true)} title="Jump in: run your paper bots, Auton and Modo with real money — set the investment, $ per trade, coins, % per loop and stop-loss, then confirm with 2FA"
         className={cx("flex h-8 items-center gap-1.5 rounded-lg border border-warn/50 px-2.5 text-[12.5px] font-semibold text-warn hover:bg-warn/10", className)}>
-        <Rocket className="size-3.5" /><span className="hidden sm:inline">Jump in</span>
+        <Rocket className="size-3.5" /><span className="hidden xl:inline">Jump in</span>
       </button>
       {open && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/85 p-3 backdrop-blur-sm sm:p-8" onClick={() => setOpen(false)}>
