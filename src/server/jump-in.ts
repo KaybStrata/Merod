@@ -62,7 +62,8 @@ export async function paperStrategies(userId: string): Promise<JumpItem[]> {
     items.push({ key: "auto", kind: "auto", id: null, name: "Modo / auto trading", include: true, market: "mixed", paperPnl7d: r2(Number(s?.pnl ?? 0)), sells7d: s?.sells ?? 0, wins7d: s?.wins ?? 0,
       coinsNow: 0, budgetUsd: 0, perTradeUsd: Number(at.trade_usd ?? 100), coins: 0, takeProfitPct: at.take_profit_pct != null ? Number(at.take_profit_pct) : null, stopLossPct: at.stop_loss_pct != null ? Number(at.stop_loss_pct) : null });
   }
-  return items;
+  // Most profitable first, least effective last.
+  return items.sort((a, b) => b.paperPnl7d - a.paperPnl7d || (b.sells7d ? b.wins7d / b.sells7d : -1) - (a.sells7d ? a.wins7d / a.sells7d : -1));
 }
 
 /** What real money needs, and what's missing (each with how to fix it). */

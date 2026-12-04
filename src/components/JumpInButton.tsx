@@ -21,14 +21,14 @@ export function JumpInButton({ className }: { className?: string }) {
         <Rocket className="size-3.5" /><span className="hidden sm:inline">Jump in</span>
       </button>
       {open && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/70 p-3 sm:p-8" onClick={() => setOpen(false)}>
+        <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/85 p-3 backdrop-blur-sm sm:p-8" onClick={() => setOpen(false)}>
           <div className="fade-up w-full max-w-5xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center justify-between">
-              <div className="text-[15px] font-semibold text-text">🚀 Jump in</div>
+              <div className="rounded-md bg-bg-2 px-2 py-1 text-[15px] font-semibold text-text">🚀 Jump in</div>
               <button onClick={() => setOpen(false)} className="rounded-md bg-bg-2 p-1.5 text-muted hover:text-text" aria-label="Close"><X className="size-4" /></button>
             </div>
             <JumpInPanel className="bg-bg-2" />
-            <p className="mt-2 text-center text-[11px] text-faint">You can also type “jump in” or “replace paper money with real money using the same strategies” in the chat. Everything Jump in does shows in Activity → Jump in.</p>
+            <p className="mt-2 rounded-md bg-bg-2 px-2 py-1.5 text-center text-[11px] text-muted">You can also type “jump in” or “replace paper money with real money using the same strategies” in the chat. Everything Jump in does shows in Activity → Jump in.</p>
           </div>
         </div>, document.body)}
     </>

@@ -21,10 +21,21 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ done: string[]; skipped: string[] } | null>(null);
+  // Most profitable first (by paper profit from sold trades, last 7 days); filters show only the winners.
+  const [sort, setSort] = useState<"best" | "worst" | "winrate" | "trades">("best");
+  const [profitOnly, setProfitOnly] = useState(false);
   useEffect(() => { api<any>("/api/jump-in").then((r) => { setRd(r.readiness); if (!initial) setPlan(r.plan); }).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return <div className={cx("text-[12px] text-faint", className)}>Loading your paper strategies…</div>;
   const set = (key: string, patch: Partial<Item>) => setPlan((p) => p && ({ ...p, items: p.items.map((i) => (i.key === key ? { ...i, ...patch } : i)) }));
   const inc = plan.items.filter((i) => i.include);
+  const winRate = (i: Item) => (i.sells7d ? i.wins7d / i.sells7d : -1);
+  const ranked = [...plan.items].sort((a, b) => b.paperPnl7d - a.paperPnl7d || winRate(b) - winRate(a));
+  const rankOf = new Map(ranked.map((i, n) => [i.key, n + 1]));
+  const shown = [...plan.items]
+    .filter((i) => !profitOnly || i.paperPnl7d > 0)
+    .sort((a, b) => sort === "best" ? b.paperPnl7d - a.paperPnl7d || winRate(b) - winRate(a) : sort === "worst" ? a.paperPnl7d - b.paperPnl7d : sort === "winrate" ? winRate(b) - winRate(a) || b.paperPnl7d - a.paperPnl7d : b.sells7d - a.sells7d);
+  /** Tick only the top N most profitable (or only the profitable ones when n is 0). */
+  const pickTop = (n: number) => setPlan((p) => p && ({ ...p, items: p.items.map((i) => ({ ...i, include: n ? (rankOf.get(i.key) ?? 999) <= n && i.paperPnl7d > 0 : i.paperPnl7d > 0 })) }));
   const total = inc.reduce((s, i) => s + (Number(i.budgetUsd) || 0), 0);
   const spread = (t: number) => setPlan((p) => p && ({ ...p, totalUsd: t, items: p.items.map((i) => {
     if (!i.include) return i;
@@ -40,7 +51,7 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
   }
   const num = "w-20 rounded-md border border-line bg-bg-2 px-1.5 py-0.5 text-right text-[12px] num outline-none focus:border-accent/60";
   return (
-    <div className={cx("rounded-xl border border-warn/40 bg-warn-soft/20 p-3 text-[12.5px]", className)}>
+    <div className={cx("rounded-xl border border-warn/40 bg-bg-2 p-3 text-[12.5px] text-text shadow-2xl", className)} style={{ backgroundColor: "var(--bg-2)" }}>
       <div className="flex items-center gap-2 font-semibold"><Rocket className="size-4 text-warn" /> Jump in · paper → 💵 real money</div>
       <p className="mt-1 text-[11.5px] text-muted">Every bot and AI that trades on paper is listed. For each one, choose whether it goes real, how much real money it gets, which real account it uses, and whether the bot itself switches to real (replace) or a real copy runs next to the paper one. Then confirm with 2FA. Paper results don&apos;t guarantee real ones: real fills can be worse, especially on small coins.</p>
 
@@ -49,15 +60,29 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
         <span className="text-[11px] text-faint">split evenly across the ticked strategies (you can edit each below)</span>
       </div>
 
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+        <span className="text-faint">Sort</span>
+        {([["best", "🏆 Most profitable"], ["worst", "Least profitable"], ["winrate", "Best win rate"], ["trades", "Most trades"]] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setSort(k)} className={cx("rounded-md border px-2 py-0.5", sort === k ? "border-accent/60 bg-accent-soft text-accent-2" : "border-line text-muted hover:text-text")}>{l}</button>
+        ))}
+        <span className="ml-2 text-faint">Filter</span>
+        <button onClick={() => setProfitOnly((v) => !v)} className={cx("rounded-md border px-2 py-0.5", profitOnly ? "border-up/60 bg-up/10 text-up" : "border-line text-muted hover:text-text")}>Profitable only</button>
+        <span className="ml-2 text-faint">Use</span>
+        {[3, 5, 10].map((n) => <button key={n} onClick={() => pickTop(n)} className="rounded-md border border-line px-2 py-0.5 text-muted hover:text-text" title={`Tick only the ${n} most profitable`}>Top {n}</button>)}
+        <button onClick={() => pickTop(0)} className="rounded-md border border-line px-2 py-0.5 text-muted hover:text-text" title="Tick every strategy that made money on paper">All profitable</button>
+        <button onClick={() => setPlan((p) => p && ({ ...p, items: p.items.map((i) => ({ ...i, include: true })) }))} className="rounded-md border border-line px-2 py-0.5 text-muted hover:text-text">All</button>
+      </div>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[900px] border-separate border-spacing-y-1 text-[12px]">
-          <thead><tr className="text-left text-[10.5px] text-faint"><th></th><th>Bot / AI</th><th>Paper, 7 days (sold)</th><th>Real $</th><th>Real account</th><th>Paper version</th><th>$ / trade</th><th>Coins</th><th>% per loop</th><th>Stop-loss %</th></tr></thead>
+          <thead><tr className="text-left text-[10.5px] text-faint"><th></th><th>#</th><th>Bot / AI</th><th>Paper, 7 days (sold)</th><th>Real $</th><th>Real account</th><th>Paper version</th><th>$ / trade</th><th>Coins</th><th>% per loop</th><th>Stop-loss %</th></tr></thead>
           <tbody>
-            {plan.items.map((i) => {
+            {!shown.length && <tr><td colSpan={11} className="py-3 text-center text-[12px] text-faint">Nothing made money on paper in the last 7 days. Turn off “Profitable only” to see everything.</td></tr>}
+            {shown.map((i) => {
               const issue = marketIssue(i.market);
               return (
                 <tr key={i.key} className={cx(!i.include && "opacity-50")}>
                   <td><input type="checkbox" checked={i.include} onChange={(e) => set(i.key, { include: e.target.checked })} aria-label={`Include ${i.name}`} /></td>
+                  <td className="num pr-1 text-[11px] text-faint" title="Rank by paper profit (1 = most profitable)">{(() => { const r = rankOf.get(i.key)!; return r === 1 ? "🥇" : r === 2 ? "🥈" : r === 3 ? "🥉" : `#${r}`; })()}</td>
                   <td className="pr-2"><div className="font-medium">{i.name}</div><div className="text-[10.5px] text-faint">{i.market === "stock" ? "stocks" : i.market === "crypto" ? "crypto" : "crypto + stocks"}{issue && i.include ? <span className="text-warn"> · {issue}</span> : null}</div></td>
                   <td className={cx("num", i.paperPnl7d > 0 ? "text-up" : i.paperPnl7d < 0 ? "text-down" : "text-muted")}>{i.sells7d ? `${i.paperPnl7d >= 0 ? "+" : ""}${money(i.paperPnl7d)} · ${i.wins7d}/${i.sells7d} won` : "no sells yet"}</td>
                   <td><input inputMode="decimal" className={num} value={i.budgetUsd || ""} onChange={(e) => set(i.key, { budgetUsd: Number(e.target.value) || 0 })} /></td>
