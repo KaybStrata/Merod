@@ -144,6 +144,23 @@ export async function auditPaper() {
          FROM orders WHERE user_id=$1 AND is_paper AND side='sell' AND status IN ('filled','partially_filled')`, [u.id]);
     console.warn(`[audit] owner paper: cash=$${cash.toFixed(2)} held=$${held.toFixed(2)} total=$${(cash + held).toFixed(2)} e-wallets=$${ew.toFixed(2)} put-in=$${put.toFixed(2)}`);
     ["30m", "24h", "7d", "all"].forEach((label, i) => console.warn(`[audit] owner profit ${label}: net ${Number(w[`n${i}`]).toFixed(2)} = won ${Number(w[`w${i}`]).toFixed(2)} + lost ${Number(w[`l${i}`]).toFixed(2)} over ${w[`c${i}`]} sales`));
+    // Where the week's losses came from: the 8 worst hours, with coins, sources and whether a price correction touched them.
+    const hours = await q<any>(
+      `SELECT date_trunc('hour', o.updated_at) AS h, COUNT(*)::int AS n, SUM(o.realized_pnl) AS pnl,
+              string_agg(DISTINCT a.symbol, ',') AS coins, string_agg(DISTINCT o.source, ',') AS src,
+              COUNT(*) FILTER (WHERE o.checks @> '[{"name":"price_corrected"}]')::int AS corrected,
+              COUNT(*) FILTER (WHERE o.checks @> '[{"name":"price_correction_reverted"}]')::int AS reverted
+         FROM orders o JOIN assets a ON a.id=o.asset_id
+        WHERE o.user_id=$1 AND o.is_paper AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '7 days'
+        GROUP BY 1 ORDER BY SUM(o.realized_pnl) LIMIT 8`, [u.id]);
+    for (const h of hours) console.warn(`[audit] worst hour ${new Date(h.h).toISOString()}: ${h.n} sales, ${Number(h.pnl).toFixed(2)} (corrected ${h.corrected}, reverted ${h.reverted}) src=${h.src} coins=${String(h.coins).slice(0, 160)}`);
+    const worst = await q<any>(
+      `SELECT o.updated_at, a.symbol, o.source, o.realized_pnl, o.avg_fill_price, o.filled_quantity, (o.checks @> '[{"name":"price_corrected"}]') AS corr,
+              (SELECT e->>'original_price' FROM jsonb_array_elements(o.checks) e WHERE e->>'name' IN ('price_corrected','price_correction_reverted') LIMIT 1) AS orig
+         FROM orders o JOIN assets a ON a.id=o.asset_id
+        WHERE o.user_id=$1 AND o.is_paper AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '7 days'
+        ORDER BY o.realized_pnl LIMIT 12`, [u.id]);
+    for (const r of worst) console.warn(`[audit] worst sale ${new Date(r.updated_at).toISOString()} ${r.symbol} src=${r.source} pnl=${Number(r.realized_pnl).toFixed(2)} px=${r.avg_fill_price} qty=${r.filled_quantity} corrected=${r.corr} origPx=${r.orig ?? "-"}`);
     // Reconciliation 1 (cash ledger): rebuild paper cash from scratch — starting balance (or last reset) + money added /
     // taken out / moved to e-wallets + every fill's cash (sells in, buys out, fees) — and compare with the stored cash.
     const led = await one<any>(
