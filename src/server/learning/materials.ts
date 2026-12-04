@@ -216,19 +216,59 @@ export async function addLink(userId: string, raw: string) {
 }
 
 /* ───────── Learning ───────── */
-const KEY_PHRASES = /\b(stop[- ]?loss|take[- ]?profit|buy when|sell when|enter|exit|support|resistance|breakout|moving average|ema|sma|rsi|macd|volume|trend|risk|position size|dip|pullback|target|never|always|rule|avoid)\b/i;
-/** Built-in rule reader (no AI key): pulls the sentences that state trading rules, plus tickers. Clearly labelled low confidence. */
+const KEY_PHRASES = /\b(stop[- ]?loss|take[- ]?profit|profit target|buy when|sell when|buy the|sell the|enter|entry|exit|support|resistance|breakout|break out|moving average|ema|sma|rsi|macd|vwap|volume|trend|risk|position size|dip|pullback|retrace|target|never|always|rule|avoid|don't|do not|only buy|only sell|scale in|scale out|trailing)\b/i;
+const NUM_WORDS: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, half: 0.5 };
+/**
+ * Make spoken / caption text readable for rules: "five percent" → "5%", "twenty five percent" → "25%", "1.5 percent" →
+ * "1.5%", "a hundred dollars" → "$100", "[Music]" removed.
+ */
+export function normalizeSpoken(text: string) {
+  let t = text.replace(/\[(?:music|applause|laughter|inaudible)[^\]]*\]/gi, " ").replace(/>>/g, " ");
+  const word = Object.keys(NUM_WORDS).join("|");
+  t = t.replace(new RegExp(`\\b(${word})(?:[ -](one|two|three|four|five|six|seven|eight|nine))?\\s+(percent|per cent|%)`, "gi"),
+    (_m, a: string, b: string | undefined) => `${NUM_WORDS[a.toLowerCase()] + (b ? NUM_WORDS[b.toLowerCase()] : 0)}%`);
+  t = t.replace(new RegExp(`\\b(?:a |one )?(${word})(?:[ -](one|two|three|four|five|six|seven|eight|nine))?\\s+(?:dollars|bucks)`, "gi"),
+    (_m, a: string, b: string | undefined) => `$${NUM_WORDS[a.toLowerCase()] + (b ? NUM_WORDS[b.toLowerCase()] : 0)}`);
+  t = t.replace(/(\d+(?:\.\d+)?)\s*(?:percent|per cent)\b/gi, "$1%").replace(/(\d+(?:\.\d+)?)\s*(?:dollars|bucks)\b/gi, "$$$1");
+  return t;
+}
+/** Split into sentences; captions without punctuation are cut into short overlapping phrases instead. */
+function phrases(text: string) {
+  const flat = text.replace(/\n+/g, " ").replace(/\s+/g, " ").trim();
+  const stops = (flat.match(/[.!?](\s|$)/g) ?? []).length;
+  if (stops >= flat.length / 400) return flat.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter((x) => x.length > 25 && x.length < 400);
+  const w = flat.split(" "), out: string[] = [];
+  for (let i = 0; i < w.length; i += 14) out.push(w.slice(i, i + 26).join(" "));
+  return out.filter((x) => x.length > 25);
+}
+/**
+ * Merod's own reader (free, no AI key or credits): finds the sentences that state trading rules — entries, exits,
+ * stop-loss / take-profit / dip numbers, position size, never/always rules — plus the tickers mentioned. Works on
+ * articles, notes and YouTube captions. Lessons are labelled low confidence so they're easy to tell apart.
+ */
 export function ruleReader(title: string, text: string): LessonsOut {
-  const sentences = text.replace(/\n+/g, " ").split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter((s) => s.length > 25 && s.length < 400);
-  const rules = sentences.filter((s) => KEY_PHRASES.test(s) && (/\d/.test(s) || /\b(should|must|never|always|when|if)\b/i.test(s))).slice(0, 8);
+  const norm = normalizeSpoken(text);
+  const sentences = phrases(norm);
+  const scored = sentences.map((s) => {
+    let sc = 0;
+    if (KEY_PHRASES.test(s)) sc += 2;
+    if (/\d+(?:\.\d+)?%|\$\d/.test(s)) sc += 2;
+    if (/\b(should|must|never|always|when|if|only|rule)\b/i.test(s)) sc += 1;
+    return { s, sc };
+  }).filter((x) => x.sc >= 3);
+  // Keep the best, de-duplicated (overlapping caption phrases repeat words), in reading order.
+  const seen: string[] = [];
+  const rules = scored.sort((a, b) => b.sc - a.sc).filter((x) => { const k = x.s.toLowerCase().slice(0, 60); if (seen.some((y) => y.includes(k.slice(10, 40)))) return false; seen.push(k); return true; })
+    .slice(0, 12).sort((a, b) => sentences.indexOf(a.s) - sentences.indexOf(b.s)).map((x) => x.s);
   const symbols = new Set<string>();
-  for (const m of text.matchAll(/\$([A-Z]{1,6})\b/g)) symbols.add(m[1]);
+  for (const m of norm.matchAll(/\$([A-Z]{1,6})\b/g)) symbols.add(m[1]);
   for (const s of sentences.slice(0, 200)) { const a = extractAsset(s); if (a.symbol && a.symbol.length <= 6) symbols.add(a.symbol); if (symbols.size >= 20) break; }
-  const kindOf = (s: string) => /stop|risk|size|never|avoid/i.test(s) ? "risk" : /exit|sell|take[- ]?profit|target/i.test(s) ? "exit" : /buy|enter|breakout|dip|pullback/i.test(s) ? "entry" : "general";
+  const kindOf = (s: string) => /stop|risk|size|never|avoid|don't|do not/i.test(s) ? "risk" : /exit|sell|take[- ]?profit|target|scale out/i.test(s) ? "exit" : /buy|enter|entry|breakout|dip|pullback|scale in/i.test(s) ? "entry" : "general";
+  const lead = sentences.slice(0, 3).join(" ").slice(0, 400);
   return {
-    summary: sentences.slice(0, 3).join(" ").slice(0, 600) || `Saved "${title}".`,
+    summary: rules.length ? `${title}: ${rules.length} trading rule${rules.length === 1 ? "" : "s"} found — ${rules.slice(0, 2).join(" · ").slice(0, 400)}` : (lead || `Saved "${title}".`),
     lessons: rules.map((r) => ({ title: r.split(/[,.;:]/)[0].slice(0, 60), rule: r, kind: kindOf(r) as any, applies_to: ["all"], confidence: "low" as const })),
-    symbols: [...symbols].slice(0, 30), tags: [],
+    symbols: [...symbols].slice(0, 30), tags: ["merod-reader"],
   };
 }
 
@@ -267,31 +307,40 @@ export async function processMaterial(id: string) {
   try {
     const ai = await userAIChoice(m.user_id);
     const label = ai ? `${ai.provider}:${ai.model}` : "merod:rules";
+    // Use Claude / ChatGPT when they work; when they fail (no credits, key refused, outage), Merod reads it itself — free.
+    const learn = async (input: MaterialInput): Promise<{ out: LessonsOut; by: string; note?: string }> => {
+      if (ai) {
+        try { return { out: await llmExtractLessons(ai.provider, ai.model, input, m.user_id), by: label }; }
+        catch (e: any) {
+          if (input.kind !== "text") throw e;
+          const why = /429|quota|credit|billing|insufficient/i.test(String(e?.message)) ? `${ai.provider === "openai" ? "ChatGPT" : "Claude"} has no credits` : `${ai.provider === "openai" ? "ChatGPT" : "Claude"} didn't answer`;
+          return { out: ruleReader(m.title, input.text), by: "merod:rules", note: `${why}, so Merod read it with its own free reader.` };
+        }
+      }
+      if (input.kind !== "text") throw new Error("Pictures and PDFs need a working Claude or ChatGPT key. Text, links and YouTube captions are read for free.");
+      return { out: ruleReader(m.title, input.text), by: "merod:rules", note: "Read by Merod's own free reader." };
+    };
     if (m.kind === "video") return done("saved", "Saved. Claude and ChatGPT can't watch video files yet. Add the video's transcript or your notes as a text file and Merod will learn from them.");
     if (m.kind === "youtube" && String(m.text_content ?? "").includes("Transcript:")) {
       // Captions were readable: learn from them like an article.
       const input2 = { kind: "text" as const, title: m.title, text: clip(m.text_content ?? "", LIMITS.aiTextChars) };
-      const out = ai ? await llmExtractLessons(ai.provider, ai.model, input2, m.user_id) : ruleReader(m.title, input2.text);
-      return done(out.lessons.length ? "learned" : "saved", out.lessons.length ? `Learned ${out.lessons.length} lesson${out.lessons.length > 1 ? "s" : ""} from the video's transcript.` : "Read the transcript, but found no clear trading rules.", { ...out, tags: [...(out.tags ?? []), "youtube"] }, label);
+      const r = await learn(input2);
+      const out = r.out;
+      return done(out.lessons.length ? "learned" : "saved", `${out.lessons.length ? `Learned ${out.lessons.length} lesson${out.lessons.length > 1 ? "s" : ""} from the video's transcript.` : "Read the transcript, but found no clear trading rules."}${r.note ? ` ${r.note}` : ""}`, { ...out, tags: [...(out.tags ?? []), "youtube"] }, r.by);
     }
     if (m.kind === "youtube") {
       const note = "Only the video's title and channel can be read from YouTube. For full learning, paste the transcript or key points (YouTube → ⋯ → Show transcript) as text.";
-      if (!ai) return done("saved", note, { summary: m.text_content, lessons: [], symbols: [], tags: ["youtube"] }, label);
-      const out = await llmExtractLessons(ai.provider, ai.model, { kind: "text", title: m.title, text: m.text_content }, m.user_id);
-      return done(out.lessons.length ? "learned" : "saved", note, out, label);
+      const r = await learn({ kind: "text", title: m.title, text: m.text_content ?? "" });
+      return done(r.out.lessons.length ? "learned" : "saved", `${note}${r.note ? ` ${r.note}` : ""}`, { ...r.out, tags: [...(r.out.tags ?? []), "youtube"] }, r.by);
     }
     let input: MaterialInput | null = null;
     if (m.kind === "image") input = { kind: "image", title: m.title, mime: m.mime, base64: Buffer.from(m.content).toString("base64") };
     else if (m.mime === "application/pdf") input = { kind: "pdf", title: m.title, base64: Buffer.from(m.content).toString("base64") };
     else input = { kind: "text", title: m.title, text: clip(m.text_content ?? "", LIMITS.aiTextChars) };
 
-    if (!ai) {
-      if (input.kind !== "text") return done("saved", "Saved. Add a Claude or ChatGPT key on the AI Keys page so Merod can read pictures and PDFs.");
-      const out = ruleReader(m.title, input.text);
-      return done(out.lessons.length ? "learned" : "saved", out.lessons.length ? "Read by Merod's built-in rule reader. Add a Claude or ChatGPT key on AI Keys for much deeper learning." : "Saved, but no clear trading rules were found. Add a Claude or ChatGPT key on AI Keys for deeper reading.", out, label);
-    }
-    const out = await llmExtractLessons(ai.provider, ai.model, input, m.user_id);
-    return done(out.lessons.length ? "learned" : "saved", out.lessons.length ? `Learned ${out.lessons.length} lesson${out.lessons.length > 1 ? "s" : ""}.` : "Read, but it doesn't seem to teach anything about trading.", out, label);
+    if (!ai && input.kind !== "text") return done("saved", "Saved. Pictures and PDFs need a working Claude or ChatGPT key (AI Keys page). Text, links and YouTube captions are read for free.");
+    const r = await learn(input);
+    return done(r.out.lessons.length ? "learned" : "saved", `${r.out.lessons.length ? `Learned ${r.out.lessons.length} lesson${r.out.lessons.length > 1 ? "s" : ""}.` : "Read, but no clear trading rules were found."}${r.note ? ` ${r.note}` : ""}`, r.out, r.by);
   } catch (e: any) {
     await done("error", `Couldn't learn from this yet: ${String(e?.message ?? e).slice(0, 300)}`);
   }
