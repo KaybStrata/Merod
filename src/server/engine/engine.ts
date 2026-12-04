@@ -601,6 +601,9 @@ export async function applyFill(orderId: string, f: { quantity: number; price: n
     await audit({ actorType: "system", userId: o.user_id, action: "order.fill", target: orderId, data: { qty: f.quantity, price: f.price, fee: f.feeUsd, simulated: o.is_paper } }, c);
   });
   const o = await one<any>("SELECT o.*, a.symbol FROM orders o JOIN assets a ON a.id=o.asset_id WHERE o.id=$1", [orderId]);
+  // Skills that resize a bot's / AI's next buy after a win or loss (e.g. "increase the next investment by 0.15% after a profit").
+  if (o?.side === "sell" && (o.source === "bot" || o.source === "agent") && o.status === "filled" && Number(o.realized_pnl))
+    await (await import("../skills")).applySizingSkills(o.user_id, o.source, o.source_ref, Number(o.realized_pnl), o.symbol).catch(() => null);
   await notify(o.user_id, "fill", `${o.is_paper ? "[Paper] " : ""}${o.side === "buy" ? "Bought" : "Sold"} ${fmtQty(f.quantity)} ${o.symbol}`, `@ $${fmtPrice(f.price)} · fee $${f.feeUsd.toFixed(2)}`, `/terminal/${o.asset_id}`);
   await publish(`user:${o.user_id}`, "fill", { orderId, symbol: o.symbol, side: o.side, quantity: f.quantity, price: f.price, paper: o.is_paper, source: o.source });
   // Platform-wide live tape: anonymized (no user, account or order identifiers).

@@ -11,7 +11,10 @@ import { parseEdits, applyEdits, fmtEdit, type Edit } from "./ai/bulk-edit";
  *      "never buy X, Y" / "only trade X, Y"          → checked on every buy by the trading engine
  *      "max $N per trade"                            → checked on every buy by the trading engine
  */
-export type SkillRules = { edits?: Edit; profitOnly?: boolean; neverBuy?: string[]; onlyTrade?: string[]; maxTradeUsd?: number };
+/** compoundPct / shrinkPct: after a winning (losing) sale, a bot's or AI's next buy grows (shrinks) by this %. */
+export type SkillRules = { edits?: Edit; profitOnly?: boolean; neverBuy?: string[]; onlyTrade?: string[]; maxTradeUsd?: number; compoundPct?: number; shrinkPct?: number };
+/** "15%", "1.5 %", ".15%" and ". 15%" (a space after the dot) -> number of percent. */
+const pctNum = (s: string) => Number(s.replace(/\s+/g, ""));
 
 /** Ticker list at the start of a phrase: "BONK or WIF, max $25 per trade" → BONK, WIF (stops at the first ordinary word). */
 const STOP = /^(max(imum)?|per|trade|trades|unless|when|if|with|under|over|below|above|more|less|than|at|for|after|before|because|that|which|stop|loss|profit|always|every|any|all|coins?|tokens?|stocks?|meme|memes|new|and also|also)$/i;
@@ -40,6 +43,14 @@ export function extractRules(text: string): SkillRules {
   if (only && !/\bsell\b/i.test(only[0])) { const s = syms(only[1]); if (s.length && s.length <= 50) r.onlyTrade = s; }
   const max = t.match(/\b(?:max(?:imum)?|no more than|at most|never more than|cap)\s*(?:of\s*)?\$\s*([\d,]+(?:\.\d+)?)\s*(?:per|a|each)?\s*(?:trade|order|buy)/);
   if (max) r.maxTradeUsd = Number(max[1].replace(/,/g, ""));
+  // "when you make profit on a coin, increase the next investment in the loop by 0.15%" (either order of the two halves).
+  const P = String.raw`(\.?\s*\d+(?:\.\d+)?)\s*%`;
+  const grow = t.match(new RegExp(String.raw`\b(?:profit|profitable|win|wins|gain|gains|green)\b[^;\n]{0,80}?\b(?:increase|raise|grow|bump|add)\b[^;\n]{0,70}?\bby\s*` + P))
+    ?? t.match(new RegExp(String.raw`\b(?:increase|raise|grow|bump)\b[^;\n]{0,70}?\bby\s*` + P + String.raw`[^;\n]{0,60}\b(?:profit|profitable|win|gain|green)`));
+  if (grow) { const v = pctNum(grow[1]); if (v > 0 && v <= 100) r.compoundPct = v; }
+  const shrink = t.match(new RegExp(String.raw`\b(?:loss|lose|losing|red)\b[^;\n]{0,80}?\b(?:decrease|reduce|lower|shrink|cut)\b[^;\n]{0,70}?\bby\s*` + P))
+    ?? t.match(new RegExp(String.raw`\b(?:decrease|reduce|lower|shrink|cut)\b[^;\n]{0,70}?\bby\s*` + P + String.raw`[^;\n]{0,60}\b(?:loss|lose|losing|red)`));
+  if (shrink) { const v = pctNum(shrink[1]); if (v > 0 && v < 100) r.shrinkPct = v; }
   return r;
 }
 
@@ -49,7 +60,10 @@ const describeRules = (r: SkillRules) => [
   r.neverBuy?.length ? `never buy ${r.neverBuy.join(", ")}` : null,
   r.onlyTrade?.length ? `only buy ${r.onlyTrade.join(", ")}` : null,
   r.maxTradeUsd ? `max $${r.maxTradeUsd} per buy` : null,
+  r.compoundPct ? `after a winning sale, that bot's / AI's next buy grows ${r.compoundPct}%` : null,
+  r.shrinkPct ? `after a losing sale, that bot's / AI's next buy shrinks ${r.shrinkPct}%` : null,
 ].filter(Boolean) as string[];
+export { describeRules };
 
 export type Kind = "skill" | "point" | "rule";
 export type RuleScope = "all" | "bots" | "bot" | "prompts";
@@ -164,14 +178,18 @@ export async function skillNotes(userId: string): Promise<string | null> {
 
 /** Merged enforceable rules of all active skills and live points (checked by the trading engine on every buy, and for new bots/agents). */
 export async function activeRules(userId: string, ctx?: { source?: string | null; ref?: string | null }): Promise<SkillRules> {
-  const rows = await q<any>(`SELECT rules FROM skills WHERE user_id=$1 AND active AND ${LIVE} AND ${appliesSql("$2::text", "$3::text")}`, [userId, ctx?.source ?? null, ctx?.ref ?? null]).catch(() => []);
+  const rows = await q<any>(`SELECT rules, instructions FROM skills WHERE user_id=$1 AND active AND ${LIVE} AND ${appliesSql("$2::text", "$3::text")}`, [userId, ctx?.source ?? null, ctx?.ref ?? null]).catch(() => []);
   const out: SkillRules = {};
-  for (const { rules: r } of rows) {
+  // The text is re-read each time, so a skill written before Merod learned a new kind of rule still counts.
+  for (const row of rows) {
+    const r: SkillRules = { ...extractRules(String(row.instructions ?? "")), ...(row.rules ?? {}) };
     if (r?.edits) out.edits = { ...(out.edits ?? {}), ...r.edits };
     if (r?.profitOnly) out.profitOnly = true;
     if (r?.neverBuy?.length) out.neverBuy = [...new Set([...(out.neverBuy ?? []), ...r.neverBuy])];
     if (r?.onlyTrade?.length) out.onlyTrade = [...new Set([...(out.onlyTrade ?? []), ...r.onlyTrade])];
     if (r?.maxTradeUsd) out.maxTradeUsd = Math.min(out.maxTradeUsd ?? Infinity, r.maxTradeUsd);
+    if (r?.compoundPct) out.compoundPct = Math.max(out.compoundPct ?? 0, r.compoundPct);
+    if (r?.shrinkPct) out.shrinkPct = Math.max(out.shrinkPct ?? 0, r.shrinkPct);
   }
   return out;
 }
@@ -245,4 +263,33 @@ export async function skillCommand(userId: string, raw: string, tz = "UTC"): Pro
   }
   for (const r of pick) act === "delete" ? await deleteSkill(userId, r.id) : await setSkillActive(userId, r.id, act === "on");
   return `${act === "delete" ? "Deleted" : act === "on" ? "Turned on" : "Turned off"} ${pick.map((r) => `“${r.kind === "point" ? String(r.instructions).slice(0, 60) : r.name}”`).join(", ")}.${act !== "on" ? " Settings it already changed on bots and agents stay as they are." : ""}`;
+}
+
+/**
+ * After a bot's or AI's sale: skills like "when you make profit, increase the next investment by 0.15%" resize its next buy.
+ * Bots: params.amount_usd. AI agents: strategy.tradeUsd. Logged on the bot so you can see it happen.
+ */
+export async function applySizingSkills(userId: string, source: string, ref: string | null, realized: number, symbol: string) {
+  if (!ref || !(source === "bot" || source === "agent") || !realized) return null;
+  const r = await activeRules(userId, { source, ref });
+  const pct = realized > 0 ? r.compoundPct : r.shrinkPct ? -r.shrinkPct : undefined;
+  if (!pct) return null;
+  const f = 1 + pct / 100;
+  const round = (n: number) => Math.round(n * 100) / 100;
+  if (source === "bot") {
+    const b = await one<any>("SELECT params FROM trading_bots WHERE id::text=$1 AND user_id=$2", [ref, userId]);
+    const cur = Number(b?.params?.amount_usd ?? 0);
+    if (!(cur > 0)) return null;
+    const next = Math.max(1, round(cur * f));
+    await q("UPDATE trading_bots SET params = params || jsonb_build_object('amount_usd', $3::numeric) WHERE id::text=$1 AND user_id=$2", [ref, userId, next]);
+    await q("INSERT INTO bot_activity_logs (bot_id, level, message) VALUES ($1::uuid,'instruction',$2)",
+      [ref, `Skill: ${realized > 0 ? "won" : "lost"} ${realized > 0 ? "+" : "-"}$${Math.abs(realized).toFixed(2)} on ${symbol} -> next buy $${cur.toFixed(2)} -> $${next.toFixed(2)} (${pct > 0 ? "+" : ""}${pct}%)`]).catch(() => {});
+    return { from: cur, to: next };
+  }
+  const a = await one<any>("SELECT strategy FROM agents WHERE id::text=$1 AND user_id=$2", [ref, userId]);
+  const cur = Number(a?.strategy?.tradeUsd ?? 0);
+  if (!(cur > 0)) return null;
+  const next = Math.max(1, round(cur * f));
+  await q("UPDATE agents SET strategy = strategy || jsonb_build_object('tradeUsd', $3::numeric) WHERE id::text=$1 AND user_id=$2", [ref, userId, next]);
+  return { from: cur, to: next };
 }

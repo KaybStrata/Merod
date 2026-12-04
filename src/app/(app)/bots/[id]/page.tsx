@@ -1,4 +1,5 @@
 "use client";
+import { SkillsInEffect } from "@/components/SkillsInEffect";
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -62,6 +63,7 @@ export default function BotDetail({ params }: { params: Promise<{ id: string }> 
           {bot.created_from_prompt && <p className="mt-1 text-xs text-faint">Created from prompt: “{bot.created_from_prompt}”</p>}
           <div className="mt-2"><div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Auto switches for this bot</div><AutoModesBar scope="bot" scopeRef={bot.id} /></div>
           <ScopePnlCard scope="bot" refId={bot.id} title="This bot" className="mt-3 max-w-[520px] rounded-lg border border-line bg-bg-2/40 p-3" />
+          <SkillsInEffect source="bot" id={bot.id} />
           <BotTraining botId={bot.id} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
