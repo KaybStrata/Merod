@@ -56,6 +56,13 @@ export const POST = route(async (req) => {
     try { const bal = await alpacaBalance(u.id, b.environment); cash = bal.cash; ref = bal.accountNumber; synced = true; }
     catch (e: any) { throw new HttpError(502, `Couldn't reach Alpaca with your keys: ${e.message}`); }
   }
+  // Already linked (same broker, same paper/live keys)? Refresh that one instead of adding a duplicate that would be counted twice.
+  const existing = await one<{ id: string }>(`SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='brokerage' AND provider_id=$2 AND status='active'
+      AND COALESCE(metadata->>'environment','production')=$3 AND (metadata->>'byo_keys')::boolean ORDER BY created_at LIMIT 1`, [u.id, b.providerId, b.environment]);
+  if (existing) {
+    await q("UPDATE trading_accounts SET cash_balance=$2, external_ref=COALESCE($3, external_ref), metadata = metadata || $4::jsonb WHERE id=$1", [existing.id, cash, ref, JSON.stringify({ balance_synced: synced })]);
+    return ok({ id: existing.id, alreadyConnected: true });
+  }
   const label = b.label || `${BYO_ACCOUNT_PROVIDERS[b.providerId]} ${b.environment === "sandbox" ? "paper" : "live"} (my account)`;
   const a = await one<any>(
     `INSERT INTO trading_accounts (user_id, kind, provider_id, label, external_ref, status, cash_balance, metadata) VALUES ($1,'brokerage',$2,$3,$4,'active',$5,$6) RETURNING id`,

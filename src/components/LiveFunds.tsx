@@ -4,6 +4,8 @@ import { ChevronDown, Wallet } from "lucide-react";
 import { useApi } from "@/lib/api";
 import { useRealtime } from "@/components/shell/context";
 import { cx } from "@/components/ui";
+import { TimeDial } from "@/components/TimeDial";
+import { secLabel } from "@/lib/timeDial";
 
 const usd = (n: number) => `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -14,13 +16,16 @@ const usd = (n: number) => `$${Number(n || 0).toLocaleString("en-US", { minimumF
  */
 export function LiveFunds({ defaultOpen = false, className }: { defaultOpen?: boolean; className?: string }) {
   const [open, setOpen] = useState(defaultOpen);
-  const { data, refresh } = useApi<any>(open ? "/api/real-money/funds" : null, { refreshMs: 10_000 });
+  // Profit-made window: preset buttons or the custom dial (seconds).
+  const [win, setWin] = useState<string>("today");
+  const [dialSec, setDialSec] = useState(2 * 3600);
+  const { data, refresh } = useApi<any>(open ? `/api/real-money/funds${win === "custom" ? `?seconds=${dialSec}` : ""}` : null, { refreshMs: 10_000 });
   useRealtime((e) => { if (open && (e.type === "fill" || e.type === "order")) refresh(); });
   return (
     <div className={cx("rounded-xl border border-line bg-bg-2", className)}>
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold">
         <span className="size-1.5 rounded-full bg-up pulse-dot" /><Wallet className="size-4 text-accent-2" /> Live funds
-        <span className="ml-1 text-[11px] font-normal text-muted">{data ? `🇺🇸 ${usd(data.real.usd.total)} · 🪙 ${usd(data.real.crypto.total)} real · 🧪 ${usd(data.paper.total)} paper · profit made today ${(data.profit?.usd.today ?? 0) + (data.profit?.crypto.today ?? 0) >= 0 ? "+" : "−"}${usd(Math.abs((data.profit?.usd.today ?? 0) + (data.profit?.crypto.today ?? 0)))} real` : "crypto and US dollars, live"}</span>
+        <span className="ml-1 text-[11px] font-normal text-muted">{data ? `🇺🇸 ${usd(data.real.usd.total)} · 🪙 ${usd(data.real.crypto.total)} real · 🧪 ${usd(data.paper.total)} paper · profit made today ${(data.profit?.usd?.today?.pnl ?? 0) + (data.profit?.crypto?.today?.pnl ?? 0) >= 0 ? "+" : "−"}${usd(Math.abs((data.profit?.usd?.today?.pnl ?? 0) + (data.profit?.crypto?.today?.pnl ?? 0)))} real` : "crypto and US dollars, live"}</span>
         <ChevronDown className={cx("ml-auto size-4 text-muted transition-transform", open && "rotate-180")} />
       </button>
       {open && (
@@ -35,17 +40,20 @@ export function LiveFunds({ defaultOpen = false, className }: { defaultOpen?: bo
               {/* Profit only: what selling locked in — never the value of what's still held. */}
               <div className="mt-2 rounded-lg border border-[#39ff14]/30 bg-[#39ff14]/5 p-2.5">
                 <div className="mb-1 text-[11.5px] font-semibold text-[#39ff14]">Profit made · sold trades only (not holding value)</div>
+                <div className="mb-2 flex flex-wrap items-center gap-1">
+                  {([["1m", "1m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["6h", "6h"], ["today", "Today"], ["7d", "7 days"], ["all", "All time"], ["custom", "Custom"]] as const).map(([k, l]) => (
+                    <button key={k} onClick={() => setWin(k)} className={cx("rounded-md border px-2 py-0.5 text-[11px]", win === k ? "border-[#39ff14]/60 bg-[#39ff14]/10 text-[#39ff14]" : "border-line text-muted hover:text-text")}>{l}</button>
+                  ))}
+                </div>
+                {win === "custom" && <TimeDial value={dialSec} onChange={setDialSec} className="mb-2" />}
                 <div className="grid gap-2 sm:grid-cols-3">
                   {([["usd", "🇺🇸 US dollars · real"], ["crypto", "🪙 Crypto · real"], ["paper", "🧪 Paper"]] as const).map(([k, l]) => {
-                    const p = data.profit?.[k] ?? { today: 0, d7: 0, all: 0, sells: 0 };
-                    const v = (n: number) => <b className={cx("num", n > 0 ? "text-up" : n < 0 ? "text-down" : "text-muted")}>{n >= 0 ? "+" : "−"}{usd(Math.abs(n))}</b>;
+                    const p = data.profit?.[k]?.[win] ?? { pnl: 0, sells: 0 };
                     return (
-                      <div key={k} className="text-[11.5px]">
+                      <div key={k} className="rounded-lg border border-line/60 bg-bg/40 px-2.5 py-2 text-[11.5px]">
                         <div className="text-muted">{l}</div>
-                        <div className="flex justify-between"><span className="text-faint">Today</span>{v(p.today)}</div>
-                        <div className="flex justify-between"><span className="text-faint">7 days</span>{v(p.d7)}</div>
-                        <div className="flex justify-between"><span className="text-faint">All time</span>{v(p.all)}</div>
-                        <div className="text-[10.5px] text-faint">{p.sells} sold trade{p.sells === 1 ? "" : "s"}</div>
+                        <div className={cx("num text-[17px] font-semibold", p.pnl > 0 ? "text-up" : p.pnl < 0 ? "text-down" : "text-muted")}>{p.pnl >= 0 ? "+" : "−"}{usd(Math.abs(p.pnl))}</div>
+                        <div className="text-[10.5px] text-faint">{p.sells} sold trade{p.sells === 1 ? "" : "s"} · {win === "custom" ? `last ${secLabel(dialSec)}` : win === "all" ? "all time" : win === "today" ? "since midnight" : `last ${win}`}</div>
                       </div>
                     );
                   })}
@@ -58,7 +66,7 @@ export function LiveFunds({ defaultOpen = false, className }: { defaultOpen?: bo
                       <span className={cx("rounded px-1.5 py-0.5 text-[10px] font-bold", a.paper ? "bg-[rgba(106,168,255,.14)] text-[#8fbcff]" : a.market === "usd" ? "bg-up/15 text-up" : "bg-[rgba(167,139,250,.15)] text-[#c4b5fd]")}>{a.paper ? "🧪 PAPER" : a.market === "usd" ? "🇺🇸 USD" : "🪙 CRYPTO"}</span>
                       {a.label}{a.liveFromBroker && <span className="text-[10.5px] text-up">· live from broker</span>}
                     </span>
-                    <span className="num text-muted">cash {usd(a.cash)} · held {usd(a.held)} ({a.positions}) · <b className="text-text">{usd(a.total)}</b> · profit made <b className={(a.profit?.all ?? 0) >= 0 ? "text-up" : "text-down"}>{(a.profit?.all ?? 0) >= 0 ? "+" : "−"}{usd(Math.abs(a.profit?.all ?? 0))}</b></span>
+                    <span className="num text-muted">cash {usd(a.cash)} · held {usd(a.held)} ({a.positions}) · <b className="text-text">{usd(a.total)}</b> · profit made <b className={(a.profit?.[win]?.pnl ?? 0) >= 0 ? "text-up" : "text-down"}>{(a.profit?.[win]?.pnl ?? 0) >= 0 ? "+" : "−"}{usd(Math.abs(a.profit?.[win]?.pnl ?? 0))}</b></span>
                   </li>
                 ))}
               </ul>
