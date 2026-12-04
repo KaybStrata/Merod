@@ -117,6 +117,34 @@ function dexBackoff(e: any, where: string): boolean {
   return limited;
 }
 const dexOk = () => { dexPauseMs = 60_000; };
+/**
+ * DEX Screener pair choice + sanity check. A pool quoted in an odd token can report a USD price thousands of times too
+ * high (MU at $25M instead of $730 on 2026-12-03, which created fake paper profits). So:
+ *  • pools quoted in a major token (SOL, USDC, USDT, ETH, BNB…) win over pools quoted in anything else;
+ *  • a price more than 20× away from the last one is only accepted after 3 reads in a row agree on it.
+ */
+const MAJOR_QUOTES = new Set(["SOL", "WSOL", "USDC", "USDT", "ETH", "WETH", "BNB", "WBNB", "USDC.E", "USDT.E", "PYUSD", "USD1", "DAI", "AVAX", "WAVAX", "MATIC", "WMATIC", "POL", "SUI", "APT"]);
+export function pickDexPair(pairs: any[], a: { identifier: string }) {
+  const mine = (pairs ?? []).filter((p) => p.baseToken?.address?.toLowerCase() === a.identifier.toLowerCase() && Number(p.priceUsd) > 0);
+  const major = mine.filter((p) => MAJOR_QUOTES.has(String(p.quoteToken?.symbol ?? "").toUpperCase()));
+  return (major.length ? major : mine).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
+}
+const pendingJump = new Map<string, { px: number; n: number }>();
+/** True when `px` is believable next to the coin's last price (or confirmed by 3 reads in a row). */
+export function sanePrice(a: { id: string; last_price?: any; price_source?: string | null }, px: number): boolean {
+  const old = Number(a.last_price);
+  if (!(px > 0) || !Number.isFinite(px)) return false;
+  if (!(old > 0) || a.price_source === "simulated" || a.price_source == null) { pendingJump.delete(a.id); return true; }
+  const r = px / old;
+  if (r <= 20 && r >= 0.05) { pendingJump.delete(a.id); return true; }
+  const p = pendingJump.get(a.id);
+  const agrees = p && px / p.px < 1.5 && px / p.px > 0.67;
+  const n = agrees ? p!.n + 1 : 1;
+  pendingJump.set(a.id, { px, n });
+  if (n >= 3) { pendingJump.delete(a.id); console.warn(`[prices] accepted a ${r.toFixed(1)}× move on ${a.id} after 3 matching reads`); return true; }
+  if (n === 1) console.warn(`[prices] ignored a ${r > 1 ? r.toFixed(0) + "× jump" : (1 / r).toFixed(0) + "× drop"} on ${a.id} (${old} → ${px}); waiting for confirmation`);
+  return false;
+}
 /** Refresh one DEX coin's price right now (a bot hit a stale price). Returns true if a fresh price was stored. */
 const oneAt = new Map<string, number>();
 export async function refreshOnePrice(a: AssetRow): Promise<boolean> {
@@ -128,8 +156,9 @@ export async function refreshOnePrice(a: AssetRow): Promise<boolean> {
   try {
     const ctx = contextFor("dexscreener", "production");
     const pairs = await readJson(await ctx.fetch(`https://api.dexscreener.com/tokens/v1/${DEX_CHAIN[a.venue]}/${a.identifier}`), "dexscreener");
-    const best = (pairs as any[]).filter((p) => p.baseToken?.address?.toLowerCase() === a.identifier.toLowerCase()).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
+    const best = pickDexPair(pairs as any[], a);
     if (!best || !(Number(best.priceUsd) > 0)) return a.venue === "solana" ? jupiterPrice(a) : false;
+    if (!sanePrice(a, Number(best.priceUsd))) return false;
     await q(`UPDATE assets SET last_price=$2, change_24h=$3, volume_24h=$4, liquidity_usd=$5, market_cap=$6, price_source='dexscreener', price_updated_at=now() WHERE id=$1`,
       [a.id, Number(best.priceUsd), best.priceChange?.h24 ?? 0, best.volume?.h24 ?? null, best.liquidity?.usd ?? null, best.marketCap ?? best.fdv ?? null]);
     await recordTick(a.id, Number(best.priceUsd), "dexscreener");
@@ -151,7 +180,7 @@ export async function jupiterPrice(a: AssetRow): Promise<boolean> {
     if (!r.ok) return false;
     const j: any = await r.json();
     const px = Number(j?.[a.identifier]?.usdPrice);
-    if (!(px > 0)) return false;
+    if (!(px > 0) || !sanePrice(a, px)) return false;
     const chg = j?.[a.identifier]?.priceChange24h;
     await q(`UPDATE assets SET last_price=$2, change_24h=COALESCE($3, change_24h), price_source='jupiter', price_updated_at=now() WHERE id=$1`, [a.id, px, Number.isFinite(Number(chg)) ? Number(chg) : null]);
     await recordTick(a.id, px, "jupiter");
@@ -187,9 +216,10 @@ export async function refreshHotPrices(): Promise<number> {
       try { pairs = await readJson(await ctx.fetch(`https://api.dexscreener.com/tokens/v1/${DEX_CHAIN[chain]}/${chunk.map((a) => a.identifier).join(",")}`), "dexscreener"); }
       catch (e: any) { if (dexBackoff(e, "hot_prices")) return moved.length; continue; }
       for (const a of chunk) {
-        const best = (pairs as any[]).filter((p) => p.baseToken?.address?.toLowerCase() === a.identifier.toLowerCase()).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
+        const best = pickDexPair(pairs as any[], a);
         if (!best || !(Number(best.priceUsd) > 0)) { if (chain === "solana") noPair.push(a); continue; }
         const px = Number(best.priceUsd);
+        if (!sanePrice(a, px)) continue;
         await q(`UPDATE assets SET last_price=$2, change_24h=$3, volume_24h=$4, liquidity_usd=$5, market_cap=$6, price_source='dexscreener', price_updated_at=now() WHERE id=$1`,
           [a.id, px, best.priceChange?.h24 ?? 0, best.volume?.h24 ?? null, best.liquidity?.usd ?? null, best.marketCap ?? best.fdv ?? null]);
         if (Number(a.last_price) !== px) { moved.push(a.id); await recordTick(a.id, px, "dexscreener"); }
@@ -256,9 +286,8 @@ export async function refreshLivePrices(): Promise<Record<string, number>> {
         try { pairs = await readJson(await ctx.fetch(`https://api.dexscreener.com/tokens/v1/${DEX_CHAIN[chain]}/${chunk.map((a) => a.identifier).join(",")}`), "dexscreener"); }
         catch (e: any) { if (dexBackoff(e, "live_prices")) break chains; continue; } // one bad batch never stops the rest; a rate limit pauses
         for (const a of chunk) {
-          const best = (pairs as any[]).filter((p) => p.baseToken?.address?.toLowerCase() === a.identifier.toLowerCase())
-            .sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
-          if (!best) continue;
+          const best = pickDexPair(pairs as any[], a);
+          if (!best || !sanePrice(a, Number(best.priceUsd))) continue;
           await q(`UPDATE assets SET last_price=$2, change_24h=$3, volume_24h=$4, liquidity_usd=$5, market_cap=$6, price_source='dexscreener', price_updated_at=now(),
                     lifecycle=CASE WHEN $7='pumpfun' THEN 'bonding_curve' WHEN $7='pumpswap' THEN 'graduated' ELSE lifecycle END WHERE id=$1`,
             [a.id, Number(best.priceUsd), best.priceChange?.h24 ?? 0, best.volume?.h24 ?? null, best.liquidity?.usd ?? null, best.marketCap ?? best.fdv ?? null, best.dexId]);

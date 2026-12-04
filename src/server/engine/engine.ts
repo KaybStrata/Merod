@@ -207,6 +207,18 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
     if (!isPaper) add("price_real", !pi.simulated, "Live orders require a real market price (simulated feed is paper-only)");
   }
   const ref = pi?.price ?? 0;
+  // A price far from the coin's typical price over the last day is almost certainly a bad data tick (DEX pools quoted in
+  // odd tokens can be off by thousands of times). Refuse to fill at it, paper or real.
+  if (ref > 0 && asset.asset_class === "crypto") {
+    const med = await one<{ m: number | null; n: number }>(
+      `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY close) AS m, COUNT(*)::int AS n FROM price_bars
+        WHERE asset_id=$1 AND timeframe='5m' AND ts > now() - interval '24 hours' AND ts < now() - interval '10 minutes'`, [asset.id]).catch(() => null);
+    const m = Number(med?.m ?? 0);
+    if (m > 0 && (med?.n ?? 0) >= 6) {
+      const r = ref / m, okPx = r <= 20 && r >= 0.05;
+      add("price_sane", okPx, okPx ? "Price in its normal range" : `Price looks wrong: $${fmtPrice(ref)} is ${r > 1 ? `${r.toFixed(0)}× above` : `${(1 / r).toFixed(0)}× below`} its 24h typical $${fmtPrice(m)}; waiting for a good price`);
+    }
+  }
 
   // ── Position & size
   const pos = await one<{ quantity: number; avg_cost: number }>("SELECT quantity, avg_cost FROM positions WHERE account_id=$1 AND asset_id=$2", [account.id, asset.id]);
