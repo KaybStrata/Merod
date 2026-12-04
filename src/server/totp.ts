@@ -38,5 +38,12 @@ export function verifyTotp(secret: string, code: string, window = 1): boolean {
   for (let w = -window; w <= window; w++) if (totpCode(secret, Date.now() + w * 30_000) === c) return true;
   return false;
 }
+/** The 30-second step a valid code belongs to (null if wrong), so a used code can be refused the second time. */
+export function totpStep(secret: string, code: string, window = 1): number | null {
+  const c = code.replace(/\s/g, "");
+  if (!/^\d{6}$/.test(c)) return null;
+  for (let w = -window; w <= window; w++) { const t = Date.now() + w * 30_000; if (totpCode(secret, t) === c) return Math.floor(t / 30_000); }
+  return null;
+}
 export const otpauthUrl = (secret: string, account: string) =>
   `otpauth://totp/Merod:${encodeURIComponent(account)}?secret=${secret}&issuer=Merod&algorithm=SHA1&digits=6&period=30`;

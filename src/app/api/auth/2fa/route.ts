@@ -15,7 +15,7 @@ export const GET = route(async () => {
   const secret = newTotpSecret();
   await q("UPDATE users SET totp_secret_enc=$2 WHERE id=$1", [u.id, encrypt(secret, `totp:${u.id}`)]);
   const url = otpauthUrl(secret, u.email);
-  return ok({ enabled: false, secret, qr: await QRCode.toDataURL(url, { margin: 1, width: 200 }) });
+  return ok({ enabled: false, secret, url, qr: await QRCode.toDataURL(url, { margin: 1, width: 220 }) });
 });
 
 export const POST = route(async (req) => {

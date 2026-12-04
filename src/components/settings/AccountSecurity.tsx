@@ -276,7 +276,7 @@ export function TwoFactor({ on, refresh }: { on: boolean; refresh: () => void })
       {on ? (
         <div className="space-y-3">
           <p className="flex items-start gap-2 rounded-xl bg-up-soft px-3 py-2.5 text-sm text-up"><CheckCircle2 className="mt-0.5 size-4 shrink-0" /> Protected. Merod asks for a code when you sign in, withdraw money, change your email or password, or switch on real-money trading.</p>
-          <p className="text-xs text-muted">Lost your phone? You'll need the code to turn this off, so keep your authenticator app backed up (Google Authenticator, Authy and 1Password can all back up codes).</p>
+          <p className="text-xs text-muted">Using Google Authenticator: open it whenever Merod asks for a code. Each code works once. Lost your phone? You&apos;ll need a code to turn this off, so in Google Authenticator turn on <b className="text-text">sync to your Google Account</b> (or use Transfer accounts when you change phones).</p>
           <Button variant="ghost" className="text-down" onClick={() => { setDisabling(true); setCode(""); }}>Turn off 2FA</Button>
           <Modal open={disabling} onClose={() => setDisabling(false)} title="Turn off two-factor authentication?">
             <div className="space-y-3">
@@ -297,21 +297,30 @@ export function TwoFactor({ on, refresh }: { on: boolean; refresh: () => void })
         </div>
       ) : (
         <ol className="mt-1">
-          {step(1, "Get an authenticator app", <>Install a free app on your phone if you don&apos;t have one: <b className="text-text">Google Authenticator</b>, <b className="text-text">Microsoft Authenticator</b>, <b className="text-text">Authy</b> or <b className="text-text">1Password</b> (App Store / Google Play).</>, true)}
-          {step(2, "Scan this QR code with the app", (
+          {step(1, "Install Google Authenticator", (
+            <div className="space-y-1.5">
+              <p>Get the free <b className="text-text">Google Authenticator</b> app on your phone (any authenticator app works too, like Microsoft Authenticator, Authy or 1Password).</p>
+              <div className="flex flex-wrap gap-2">
+                <a href="https://apps.apple.com/app/google-authenticator/id388497605" target="_blank" rel="noreferrer" className="rounded-lg border border-line px-2.5 py-1 text-[12px] text-text hover:border-accent/50"> iPhone · App Store</a>
+                <a href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2" target="_blank" rel="noreferrer" className="rounded-lg border border-line px-2.5 py-1 text-[12px] text-text hover:border-accent/50">▶ Android · Google Play</a>
+              </div>
+            </div>
+          ), true)}
+          {step(2, "Add Merod in Google Authenticator", (
             <div className="mt-2 flex flex-col items-start gap-3 sm:flex-row">
-              {enroll.qr && <img src={enroll.qr} alt="QR code for your authenticator app" width={168} height={168} className="rounded-xl bg-white p-2" />}
+              {enroll.qr && <img src={enroll.qr} alt="QR code to add Merod to Google Authenticator" width={180} height={180} className="rounded-xl bg-white p-2" />}
               <div className="space-y-2">
-                <p>In the app, tap <b className="text-text">+</b> or <b className="text-text">Add account</b>, then <b className="text-text">Scan a QR code</b>.</p>
-                <p>Can&apos;t scan? Choose <b className="text-text">Enter a setup key</b> and paste this:</p>
+                <p>Open Google Authenticator, tap the <b className="text-text">+</b> button, then <b className="text-text">Scan a QR code</b> and point your camera at this code. “Merod” and your email appear in the app with a 6-digit code that changes every 30 seconds.</p>
+                {enroll.url && <a href={enroll.url} className="inline-block rounded-lg border border-accent/50 px-2.5 py-1 text-[12px] text-accent-2 sm:hidden">On this phone? Tap to open in Google Authenticator</a>}
+                <p>Can&apos;t scan? Tap <b className="text-text">+</b> → <b className="text-text">Enter a setup key</b>, type <b className="text-text">Merod</b> as the account name, paste this key and keep <b className="text-text">Time based</b> selected:</p>
                 <div className="flex items-center gap-2">
-                  <code className="break-all rounded-lg bg-bg-2 px-2 py-1.5 font-mono text-[11px] text-text">{enroll.secret}</code>
+                  <code className="break-all rounded-lg bg-bg-2 px-2 py-1.5 font-mono text-[12px] tracking-wider text-text">{String(enroll.secret).match(/.{1,4}/g)?.join(" ")}</code>
                   <Button size="sm" variant="ghost" onClick={async () => { try { await navigator.clipboard.writeText(enroll.secret); toast("Key copied", "up"); } catch { toast("Copy failed. Select the key and copy it", "down"); } }}><Copy className="size-3.5" /></Button>
                 </div>
               </div>
             </div>
           ))}
-          {step(3, "Type the 6-digit code the app shows", (
+          {step(3, "Type the 6-digit code Google Authenticator shows", (
             <div className="mt-2 space-y-2">
               <CodeInput value={code} onChange={setCode} onComplete={(c) => confirm(c)} autoFocus />
               <p>The code changes every 30 seconds. If it&apos;s rejected, wait for a new one and check your phone&apos;s time is set automatically.</p>

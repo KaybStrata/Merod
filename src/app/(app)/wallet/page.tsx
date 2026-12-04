@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { WalletActivity } from "@/components/wallet/WalletActivity";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Wallet, Plus, Building2, KeyRound, ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, Receipt, RefreshCw, Unplug, Copy, ShieldAlert, Sparkles, FlaskConical, Bitcoin, Coins, Link2, ChevronRight } from "lucide-react";
@@ -92,6 +93,7 @@ function WalletInner() {
           <button key={id} onClick={() => go(id)} className="rounded-lg border border-line px-2.5 py-1 text-muted hover:border-accent/40 hover:text-text">{l}</button>
         ))}
         <span className="ml-auto flex gap-1.5">
+          <WalletActivity />
           <Button size="sm" variant="secondary" onClick={() => setModal("external")}><Plus className="size-3.5" /> Connect wallet</Button>
           <Button size="sm" variant="secondary" onClick={() => setModal("byo")}><KeyRound className="size-3.5" /> Connect broker</Button>
         </span>

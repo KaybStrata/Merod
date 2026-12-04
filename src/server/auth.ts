@@ -3,7 +3,7 @@ import { cookies, headers } from "next/headers";
 import { one, q, tx } from "./db";
 import { env, isProduction } from "./env";
 import { hashPassword, randomToken, sha256, verifyPassword, decrypt, safeEqual } from "./crypto";
-import { verifyTotp } from "./totp";
+import { totpStep } from "./totp";
 import { audit } from "./audit";
 
 export const SESSION_COOKIE = "merod_session";
@@ -129,7 +129,9 @@ export async function completeMfa(code: string) {
   if (!s) throw new HttpError(401, "Sign in required");
   const r = await one<{ totp_secret_enc: string | null }>("SELECT totp_secret_enc FROM users WHERE id=$1", [s.id]);
   if (!r?.totp_secret_enc) throw new HttpError(400, "2FA not configured");
-  if (!verifyTotp(decrypt(r.totp_secret_enc, `totp:${s.id}`), code)) {
+  const step = totpStep(decrypt(r.totp_secret_enc, `totp:${s.id}`), code);
+  const fresh = step != null && !!(await one("UPDATE users SET totp_last_step=$2 WHERE id=$1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id", [s.id, step]));
+  if (!fresh) {
     await audit({ actorType: "user", actorId: s.id, userId: s.id, action: "auth.mfa_failed" });
     throw new HttpError(401, "Invalid code");
   }
@@ -141,5 +143,9 @@ export async function completeMfa(code: string) {
 export async function verifyStepUp(userId: string, code: string | undefined): Promise<boolean> {
   const r = await one<{ totp_secret_enc: string | null; totp_enabled: boolean }>("SELECT totp_secret_enc, totp_enabled FROM users WHERE id=$1", [userId]);
   if (!r?.totp_enabled || !r.totp_secret_enc) return false;
-  return !!code && verifyTotp(decrypt(r.totp_secret_enc, `totp:${userId}`), code);
+  if (!code) return false;
+  const step = totpStep(decrypt(r.totp_secret_enc, `totp:${userId}`), code);
+  if (step == null) return false;
+  // Each code works once: a code that was already used (even inside its 30 seconds) is refused.
+  return !!(await one("UPDATE users SET totp_last_step=$2 WHERE id=$1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id", [userId, step]));
 }

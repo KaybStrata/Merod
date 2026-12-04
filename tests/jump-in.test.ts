@@ -39,12 +39,14 @@ test("Jump in: asks first, plans from the answers, and goes live only with 2FA +
   await assert.rejects(executeJumpIn(u, planned.message.plan.plan, "123456"), /authenticator/);
   // 2FA on, but real-money bots switched off → refused with what to fix.
   const secret = newTotpSecret();
+  // Each 2FA code works once; this test does several go-lives, so it clears the "last used" mark before each one.
+  const fresh = async () => { await q("UPDATE users SET totp_last_step=NULL WHERE id=$1", [u]); return totpCode(secret); };
   await q("UPDATE users SET totp_enabled=true, totp_secret_enc=$2 WHERE id=$1", [u, encrypt(secret, `totp:${u}`)]);
   const flags = await q<any>("SELECT key, enabled FROM feature_flags WHERE key IN ('automated_real_money','live_crypto_trading')");
   try {
     await q("UPDATE feature_flags SET enabled=false WHERE key='automated_real_money'");
     const { invalidateFlags } = await import("@/server/flags").catch(() => ({} as any)); invalidateFlags?.();
-    await assert.rejects(executeJumpIn(u, planned.message.plan.plan, totpCode(secret)), /Real-money bots are switched off/);
+    await assert.rejects(executeJumpIn(u, planned.message.plan.plan, await fresh()), /Real-money bots are switched off/);
     // Switches on + a real wallet → a real copy is created, the paper bot pauses.
     await q("UPDATE feature_flags SET enabled=true WHERE key IN ('automated_real_money','live_crypto_trading')"); invalidateFlags?.();
     const { clearFlagCache } = await import("@/server/flags") as any; clearFlagCache?.();
@@ -52,21 +54,33 @@ test("Jump in: asks first, plans from the answers, and goes live only with 2FA +
     const w2 = (await one<any>("INSERT INTO trading_accounts (user_id, kind, label, provider_id, network, status) VALUES ($1,'wallet','Second wallet','jupiter','solana','active') RETURNING id", [u]))!.id;
     // A copy on the account you pick: the paper bot keeps running.
     const p1 = structuredClone(planned.message.plan.plan); const bi = p1.items.find((i: any) => i.kind === "bot"); bi.mode = "copy"; bi.accountId = w2;
-    const r1 = await executeJumpIn(u, p1, totpCode(secret));
+    const r1 = await executeJumpIn(u, p1, await fresh());
     assert.equal(r1.done.length, 1, JSON.stringify(r1));
     const copy = (await one<any>("SELECT is_paper, account_id, params, asset_ids FROM trading_bots WHERE jumped_from=$1 AND id<>$1", [bot.id]))!;
     assert.equal(copy.is_paper, false); assert.equal(copy.account_id, w2); assert.equal(Number(copy.params.amount_usd), 100); assert.equal(copy.asset_ids.length, 5); assert.equal(Number(copy.params.stop_loss_pct), 4);
     assert.equal((await one<any>("SELECT status, is_paper FROM trading_bots WHERE id=$1", [bot.id]))!.is_paper, true, "paper bot untouched");
     // Replace (default): the original bot itself switches to real money.
-    const r2 = await executeJumpIn(u, planned.message.plan.plan, totpCode(secret));
+    const r2 = await executeJumpIn(u, planned.message.plan.plan, await fresh());
     assert.equal(r2.done.length, 1, JSON.stringify(r2));
     const orig = (await one<any>("SELECT is_paper, account_id, jumped_from, params FROM trading_bots WHERE id=$1", [bot.id]))!;
     assert.equal(orig.is_paper, false); assert.equal(orig.jumped_from, bot.id); assert.equal(orig.account_id, w1); assert.equal(Number(orig.params.amount_usd), 100);
     // Someone else's account id is refused.
     const p3 = structuredClone(planned.message.plan.plan); p3.items.find((i: any) => i.kind === "bot").accountId = randomUUID();
-    const r3 = await executeJumpIn(u, p3, totpCode(secret));
+    const r3 = await executeJumpIn(u, p3, await fresh());
     assert.match(r3.skipped.join(" "), /isn't one of your real accounts/);
   } finally {
     for (const f of flags) await q("UPDATE feature_flags SET enabled=$2 WHERE key=$1", [f.key, f.enabled]);
   }
+});
+
+test("2FA codes work once (no replay inside the 30-second window)", async () => {
+  const { verifyStepUp } = await import("@/server/auth");
+  const u = await newUser();
+  const secret = newTotpSecret();
+  await q("UPDATE users SET totp_enabled=true, totp_secret_enc=$2 WHERE id=$1", [u, encrypt(secret, `totp:${u}`)]);
+  const c = totpCode(secret);
+  assert.equal(await verifyStepUp(u, c), true);
+  assert.equal(await verifyStepUp(u, c), false, "same code refused the second time");
+  assert.equal(await verifyStepUp(u, totpCode(secret, Date.now() + 30_000)), true, "the next code works");
+  assert.equal(await verifyStepUp(u, "000000"), false);
 });
