@@ -10,6 +10,11 @@ test("CopyCat wording: 'when u make profit one coin/stock, increase next investm
   assert.equal(extractRules("increase my next buy by 10% after a profitable trade").compoundPct, 10);
   assert.equal(extractRules("after a loss, reduce the next investment by 5%").shrinkPct, 5);
   assert.equal(extractRules("only sell when making profit. if the sell position isnt profit, do NOT sell").compoundPct, undefined);
+  // The owner's own wording (2026-12-04):
+  assert.equal(extractRules("when the previous trade profitable, make the next trade purchase .01% larger").compoundPct, 0.01);
+  const rv = extractRules("If a position isnt profitable, do NOT sell unless profitable or at least minimum .008%");
+  assert.equal(rv.profitOnly, true); assert.equal(rv.minProfitPct, 0.008);
+  assert.equal(extractRules("after a losing trade make the next buy 5% smaller").shrinkPct, 5);
 });
 
 test("Sizing skills resize a bot's next buy after a win (and log it), and also apply to AI agents", async () => {

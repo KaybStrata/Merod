@@ -39,8 +39,9 @@ export function extractRules(text: string): SkillRules {
   if (/\b(only|just)\s+sell\b[^.]{0,40}\b(profit|profitable|green|gains?)\b|\bnever sell\b[^.]{0,25}\b(at a |for a |in )?(loss|red)\b|\bdon.?t sell\b[^.]{0,20}\b(loss|red)\b|\b(?:do not|don.?t|never)\s+sell\b[^.]{0,40}\b(?:unless|until)\b[^.]{0,30}\bprofit/.test(t)) {
     r.profitOnly = true;
     // Exactly what it says: any profit, unless the skill names a minimum ("at least 2% profit", "sell at +3% or more").
-    const mp = t.match(/\b(?:at least|minimum(?: of)?|min(?:imum)?\.?|no less than)\s*\+?(\d+(?:\.\d+)?)\s*%/) ?? t.match(/\bprofit(?:able)?\s*(?:of|by|above)\s*\+?(\d+(?:\.\d+)?)\s*%/);
-    if (mp) r.minProfitPct = Number(mp[1]);
+    const N = String.raw`\+?(\d*\.?\d+)\s*%`;
+    const mp = t.match(new RegExp(String.raw`\b(?:at least|minimum(?: of)?|min(?:imum)?\.?|no less than)\s*(?:of\s*)?` + N)) ?? t.match(new RegExp(String.raw`\bprofit(?:able)?\s*(?:of|by|above)\s*` + N));
+    if (mp && Number(mp[1]) > 0) r.minProfitPct = Number(mp[1]);
   }
   const never = text.match(/\b(?:never|don'?t|do not|stop)\s+(?:buy|trade|touch)(?:ing)?\s+([^.;\n]+)/i);
   if (never) { const s = syms(never[1]); if (s.length) r.neverBuy = s; }
@@ -52,10 +53,13 @@ export function extractRules(text: string): SkillRules {
   const P = String.raw`(\.?\s*\d+(?:\.\d+)?)\s*%`;
   const grow = t.match(new RegExp(String.raw`\b(?:profit|profitable|win|wins|gain|gains|green)\b[^;\n]{0,80}?\b(?:increase|raise|grow|bump|add)\b[^;\n]{0,70}?\bby\s*` + P))
     ?? t.match(new RegExp(String.raw`\b(?:increase|raise|grow|bump)\b[^;\n]{0,70}?\bby\s*` + P + String.raw`[^;\n]{0,60}\b(?:profit|profitable|win|gain|green)`));
-  if (grow) { const v = pctNum(grow[1]); if (v > 0 && v <= 100) r.compoundPct = v; }
+  const grow2 = grow ?? t.match(new RegExp(String.raw`\b(?:profit|profitable|win|wins|won|gain|gains|green)\b[^;\n]{0,90}?\b(?:next|following)\b[^;\n]{0,40}?` + P + String.raw`\s*(?:larger|bigger|more|higher)`))
+    ?? t.match(new RegExp(String.raw`\b(?:next|following)\b[^;\n]{0,40}?` + P + String.raw`\s*(?:larger|bigger|more|higher)[^;\n]{0,60}\b(?:profit|profitable|win|won|gain|green)`));
+  if (grow2) { const v = pctNum(grow2[1]); if (v > 0 && v <= 100) r.compoundPct = v; }
   const shrink = t.match(new RegExp(String.raw`\b(?:loss|lose|losing|red)\b[^;\n]{0,80}?\b(?:decrease|reduce|lower|shrink|cut)\b[^;\n]{0,70}?\bby\s*` + P))
     ?? t.match(new RegExp(String.raw`\b(?:decrease|reduce|lower|shrink|cut)\b[^;\n]{0,70}?\bby\s*` + P + String.raw`[^;\n]{0,60}\b(?:loss|lose|losing|red)`));
-  if (shrink) { const v = pctNum(shrink[1]); if (v > 0 && v < 100) r.shrinkPct = v; }
+  const shrink2 = shrink ?? t.match(new RegExp(String.raw`\b(?:loss|lose|losing|lost|red)\b[^;\n]{0,90}?\b(?:next|following)\b[^;\n]{0,40}?` + P + String.raw`\s*(?:smaller|less|lower)`));
+  if (shrink2) { const v = pctNum(shrink2[1]); if (v > 0 && v < 100) r.shrinkPct = v; }
   return r;
 }
 
