@@ -4,7 +4,7 @@ import { Building2, Bitcoin, Link2, Database, UserRound, ArrowDown, Wallet } fro
 import { useApi } from "@/lib/api";
 import { useShell } from "@/components/shell/context";
 import { cx } from "@/components/ui";
-import { MoneyBadge, moneyKind } from "@/components/MoneyBadge";
+import { MoneyBadge, moneyKind, TRADING_CATS } from "@/components/MoneyBadge";
 
 const GROUPS = [
   { title: "Stock brokers", icon: Building2, cats: ["stock_execution"] },
@@ -44,31 +44,46 @@ export function PersonalApis() {
         </div>
         <span className="text-[12px] text-muted">{working} working · {entries.length} saved</span>
       </div>
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
-        {GROUPS.map((g) => {
-          const list = entries.filter((e) => g.cats.includes(e.provider?.category));
+      {/* Two clearly different zones: 🧪 PAPER (practice money) and 💵 REAL MONEY, plus data/AI keys that never move money. */}
+      {(() => {
+        const trading = (e: any) => TRADING_CATS.has(e.provider?.category);
+        const zone = (kind: "paper" | "real") => {
+          const ks = entries.filter((e) => trading(e) && moneyKind(e.provider?.category, e.environment) === kind);
+          const acs = (accts.data?.accounts ?? []).filter((a: any) => a.status === "active" && a.kind !== "paper" && !a.watch_only && (kind === "paper" ? a.environment === "sandbox" : a.environment !== "sandbox"));
+          const real = kind === "real";
           return (
-            <div key={g.title} className="rounded-xl border border-line bg-bg-2/50 p-3">
-              <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><g.icon className="size-4 text-up" />{g.title}</div>
-              <ul className="space-y-1">
-                {list.map((e) => { const [l, cls] = ST[e.status] ?? [e.status, "bg-panel-2 text-muted"]; return (
-                  <li key={`${e.provider_id}${e.environment}`} className="flex items-center justify-between gap-2 text-[12.5px]">
-                    <span className="truncate">{e.provider?.name ?? e.provider_id}</span>
-                    <span className="flex shrink-0 items-center gap-1.5"><MoneyBadge kind={moneyKind(e.provider?.category, e.environment)} short /><span className={cx("rounded-md px-1.5 py-0.5 text-[10.5px] font-medium", cls)}>{l}</span></span>
-                  </li>
+            <div className={cx("rounded-xl border-2 p-3", real ? "border-warn/60 bg-warn-soft/25" : "border-[#6aa8ff]/50 bg-[rgba(106,168,255,.07)]")}>
+              <div className="mb-2 flex items-center gap-2"><MoneyBadge kind={kind} /><span className={cx("text-[13px] font-semibold", real ? "text-warn" : "text-[#a9cbff]")}>{real ? "Real money: trades use your actual funds" : "Paper: practice money, nothing real"}</span></div>
+              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-faint">Keys</div>
+              <ul className="mb-2 mt-1 space-y-1">
+                {ks.map((e) => { const [l, cls] = ST[e.status] ?? [e.status, "bg-panel-2 text-muted"]; return (
+                  <li key={`${e.provider_id}${e.environment}`} className="flex items-center justify-between gap-2 text-[12.5px]"><span className="truncate">{e.provider?.name ?? e.provider_id}</span><span className={cx("shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium", cls)}>{l}</span></li>
                 ); })}
-                {!list.length && <li className="text-[11.5px] text-faint">No keys yet.</li>}
+                {!ks.length && <li className="text-[11.5px] text-faint">{real ? "No real-money keys yet. Add live keys below and pick “💵 Real money (live)”." : "No paper/sandbox keys (optional — Merod's own paper account always works)."}</li>}
+              </ul>
+              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-faint">Trading accounts</div>
+              <ul className="mt-1 space-y-1">
+                {kind === "paper" && <li className="flex items-center justify-between gap-2 text-[12.5px]"><span>Merod paper account</span><span className="rounded-md bg-up-soft px-1.5 py-0.5 text-[10.5px] text-up">Always on</span></li>}
+                {acs.map((a: any) => <li key={a.id} className="flex items-center justify-between gap-2 text-[12.5px]"><span className="truncate">{a.label}</span><span className="shrink-0 text-[10.5px] text-faint">{a.kind === "wallet" ? "wallet" : a.provider_id}</span></li>)}
+                {real && !acs.length && <li className="text-[11.5px] text-faint">None connected — real trades have nowhere to go yet. <Link href="/wallet" className="underline">Connect in Wallet & Funding</Link></li>}
               </ul>
             </div>
           );
-        })}
-      </div>
-      <div className="mt-3 rounded-xl border border-line bg-bg-2/50 p-3">
-        <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><Wallet className="size-4 text-up" /> Connected trading accounts</div>
-        {accounts.length ? (
-          <ul className="grid gap-1 sm:grid-cols-2">{accounts.map((a) => <li key={a.id} className="flex items-center justify-between gap-2 text-[12.5px]"><span className="truncate">{a.label}</span><MoneyBadge kind={a.environment === "sandbox" ? "paper" : "real"} /></li>)}</ul>
-        ) : <p className="text-[11.5px] text-faint">No accounts connected yet. After your keys pass the check, connect the account on <Link href="/wallet" className="underline">Wallet & Funds</Link> (or with the Connect button in any trade box).</p>}
-      </div>
+        };
+        const data = entries.filter((e) => !trading(e));
+        return (
+          <>
+            <div className="mt-4 grid gap-3 md:grid-cols-2">{zone("paper")}{zone("real")}</div>
+            <div className="mt-3 rounded-xl border border-line bg-bg-2/50 p-3">
+              <div className="mb-2 flex items-center gap-2"><MoneyBadge kind="data" /><span className="text-[13px] font-semibold">Data & AI keys (can&apos;t move money)</span></div>
+              <ul className="grid gap-1 sm:grid-cols-2">
+                {data.map((e) => { const [l, cls] = ST[e.status] ?? [e.status, "bg-panel-2 text-muted"]; return <li key={`${e.provider_id}${e.environment}`} className="flex items-center justify-between gap-2 text-[12.5px]"><span className="truncate">{e.provider?.name ?? e.provider_id}</span><span className={cx("shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium", cls)}>{l}</span></li>; })}
+                {!data.length && <li className="text-[11.5px] text-faint">None yet.</li>}
+              </ul>
+            </div>
+          </>
+        );
+      })()}
       <a href="#my-keys" className="mt-3 inline-flex items-center gap-1 text-[12px] text-up hover:underline"><ArrowDown className="size-3.5" /> Add or edit my keys below</a>
     </section>
   );

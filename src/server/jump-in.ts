@@ -73,7 +73,7 @@ export async function readiness(userId: string) {
   const f: any = await getFlags();
   const u = await one<any>("SELECT totp_enabled FROM users WHERE id=$1", [userId]);
   const accts = await q<any>("SELECT id, label, kind, provider_id, network, metadata FROM trading_accounts WHERE user_id=$1 AND kind <> 'paper' AND status='active' ORDER BY created_at", [userId]);
-  const real = accts.filter((a) => a.metadata?.environment !== "sandbox");
+  const real = accts.filter((a) => a.metadata?.environment !== "sandbox" && !a.metadata?.watch_only); // watch-only wallets can't trade
   const stockAcct = real.find((a) => a.kind === "brokerage" && !EXCHANGE_IDS.has(a.provider_id)) ?? null;
   const cryptoAcct = real.find((a) => a.kind === "brokerage" && EXCHANGE_IDS.has(a.provider_id)) ?? real.find((a) => a.kind === "wallet") ?? null;
   const blockers: { key: string; text: string; fix: string; href: string }[] = [];

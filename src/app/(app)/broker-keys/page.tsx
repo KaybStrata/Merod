@@ -9,6 +9,7 @@ import { useShell, usePageTitle } from "@/components/shell/context";
 import { UserRound } from "lucide-react";
 import { Card } from "@/components/ui";
 import { MoneyLegend } from "@/components/MoneyBadge";
+import { RealMoneyStatus } from "@/components/RealMoneyStatus";
 
 const SECTIONS = [
   { id: "services", title: "AI & data services (Claude, ChatGPT, Birdeye, Helius…)", icon: Sparkles, note: "Claude and ChatGPT read your prompts. Birdeye shows which wallets are trading (World trades → Who's trading). Helius lets copy bots follow Solana wallets. Pick your AI model on the AI keys tab." },
@@ -32,6 +33,7 @@ export default function BrokerKeysPage() {
         <p className="mt-1 max-w-3xl text-sm text-muted">Two separate sets of keys: <b className="text-text">Merod&apos;s platform APIs</b>, which serve Merod and all its users, and <b className="text-text">your own trading APIs</b>, which only ever trade your personal accounts.</p>
       </div>
       <MoneyLegend />
+      <RealMoneyStatus />
       <PlatformApis />
       <PersonalApis />
       <h2 id="my-keys" className="flex scroll-mt-24 items-center gap-2 pt-2 text-[1.1rem] font-semibold"><UserRound className="size-5 text-up" /> {owner ? "Add or edit my personal keys" : "Add or edit my keys"}</h2>
