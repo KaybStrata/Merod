@@ -87,4 +87,13 @@ export async function logOutlierPaperSells() {
       ORDER BY o.realized_pnl DESC LIMIT 25`);
   for (const r of rows) console.warn(`[outlier-sell] ${r.created_at.toISOString?.() ?? r.created_at} ${r.symbol}/${r.venue} src=${r.source} pnl=${Number(r.realized_pnl).toFixed(2)} qty=${r.filled_quantity} sellPx=${r.avg_fill_price} buyPx=${r.buy_px} lastPx=${r.last_price} priceSrc=${r.price_source} id=${r.id}`);
   console.warn(`[outlier-sell] ${rows.length} paper sells over $1,000 profit in 2 days`);
+  // Biggest paper losses in the last 2 hours, and what the bad-price correction (migration 077) changed.
+  const losses = await q<any>(
+    `SELECT o.updated_at, o.created_at, o.source, o.realized_pnl, o.filled_quantity, o.avg_fill_price, a.symbol, a.last_price, (o.checks @> '[{"name":"price_corrected"}]') AS corrected
+       FROM orders o JOIN assets a ON a.id=o.asset_id
+      WHERE o.is_paper AND o.side='sell' AND o.updated_at > now() - interval '2 hours' AND o.realized_pnl < -500 ORDER BY o.realized_pnl LIMIT 15`);
+  for (const r of losses) console.warn(`[big-loss] upd=${new Date(r.updated_at).toISOString()} made=${new Date(r.created_at).toISOString()} ${r.symbol} src=${r.source} pnl=${Number(r.realized_pnl).toFixed(2)} qty=${r.filled_quantity} px=${r.avg_fill_price} last=${r.last_price} corrected=${r.corrected}`);
+  const fix = await q<any>(`SELECT COUNT(*)::int AS n, COALESCE(SUM((data->>'profit_removed')::numeric),0) AS removed FROM system_events WHERE source='migration_077'`).catch(() => [{ n: "?", removed: 0 }]);
+  const win = await q<any>(`SELECT COUNT(*)::int AS n, COALESCE(SUM(realized_pnl),0) AS pnl FROM orders WHERE is_paper AND side='sell' AND status IN ('filled','partially_filled') AND updated_at > now() - interval '30 minutes'`);
+  console.warn(`[big-loss] migration 077 re-priced ${fix[0].n} sells, removed $${Number(fix[0].removed).toFixed(2)}; last 30 min: ${win[0].n} paper sells, ${Number(win[0].pnl).toFixed(2)} realized`);
 }
