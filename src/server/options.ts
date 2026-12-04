@@ -137,10 +137,9 @@ export async function priceOption(a: any) {
 
 /** Worker: re-price contracts people hold / bots trade / recently made; settle expired ones that are still held. */
 export async function repriceOptions() {
-  const rows = await q<any>(`SELECT a.* FROM assets a WHERE a.asset_class='option' AND a.option_meta IS NOT NULL
-                               AND (EXISTS (SELECT 1 FROM positions p WHERE p.asset_id=a.id AND p.quantity > 0)
-                                 OR EXISTS (SELECT 1 FROM trading_bots b WHERE b.status='running' AND a.id = ANY(b.asset_ids))
-                                 OR a.created_at > now() - interval '2 days') LIMIT 500`);
+  const rows = await q<any>(`WITH used AS (SELECT asset_id AS id FROM positions WHERE quantity > 0 UNION SELECT unnest(asset_ids) FROM trading_bots WHERE status='running')
+      SELECT a.* FROM assets a WHERE a.asset_class='option' AND a.option_meta IS NOT NULL
+        AND (a.id IN (SELECT id FROM used) OR a.created_at > now() - interval '2 days') LIMIT 500`);
   let n = 0;
   for (const a of rows) { await priceOption(a).catch(() => {}); n++; }
   await settleExpired().catch(() => {});

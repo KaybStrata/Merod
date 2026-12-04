@@ -166,10 +166,14 @@ export async function jupiterPrice(a: AssetRow): Promise<boolean> {
 export async function refreshHotPrices(): Promise<number> {
   if (!dexReady() || !(await keylessUsable("dexscreener"))) return 0;
   const assets = await q<AssetRow>(
-    `SELECT a.* FROM assets a WHERE a.asset_class='crypto' AND a.identifier <> 'native' AND a.venue = ANY($1) AND a.coingecko_id IS NULL
-       AND (EXISTS (SELECT 1 FROM trading_bots b WHERE b.status='running' AND a.id = ANY(b.asset_ids))
-         OR EXISTS (SELECT 1 FROM agents g WHERE g.status='running' AND a.id = ANY(g.asset_ids))
-         OR EXISTS (SELECT 1 FROM positions p WHERE p.asset_id=a.id AND p.quantity > 0))
+    // Collect the coins in use first (running bots, AI bots, open positions), then look up just those — checking every
+    // catalog coin against every bot took over 30 s on a big catalog.
+    `WITH used AS (
+       SELECT unnest(asset_ids) AS id FROM trading_bots WHERE status='running'
+       UNION SELECT unnest(asset_ids) FROM agents WHERE status='running'
+       UNION SELECT asset_id FROM positions WHERE quantity > 0)
+     SELECT a.* FROM assets a JOIN used u ON u.id=a.id
+      WHERE a.asset_class='crypto' AND a.identifier <> 'native' AND a.venue = ANY($1) AND a.coingecko_id IS NULL
       ORDER BY a.price_updated_at ASC NULLS FIRST LIMIT 30`, [Object.keys(DEX_CHAIN)]);
   if (!assets.length) return 0;
   const ctx = contextFor("dexscreener", "production");
@@ -233,12 +237,14 @@ export async function refreshLivePrices(): Promise<Record<string, number>> {
     // A fixed request budget per run (DEX Screener rate-limits). Coins someone is actually using come first — bot, agent,
     // position and watchlist coins — then everything else, least recently updated first, so all coins rotate through.
     const assets = await q<AssetRow>(
-      `SELECT a.* FROM assets a WHERE a.asset_class='crypto' AND a.identifier <> 'native' AND a.venue = ANY($1) AND a.coingecko_id IS NULL
-        ORDER BY (EXISTS (SELECT 1 FROM trading_bots b WHERE b.status='running' AND a.id = ANY(b.asset_ids))
-               OR EXISTS (SELECT 1 FROM agents g WHERE g.status='running' AND a.id = ANY(g.asset_ids))
-               OR EXISTS (SELECT 1 FROM positions p WHERE p.asset_id=a.id AND p.quantity > 0)
-               OR EXISTS (SELECT 1 FROM watchlist_items w WHERE w.asset_id=a.id)) DESC,
-                 a.price_updated_at ASC NULLS FIRST
+      `WITH used AS (
+         SELECT unnest(asset_ids) AS id FROM trading_bots WHERE status='running'
+         UNION SELECT unnest(asset_ids) FROM agents WHERE status='running'
+         UNION SELECT asset_id FROM positions WHERE quantity > 0
+         UNION SELECT asset_id FROM watchlist_items)
+       SELECT a.* FROM assets a LEFT JOIN used u ON u.id=a.id
+        WHERE a.asset_class='crypto' AND a.identifier <> 'native' AND a.venue = ANY($1) AND a.coingecko_id IS NULL
+        ORDER BY (u.id IS NOT NULL) DESC, a.price_updated_at ASC NULLS FIRST
         LIMIT $2`, [Object.keys(DEX_CHAIN), DEX_TOKENS_PER_RUN]);
     const byChain = new Map<string, AssetRow[]>();
     for (const a of assets) byChain.set(a.venue, [...(byChain.get(a.venue) ?? []), a]);
@@ -271,9 +277,9 @@ export async function refreshLivePrices(): Promise<Record<string, number>> {
     const ctx = contextFor(pid, penv);
     // Alpaca lists thousands of tickers; asking for all of them in one request gets refused. Each pass prices, in
     // batches of 200: stocks you hold or bots trade first, then the 1,000 with the oldest prices.
-    const stocks = await q<AssetRow>(`SELECT a.* FROM assets a WHERE a.asset_class IN ('stock','etf') AND a.venue IN ('XNAS','XNYS','ARCX','BATS')
-      ORDER BY (EXISTS (SELECT 1 FROM positions p WHERE p.asset_id=a.id AND p.quantity > 0) OR EXISTS (SELECT 1 FROM trading_bots b WHERE b.status='running' AND a.id = ANY(b.asset_ids))) DESC,
-               a.price_updated_at ASC NULLS FIRST LIMIT 1000`);
+    const stocks = await q<AssetRow>(`WITH used AS (SELECT asset_id AS id FROM positions WHERE quantity > 0 UNION SELECT unnest(asset_ids) FROM trading_bots WHERE status='running')
+      SELECT a.* FROM assets a LEFT JOIN used u ON u.id=a.id WHERE a.asset_class IN ('stock','etf') AND a.venue IN ('XNAS','XNYS','ARCX','BATS')
+      ORDER BY (u.id IS NOT NULL) DESC, a.price_updated_at ASC NULLS FIRST LIMIT 1000`);
     const headers: Record<string, string> = pid === "alpaca_trading"
       ? { "APCA-API-KEY-ID": (await ctx.cred("ALPACA_API_KEY"))!, "APCA-API-SECRET-KEY": (await ctx.cred("ALPACA_API_SECRET"))! }
       : { Authorization: `Basic ${Buffer.from(`${await ctx.cred("ALPACA_BROKER_API_KEY")}:${await ctx.cred("ALPACA_BROKER_API_SECRET")}`).toString("base64")}` };
