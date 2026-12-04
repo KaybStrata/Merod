@@ -4,7 +4,7 @@ import { TradingModeSwitch } from "@/components/shell/TradingModeSwitch";
 import { JumpInButton } from "@/components/JumpInButton";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Plus, Search, CandlestickChart, PieChart, Bot, Settings, Sparkles, Pause, Menu, X, ArrowUpRight, SlidersHorizontal, Map as MapIcon, PiggyBank, Cpu, Repeat } from "lucide-react";
+import { GraduationCap, Plus, Search, CandlestickChart, PieChart, Bot, Settings, Sparkles, Pause, Menu, X, ArrowUpRight, SlidersHorizontal, Map as MapIcon, PiggyBank, Cpu, Repeat } from "lucide-react";
 import { useShell } from "@/components/shell/context";
 import { Logo } from "@/components/shell/Logo";
 import { ModeSwitch } from "./ModeSwitch";
@@ -108,9 +108,9 @@ function Rail({ onNavigate }: { onNavigate?: () => void }) {
         <SummaryPanel className="mb-2.5" />
         <div className="flex items-center justify-between px-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-faint">Open in a floating window <ArrowUpRight className="size-3" /></div>
         <div className="mt-1.5 grid grid-cols-2 gap-1">
-          {([["map", "Map", MapIcon], ["trade", "Trade", CandlestickChart], ["portfolio", "Portfolio", PieChart], ["bots", "Bots", Bot], ["auton", "Auton", Cpu], ...(user.role === "super_admin" ? [["mimic", "Mimic", Repeat] as const] : []), ["edit", "Edit all", SlidersHorizontal], ["ewallets", "E-wallets", PiggyBank], ["settings", "Settings", Settings]] as const).map(([tab, label, I]) => (
-            <button key={tab} onClick={() => openFloat(tab)} title={tab === "map" ? "Map: organize, connect and run bots, agents, prompts, skills and points (type map changes in its prompt bar)" : tab === "edit" ? "Change $ per trade, stop-loss, take-profit, capital or on/off for many bots and agents at once" : tab === "auton" ? "Auton: turn it on/off, set its budget, speed, $ per trade and goals, and edit or delete every bot and agent it made" : `${label} in a floating window over Talk`}
-              className={cx("flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-panel-2 hover:text-text", tab === "edit" || tab === "map" || tab === "auton" ? "text-accent-2" : "text-muted")}><I className="size-3.5" />{label}</button>
+          {([["train", "Train", GraduationCap], ["map", "Map", MapIcon], ["trade", "Trade", CandlestickChart], ["portfolio", "Portfolio", PieChart], ["bots", "Bots", Bot], ["auton", "Auton", Cpu], ...(user.role === "super_admin" ? [["mimic", "Mimic", Repeat] as const] : []), ["edit", "Edit all", SlidersHorizontal], ["ewallets", "E-wallets", PiggyBank], ["settings", "Settings", Settings]] as const).map(([tab, label, I]) => (
+            <button key={tab} onClick={() => openFloat(tab)} title={tab === "train" ? "Train: paste links (YouTube, articles, posts) and files to teach Merod, all bots & AIs, Auton, Momo or the ones you pick — it tells you what it learned" : tab === "map" ? "Map: organize, connect and run bots, agents, prompts, skills and points (type map changes in its prompt bar)" : tab === "edit" ? "Change $ per trade, stop-loss, take-profit, capital or on/off for many bots and agents at once" : tab === "auton" ? "Auton: turn it on/off, set its budget, speed, $ per trade and goals, and edit or delete every bot and agent it made" : `${label} in a floating window over Talk`}
+              className={cx("flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-panel-2 hover:text-text", tab === "edit" || tab === "map" || tab === "auton" || tab === "train" ? "text-accent-2" : "text-muted")}><I className="size-3.5" />{label}</button>
           ))}
         </div>
         <Link href="/settings?tab=interface" className="mt-2 flex items-center gap-2.5 rounded-xl border border-line bg-panel/60 p-2 hover:border-line-2">

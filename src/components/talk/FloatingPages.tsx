@@ -5,9 +5,12 @@ import { api, useApi } from "@/lib/api";
 import { SkillsSection, AutonSection, TradesSection, PromptsSection } from "./EditAllSections";
 import { cx, useToast } from "@/components/ui";
 import { BotTradingSwitch } from "@/components/BotTradingSwitch";
+import { TrainPanel } from "./TrainPanel";
+import { GraduationCap } from "lucide-react";
 
-export type FloatTab = "map" | "ewallets" | "trade" | "portfolio" | "agents" | "bots" | "auton" | "mimic" | "edit" | "advisor" | "settings";
+export type FloatTab = "map" | "ewallets" | "trade" | "portfolio" | "agents" | "bots" | "auton" | "mimic" | "edit" | "advisor" | "settings" | "train";
 const TABS: { id: FloatTab; label: string; icon: any; href?: string }[] = [
+  { id: "train", label: "Train", icon: GraduationCap },
   { id: "map", label: "Map", icon: MapIcon, href: "/map" },
   { id: "trade", label: "Trade", icon: CandlestickChart, href: "/trade" },
   { id: "portfolio", label: "Portfolio", icon: PieChart, href: "/analytics" },
@@ -85,6 +88,7 @@ export function FloatingPages() {
       </div>
       <div className="relative min-h-0 flex-1">
         {tab === "edit" && <EditAll />}
+        {tab === "train" && <TrainPanel />}
         {tab === "auton" && <div className="h-full overflow-y-auto"><AutonSection /></div>}
         {TABS.filter((t) => t.href && (seen.has(t.id) || tab === t.id)).map((t) => (
           <iframe key={t.id} src={`${t.href}?embed=1`} title={t.label} allow="microphone; clipboard-write"

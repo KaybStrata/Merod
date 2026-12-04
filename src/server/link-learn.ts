@@ -119,14 +119,24 @@ export async function trainBotWithLinks(userId: string, botId: string, text: str
   return { learned: mats.map((m) => ({ title: m.title, lessons: (m.lessons ?? []).length })), failed, plan };
 }
 
-export async function linkCommand(userId: string, text: string, opts: { momo?: boolean } = {}): Promise<LinkResult | null> {
+export type TrainTarget = { kind: "bot" | "agent"; id: string; name: string };
+/** Wait for an uploaded file (or any saved material) to be read, then return it like a learned link. */
+async function learnMaterial(id: string): Promise<Material | null> {
+  await Promise.race([processMaterial(id).catch(() => {}), new Promise((r) => setTimeout(r, 45_000))]);
+  return one<Material>("SELECT id, kind, title, source_url, status, status_detail, summary, lessons, symbols, learned_by, tags FROM training_materials WHERE id=$1", [id]);
+}
+/**
+ * opts.materialIds: uploaded files (Train tab) learned alongside the links.
+ * opts.targets: train exactly these bots / AIs (picked in the Train tab) instead of reading names from the words.
+ */
+export async function linkCommand(userId: string, text: string, opts: { momo?: boolean; materialIds?: string[]; targets?: TrainTarget[] } = {}): Promise<LinkResult | null> {
   const links = extractLinks(text);
-  if (!links.length) return null;
+  if (!links.length && !opts.materialIds?.length) return null;
   const words = links.reduce((t, l) => t.split(l).join(" ").split(l.replace(/^https:\/\//, "")).join(" "), text).replace(/\s+/g, " ").trim();
   const w = words.toLowerCase();
   const wantCopy = /\b(copy|replicate|mimic|clone|make (?:a |me a )?bot|create (?:a )?bot|build (?:a )?bot|turn (?:it|this) into a bot)\b/.test(w);
   const wantExec = /\b(execute|trade (?:it|this|on it|that)|act on it|do (?:it|what it says)|buy|sell|place (?:the |a )?trade)\b/.test(w);
-  const wantAdjust = /\b(train|teach|adjust|tune|update|apply|change|improve|optimi[sz]e)\b/.test(w);
+  const wantAdjust = !!opts.targets?.length || /\b(train|teach|adjust|tune|update|apply|change|improve|optimi[sz]e)\b/.test(w);
   const toBots = /\b(bots?|agents?|everything|all)\b/.test(w);
   const toSkills = /\bskills?\b/.test(w);
   const toAuton = /\bauton\b/.test(w);
@@ -134,6 +144,10 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
 
   const lines: string[] = [];
   const { mats, failed } = await learnLinks(userId, links);
+  for (const id of opts.materialIds ?? []) {
+    const m = await learnMaterial(id);
+    if (m && m.status !== "error") mats.push(m); else failed.push(`✗ ${m?.title ?? "A file"} — couldn't read it${m?.status_detail ? `: ${m.status_detail}` : ""}`);
+  }
   for (const f of failed) lines.push(f);
   if (!mats.length) return { summary: lines.join("\n") + "\nTry another link, or paste the text you want Merod to learn from." };
 
@@ -144,7 +158,8 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
   lines.push(`📚 What I learned${mats.length > 1 ? ` from ${mats.length} links` : ""}`);
   for (const m of mats) {
     const by = m.learned_by?.startsWith("anthropic:") ? "Claude" : m.learned_by?.startsWith("openai:") ? "ChatGPT" : "Merod's rule reader";
-    lines.push(`• “${m.title}” (${m.kind === "youtube" ? "YouTube" : new URL(m.source_url).hostname.replace(/^www\./, "")} · read by ${by})`);
+    const where = m.kind === "youtube" ? "YouTube" : m.source_url ? (() => { try { return new URL(m.source_url).hostname.replace(/^www\./, ""); } catch { return "link"; } })() : m.kind === "image" ? "picture" : m.kind === "video" ? "video file" : "file";
+    lines.push(`• “${m.title}” (${where} · read by ${by})`);
     if (m.summary) lines.push(`  ${m.summary.replace(/\s+/g, " ").slice(0, mats.length > 3 ? 220 : 500)}`);
     const ls = (m.lessons ?? []).slice(0, mats.length > 3 ? 3 : 6);
     if (ls.length) for (const l of ls) lines.push(`   – ${String(l.rule).replace(/\s+/g, " ").slice(0, 220)}`);
@@ -160,7 +175,7 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
   // Train / adjust bots & agents.
   const trainedPlans: string[] = [];
   if (wantAdjust && (toBots || (!toSkills && !toAuton && !toMomo))) {
-    const named = await parseTargets(userId, words).catch(() => null);
+    const named = opts.targets?.length ? opts.targets : await parseTargets(userId, words).catch(() => null);
     // A named bot gets trained; "my bots / all bots" trains every bot; otherwise ask which one (never all by accident).
     const targets = named?.length ? named : toBots ? await parseTargets(userId, "all bots and agents").catch(() => null) : null;
     if (!named?.length && !toBots) did.push("Which bot should learn this? Say “train <bot name> with this”, or “train my bots on it” for all of them.");

@@ -1,0 +1,24 @@
+import "./helpers";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { newUser } from "./helpers";
+import { one } from "@/server/db";
+import { addText } from "@/server/learning/materials";
+import { linkCommand } from "@/server/link-learn";
+
+test("Train tab: a file (no links) trains only the bot you picked and reads back what it learned", async () => {
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const sol = (await one<any>("SELECT id FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  const mk = async (name: string) => (await one<any>(`INSERT INTO trading_bots (user_id, name, strategy_id, account_id, status, is_paper, params, asset_ids) VALUES ($1,$2,'dip_rebound_loop',$3,'running',true,'{"amount_usd":100,"take_profit_pct":2,"dip_pct":1}',$4) RETURNING id, name`, [u, name, acct.id, [sol.id]]))!;
+  const picked = await mk("Picked bot"), other = await mk("Other bot");
+  const id = await addText(u, "My SOL strategy notes", "Strategy for SOL: buy after a 3% dip, take profit at 6%, always use a 4% stop loss. Risk $50 per trade.");
+  const r = await linkCommand(u, "train", { materialIds: [id], targets: [{ kind: "bot", id: picked.id, name: picked.name }] });
+  assert.ok(r, "a file alone is enough");
+  assert.match(r!.summary, /What I learned/);
+  assert.match(r!.summary, /My SOL strategy notes/);
+  const p = (await one<any>("SELECT params FROM trading_bots WHERE id=$1", [picked.id]))!.params;
+  const o = (await one<any>("SELECT params FROM trading_bots WHERE id=$1", [other.id]))!.params;
+  assert.notDeepEqual(p, { amount_usd: 100, take_profit_pct: 2, dip_pct: 1 }, `picked bot trained: ${JSON.stringify(p)}\n${r!.summary}`);
+  assert.deepEqual(o, { amount_usd: 100, take_profit_pct: 2, dip_pct: 1 }, "the bot you didn't pick is untouched");
+});

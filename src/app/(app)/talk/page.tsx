@@ -123,6 +123,12 @@ function Talk() {
     setMessages(r.messages ?? []);
     held.current = id;
   }, []);
+  // The Train tab posts its read-back into a conversation: show it right away.
+  useEffect(() => {
+    const on = (e: Event) => { const id = (e as CustomEvent).detail as string; if (!id) return; if (held.current === id) loadConversation(id).catch(() => {}); else router.push(`/talk?c=${id}`); };
+    window.addEventListener("merod-conv-reload", on);
+    return () => window.removeEventListener("merod-conv-reload", on);
+  }, [loadConversation, router]);
   // URL → conversation (skip the reload when we already hold it, e.g. right after sending the first message).
   useEffect(() => {
     if (c) { setConvId(c); if (held.current !== c) loadConversation(c).catch(() => setMessages([])); }
