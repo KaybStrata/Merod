@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { TradingModeSwitch } from "@/components/shell/TradingModeSwitch";
 import { JumpInButton } from "@/components/JumpInButton";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -153,8 +154,7 @@ function TalkTopBar({ onMenu }: { onMenu: () => void }) {
       <ProfitMapButton />
       <ModeSwitch force />
       <JumpInButton />
-      <span className={cx("rounded-md border px-2 py-1 text-[10px] font-bold tracking-wider", live || user.tradingMode === "live" ? "border-down/40 bg-down-soft text-down" : "border-warn/40 bg-warn-soft text-warn")}
-        title="Shown only. Change real-money trading in Classic mode.">{live ? "REAL MONEY ON" : user.tradingMode === "live" ? "LIVE" : "PAPER"}</span>
+      <TradingModeSwitch mode={user.tradingMode} />
       <button onClick={() => setConfirm(true)} className="flex h-8 items-center gap-1.5 rounded-lg border border-down/40 bg-down-soft px-3 text-[12.5px] font-semibold text-down hover:border-down/70">
         <Pause className="size-3.5" /><span className="hidden sm:inline">Pause everything</span>
       </button>

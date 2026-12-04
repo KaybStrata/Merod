@@ -1,5 +1,6 @@
 "use client";
 import { RealMoneySwitch } from "./RealMoneySwitch";
+import { TradingModeSwitch } from "./TradingModeSwitch";
 import { JumpInButton } from "@/components/JumpInButton";
 import { AutoEnableSwitch, AutoTradingSwitch, AutoActivityFeed } from "./SidebarControls";
 import Link from "next/link";
@@ -204,8 +205,13 @@ function marketStatus(now = new Date()) {
   const open = 9 * 60 + 30, close = 16 * 60;
   const fmt = (m: number) => `${Math.floor(m / 60)}h ${m % 60}m`;
   if (day >= 1 && day <= 5 && mins >= open && mins < close) return { open: true, text: `NYSE open · closes in ${fmt(close - mins)}` };
-  if (day >= 1 && day <= 5 && mins < open) return { open: false, text: `NYSE closed · opens in ${fmt(open - mins)}` };
-  return { open: false, text: "NYSE closed · crypto 24/7" };
+  if (day >= 1 && day <= 5 && mins < open) return { open: false, text: `NYSE closed · opens today 9:30am ET (in ${fmt(open - mins)})` };
+  // After the close or on a weekend: the next weekday at 9:30am Eastern (US holidays not modelled).
+  let add = 1, d = (day + 1) % 7;
+  while (d === 0 || d === 6) { add++; d = (d + 1) % 7; }
+  const toOpen = add * 24 * 60 - mins + open;
+  const when = add === 1 ? "tomorrow" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d];
+  return { open: false, text: `NYSE closed · opens ${when} 9:30am ET (in ${toOpen >= 24 * 60 ? `${Math.floor(toOpen / 1440)}d ${fmt(toOpen % 1440)}` : fmt(toOpen)}) · crypto 24/7` };
 }
 
 /** Page title in the top bar: small section crumb + title with one word in gold serif italic. */
@@ -290,7 +296,7 @@ function TopBar({ onMenu, unread, connected, onModo }: { onMenu: () => void; unr
         <ProfitMapButton />
         <ModeSwitch callout />
         <JumpInButton />
-        <span className={cx("hidden rounded-md border px-2 py-1 text-[10px] font-bold tracking-wider sm:block", user.tradingMode === "live" ? "border-down/40 bg-down-soft text-down" : "border-warn/40 bg-warn-soft text-warn")}>{user.tradingMode === "live" ? "LIVE TRADING" : "PAPER TRADING"}</span>
+        <TradingModeSwitch mode={user.tradingMode} className="hidden sm:flex" />
         <Link href="/wallet" className="hidden h-8 items-center gap-1.5 rounded-lg bg-grad px-3 text-[12.5px] font-semibold text-bg sm:flex"><Plus className="size-3.5" /> Deposit</Link>
         <span title={connected ? "Realtime connected" : "Realtime offline — polling"} className={cx("hidden size-2 rounded-full sm:block", connected ? "bg-up pulse-dot" : "bg-faint")} />
         <Link href="/alerts" className="relative rounded-xl p-2.5 text-muted hover:text-text" aria-label="Notifications">

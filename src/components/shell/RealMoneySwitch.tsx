@@ -22,8 +22,8 @@ export function RealMoneySwitch({ owner, bare = false }: { owner: boolean; bare?
   async function setAll(enabled: boolean) {
     setBusy(true);
     try {
-      for (const key of ["live_crypto_trading", "live_brokerage_trading"])
-        await api("/api/admin/flags", { method: "POST", json: enabled ? { key, enabled, code } : { key, enabled } });
+      // One request, one 2FA code for both switches (each code works only once).
+      await api("/api/admin/flags", { method: "POST", json: { keys: ["live_crypto_trading", "live_brokerage_trading"], enabled, ...(enabled ? { code } : {}) } });
       toast(enabled ? "Real-money trading is ON" : "Real-money trading is OFF. Paper only.", "up");
       setOpen(false); setRef(""); setCode(""); refresh();
     } catch (e: any) { toast(e.message, "down"); refresh(); } finally { setBusy(false); }

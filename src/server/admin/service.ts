@@ -83,7 +83,8 @@ export async function listFlags() {
   return rows.map((r) => ({ ...r, real_money: REAL_MONEY_FLAGS.includes(r.key), live_allowed_by_env: process.env.MEROD_ALLOW_LIVE_FLAGS === "true" }));
 }
 
-export async function setFlag(adminId: string, key: string, enabled: boolean, approvalReference?: string, code?: string) {
+/** `verified`: the caller already checked a 2FA code (each code works once, so one code can switch several flags). */
+export async function setFlag(adminId: string, key: string, enabled: boolean, approvalReference?: string, code?: string, verified = false) {
   if (!(key in FLAG_DEFS)) throw new HttpError(400, "Unknown flag");
   const f = await one<any>("SELECT * FROM feature_flags WHERE key=$1", [key]);
   if (!f) throw new HttpError(404, "Flag not initialised — run the seed");
@@ -95,7 +96,7 @@ export async function setFlag(adminId: string, key: string, enabled: boolean, ap
   if (needsControls) {
     if (enabled && REAL_MONEY_FLAGS.includes(key as FlagKey) && process.env.MEROD_ALLOW_LIVE_FLAGS !== "true")
       throw new HttpError(403, "Real-money features are locked for this deployment. Set MEROD_ALLOW_LIVE_FLAGS=true on the server only after broker/legal approvals are complete.");
-    if (!(await verifyStepUp(adminId, code))) throw new HttpError(403, "Valid 2FA code required. Enable two-factor authentication in Settings → Security first.");
+    if (!verified && !(await verifyStepUp(adminId, code))) throw new HttpError(403, "Valid 2FA code required. Enable two-factor authentication in Settings → Security first.");
   }
   await q("UPDATE feature_flags SET enabled=$2, approval_reference=COALESCE($3, approval_reference), updated_by=$4, updated_at=now() WHERE key=$1",
     [key, enabled, approvalReference?.trim() || null, adminId]);
