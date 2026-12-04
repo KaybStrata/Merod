@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
 import { CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
-import { useApi } from "@/lib/api";
+import { useState } from "react";
+import { api, useApi } from "@/lib/api";
+import { useToast } from "@/components/ui";
 import { cx } from "@/components/ui";
 import { MoneyBadge } from "@/components/MoneyBadge";
 
@@ -16,6 +18,9 @@ export function RealMoneyStatus() {
   const keys = useApi<any>("/api/me/keys");
   const accts = useApi<any>("/api/wallet/accounts");
   const rdq = useApi<any>("/api/real-money/status");
+  const toast = useToast();
+  const [fixing, setFixing] = useState(false);
+  const [fixMsg, setFixMsg] = useState<string | null>(null);
   const rd = rdq.data;
   if (!keys.data || !accts.data) return <div className="h-28 animate-pulse rounded-2xl bg-panel-2" />;
   const k: any[] = keys.data.keys ?? [];
@@ -30,11 +35,22 @@ export function RealMoneyStatus() {
   const alpacaPaper = paperBroker.find((a) => a.provider_id === "alpaca_trading");
   const cryptoReal = real.filter((a) => (a.kind === "brokerage" && EXCHANGES.has(a.provider_id)) || a.kind === "wallet");
 
+  /** One click: test the Alpaca live keys, then link the live trading account. */
+  async function testAndConnect() {
+    setFixing(true); setFixMsg(null);
+    try {
+      const t: any = await api("/api/me/keys/test", { method: "POST", json: { providerId: "alpaca_trading", environment: "production" } });
+      if (!t.result?.ok) { setFixMsg(`Alpaca refused the live keys: ${t.result?.message ?? "test failed"}. Make sure they're live (AK…) Trading API keys, not paper (PK…) — regenerate them on alpaca.markets if needed.`); keys.refresh(); return; }
+      await api("/api/wallet/accounts", { method: "POST", json: { type: "byo_broker", providerId: "alpaca_trading", environment: "production", label: "Alpaca (live)" } });
+      toast("Alpaca live account tested and connected", "up");
+      await Promise.all([keys.refresh(), accts.refresh(), rdq.refresh()]);
+    } catch (e: any) { setFixMsg(e.message); } finally { setFixing(false); }
+  }
   const stockSt: St = alpacaReal && rd?.liveStocks ? "ok" : alpacaReal || liveKeys.length ? "warn" : "no";
   const stockText = alpacaReal
     ? `Connected: ${alpacaReal.label}.${rd && !rd.liveStocks ? " Real stock trading is still switched off (Real money switch)." : " Real stock trades and their profit happen in this Alpaca account and show on alpaca.markets."}`
     : liveKeys.length
-      ? `Your Alpaca live keys are saved${liveKeyOk ? " and tested OK" : " but not tested yet"}, but no Alpaca trading account is connected yet, so nothing can trade there. Connect it in Wallet & Funding.`
+      ? `Your Alpaca live keys are saved${liveKeyOk ? " and work" : " but haven't been tested yet"}. The last step is linking your Alpaca live trading account so real stock orders have somewhere to go — one click below.`
       : "Not set up. The Alpaca keys under “Merod platform APIs” only give Merod stock prices; they don't trade for you. Add your own Alpaca live keys below (💵 Real money), then connect the account in Wallet & Funding.";
   const cryptoSt: St = cryptoReal.length && rd?.liveCrypto ? "ok" : cryptoReal.length ? "warn" : "no";
   const cryptoText = cryptoReal.length
@@ -45,7 +61,13 @@ export function RealMoneyStatus() {
     <section className="rounded-2xl border-2 border-warn/50 bg-panel/80 p-5">
       <div className="flex flex-wrap items-center gap-2"><MoneyBadge kind="real" /><h2 className="text-[1.15rem] font-semibold">Is my real money set up?</h2></div>
       <ul className="mt-3 space-y-2 text-[13px]">
-        <Row st={stockSt} title="Real stocks · your Alpaca account" text={stockText} href={alpacaReal ? undefined : liveKeys.length ? "/wallet" : "#my-keys"} cta={alpacaReal ? undefined : liveKeys.length ? "Connect in Wallet & Funding" : "Add my Alpaca live keys"} />
+        <Row st={stockSt} title="Real stocks · your Alpaca account" text={stockText} href={alpacaReal || liveKeys.length ? undefined : "#keys"} cta={alpacaReal || liveKeys.length ? undefined : "Add my Alpaca live keys"}
+          extra={!alpacaReal && liveKeys.length ? (
+            <div className="mt-1 space-y-1">
+              <button onClick={testAndConnect} disabled={fixing} className="rounded-lg bg-grad px-3 py-1 text-[12px] font-semibold text-bg disabled:opacity-60">{fixing ? "Testing & connecting…" : liveKeyOk ? "Connect my Alpaca live account" : "Test & connect now"}</button>
+              {fixMsg && <p className="text-[12px] text-down">{fixMsg}</p>}
+            </div>
+          ) : null} />
         <Row st={cryptoSt} title="Real crypto · where crypto profit goes" text={cryptoText} href={cryptoReal.length ? undefined : "/wallet"} cta={cryptoReal.length ? undefined : "Connect an exchange or wallet"} />
         <Row st={rd ? (rd.liveStocks && rd.liveCrypto && rd.automatedRealMoney ? "ok" : rd.liveStocks || rd.liveCrypto ? "warn" : "no") : "wait"} title="Real money switch"
           text={rd ? `Stocks ${rd.liveStocks ? "ON" : "off"} · Crypto ${rd.liveCrypto ? "ON" : "off"} · Bots & AI with real money ${rd.automatedRealMoney ? "ON" : "off"}` : "Checking…"} />
@@ -59,7 +81,7 @@ export function RealMoneyStatus() {
   );
 }
 
-function Row({ st, title, text, href, cta }: { st: St; title: string; text: string; href?: string; cta?: string }) {
+function Row({ st, title, text, href, cta, extra }: { st: St; title: string; text: string; href?: string; cta?: string; extra?: React.ReactNode }) {
   const I = st === "ok" ? CheckCircle2 : st === "warn" || st === "wait" ? AlertTriangle : XCircle;
   return (
     <li className={cx("flex gap-2.5 rounded-xl border px-3 py-2", st === "ok" ? "border-up/30 bg-up/5" : st === "warn" ? "border-warn/40 bg-warn-soft/30" : st === "wait" ? "border-line bg-panel/40" : "border-down/30 bg-down-soft/20")}>
@@ -67,6 +89,7 @@ function Row({ st, title, text, href, cta }: { st: St; title: string; text: stri
       <div className="min-w-0 flex-1">
         <div className="font-semibold">{title} {st !== "wait" && <span className={cx("ml-1 text-[11px] font-bold", st === "ok" ? "text-up" : st === "warn" ? "text-warn" : "text-down")}>{st === "ok" ? "READY" : st === "warn" ? "ALMOST" : "NOT SET UP"}</span>}</div>
         <p className="text-[12.5px] text-muted">{text}</p>
+        {extra}
         {href && cta && (href.startsWith("#") ? <a href={href} className="mt-0.5 inline-block text-[12px] text-accent-2 hover:underline">{cta} →</a> : <Link href={href} className="mt-0.5 inline-block text-[12px] text-accent-2 hover:underline">{cta} →</Link>)}
       </div>
     </li>
