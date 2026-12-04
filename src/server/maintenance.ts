@@ -41,23 +41,31 @@ export async function shrinkBloatedTables() {
   // Old snapshots would keep the dead rows alive through the rewrite, so clear stuck queries first.
   await cancelStuckQueries().catch(() => 0);
   return withClient(async (c) => {
-    await c.query("SET statement_timeout = '10min'; SET lock_timeout = '4s'");
+    await c.query("SET statement_timeout = '10min'; SET lock_timeout = '3s'");
+    // Tables with mostly dead rows, or far bigger on disk than their live rows need (space freed by a plain vacuum
+    // stays allocated, and full scans still read every empty page).
     const { rows } = await c.query(
       `SELECT relname FROM pg_stat_user_tables
-        WHERE schemaname = 'public' AND n_dead_tup > 5000 AND n_dead_tup > n_live_tup * 5 AND n_live_tup < 100000
-        ORDER BY n_dead_tup DESC LIMIT 10`);
+        WHERE schemaname = 'public' AND n_live_tup < 100000
+          AND ((n_dead_tup > 5000 AND n_dead_tup > n_live_tup * 5)
+            OR (pg_total_relation_size(relid) > 20 * 1024 * 1024 AND pg_total_relation_size(relid) / GREATEST(n_live_tup, 1) > 100 * 1024))
+        ORDER BY pg_total_relation_size(relid) DESC LIMIT 10`);
     const done: string[] = [];
     for (const r of rows) {
       const t = String(r.relname).replace(/"/g, "");
-      try {
-        const t0 = Date.now();
-        await c.query(`VACUUM (FULL, ANALYZE) "${t}"`);
-        done.push(t);
-        console.log(`[maintenance] rewrote ${t} in ${Date.now() - t0}ms`);
-      } catch (e: any) {
-        // Busy right now (lock timeout) → a plain vacuum still frees the space for reuse; the rewrite retries later.
+      // Busy tables (bots tick every half second) need a gap between short queries to take the lock: try a few times.
+      let ok = false, last = "";
+      for (let k = 0; k < 10 && !ok; k++) {
+        try {
+          const t0 = Date.now();
+          await c.query(`VACUUM (FULL, ANALYZE) "${t}"`);
+          ok = true; done.push(t);
+          console.log(`[maintenance] rewrote ${t} in ${Date.now() - t0}ms`);
+        } catch (e: any) { last = String(e?.message ?? e).slice(0, 120); await new Promise((res) => setTimeout(res, 1500)); }
+      }
+      if (!ok) {
         await c.query(`VACUUM (ANALYZE) "${t}"`).catch(() => {});
-        console.warn(`[maintenance] ${t}: ${String(e?.message ?? e).slice(0, 120)} — ran a plain vacuum instead`);
+        console.warn(`[maintenance] ${t}: ${last} — ran a plain vacuum instead, will retry`);
       }
     }
     return done;
