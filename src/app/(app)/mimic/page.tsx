@@ -9,6 +9,8 @@ import { cx, Empty, useToast } from "@/components/ui";
 import { ago } from "@/lib/format";
 import { TraderDirectory, type DirPick } from "@/components/TraderDirectory";
 import { MimicAssistant } from "@/components/MimicAssistant";
+import { MimicProfit } from "@/components/MimicProfit";
+import { JumpInChat } from "@/components/JumpInChat";
 
 const short = (w: string) => (w?.length > 12 ? `${w.slice(0, 4)}…${w.slice(-4)}` : w);
 const money = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? "—" : `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2 })}`);
@@ -87,6 +89,7 @@ export default function MimicTradingPage() {
   const [maxDaily, setMaxDaily] = useState("");
   const [busy, setBusy] = useState(false);
   const [nonce, setNonce] = useState(0);
+  const [tab, setTab] = useState<"overview" | "profit" | "mimicking" | "find" | "ask">(() => { try { return (localStorage.getItem("merod-mimic-tab") as any) || "overview"; } catch { return "overview"; } });
   if (user.role !== "super_admin") return <Empty icon={<Repeat className="size-6" />} title="Mimic trading is for the platform owner">Ask the owner if you&apos;d like access.</Empty>;
 
   // Default featured trader: the #1 gainer wallet, else the best Merod trader who allows copying.
@@ -107,9 +110,22 @@ export default function MimicTradingPage() {
     } catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
 
+  const TABS = [["overview", "Overview"], ["profit", "Profit (sold)"], ["mimicking", "Mimicking"], ["find", "Find traders"], ["ask", "Ask Merod"]] as const;
   return (
     <div className="space-y-4">
-      <MimicHealth />
+      <div className="flex flex-wrap gap-1 rounded-2xl border border-line bg-panel/60 p-1">
+        {TABS.map(([k, label]) => (
+          <button key={k} onClick={() => { setTab(k); try { localStorage.setItem("merod-mimic-tab", k); } catch { /* ignore */ } }}
+            className={cx("rounded-xl px-3 py-1.5 text-[12.5px]", tab === k ? "bg-accent/15 font-semibold text-text" : "text-muted hover:text-text")}>{label}</button>
+        ))}
+      </div>
+      {tab === "profit" && <MimicProfit />}
+      {tab === "mimicking" && <><MimicHealth /><CopyBotsPanel variant="mimic" /></>}
+      {tab === "ask" && <JumpInChat hint="ask anything — e.g. “how much did Mimic make today, sold only?”, “pause the worst 5 wallets”, “mimic the top 10 Solana traders with $20 each”"
+        suggestions={["how much did Mimic make today, sold only?", "which copied wallets make the most?", "pause mimics that lost money this week", "mimic the top 10 crypto traders this week"]}
+        placeholder="Ask Merod anything about Mimic, your traders, profit or the market…" />}
+      {tab === "overview" && <><MimicHealth /><div className="grid gap-3 lg:grid-cols-2"><MimicProfitMini onOpen={() => setTab("profit")} /><JumpInChat hint="ask anything about Mimic or the market" suggestions={["how much did Mimic make today, sold only?", "which copied wallets make the most?"]} placeholder="Ask Merod anything…" /></div></>}
+      {(tab === "overview" || tab === "find") && <>
       <BulkWallets live={live} perTrade={perTrade} onDone={() => setNonce((n) => n + 1)} />
       <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-4">
@@ -121,7 +137,8 @@ export default function MimicTradingPage() {
           <MimicAssistant />
         </div>
       </div>
-      <CopyBotsPanel variant="mimic" />
+      {tab === "overview" && <CopyBotsPanel variant="mimic" />}
+      </>}
       <div className="grid gap-2 text-[11px] text-faint md:grid-cols-3">
         <p><b className="text-muted">On Merod:</b> any Merod trader who allows copying (Settings → Privacy), paper and real trades, stocks and coins.</p>
         <p><b className="text-muted">Off Merod, stocks:</b> a trader&apos;s own Alpaca account once they&apos;ve connected it here and allowed copying.</p>
@@ -138,6 +155,7 @@ function who(pick: DirPick, row: any) {
 
 /** Hero card: the selected trader's honest stats (what Merod can actually see) plus their recent trades. */
 function FeaturedTrader({ pick, row, data, busy, onMimic }: { pick: DirPick | null; row: any; data: any; busy: boolean; onMimic: (on: boolean) => void }) {
+  const health = useApi<any>("/api/copy/health", { refreshMs: 60_000 }).data;
   const trades = useMemo(() => {
     if (!pick || !data) return [] as any[];
     return [...(data.cryptoTrades ?? []), ...(data.stockTrades ?? [])].filter((t: any) => t.wallet === pick.target || t.handle === pick.target).sort((a: any, b: any) => +new Date(a.at) - +new Date(b.at));
@@ -156,6 +174,12 @@ function FeaturedTrader({ pick, row, data, busy, onMimic }: { pick: DirPick | nu
       : [["Net (sold − bought)", signed((row.sellUsd ?? 0) - (row.buyUsd ?? 0)), tone((row.sellUsd ?? 0) - (row.buyUsd ?? 0))], ["Bought", money(row.buyUsd)], ["Sold", money(row.sellUsd)], ["Trades", String(row.trades ?? "—")], ["Volume", money(row.volume)]]
     : [["Crypto P&L (30d)", row.cryptoTrades ? signed(row.cryptoPnl) : "—", tone(row.cryptoPnl)], ["Stock P&L (30d)", row.stockTrades ? signed(row.stockPnl) : "—", tone(row.stockPnl)], ["Win rate", row.winRate == null ? "—" : `${row.winRate.toFixed(0)}%`], ["Trades", String(row.trades ?? "—")], ["Volume", money(row.volume)]];
   const copyable = pick.group === "wallets" || row.copyable;
+  // Why the trade list can be empty while the summary has numbers: the summary is Birdeye's daily leaderboard; the
+  // individual trades come from Merod's own wallet feed (Helius), which stops when its monthly quota runs out.
+  const heliusOut = (health?.problems ?? []).some((p: string) => /helius/i.test(p) && /429|max usage|quota|rate/i.test(p));
+  const feedWhy = pick.group !== "wallets" ? null : heliusOut
+    ? "Its daily summary above comes from Birdeye, but Merod's live feed of individual wallet trades (Helius) has used up its monthly quota (HTTP 429: max usage reached), so no trades can be fetched right now. Mimics of this wallet are paused until it resets, or add a paid Helius key in Admin → Integrations."
+    : "Merod's live feed hasn't seen a trade from this wallet since you started watching it. The summary above is Birdeye's daily total.";
   return (
     <section className="surface relative overflow-hidden rounded-2xl p-4">
       <div className="flex flex-wrap items-start gap-3">
@@ -183,15 +207,18 @@ function FeaturedTrader({ pick, row, data, busy, onMimic }: { pick: DirPick | nu
           </div>
         ))}
       </div>
-      <TradeChart trades={trades} />
-      {pick.kind === "gainers" && row.kind === "net_flow" && <p className="mt-1 text-[10.5px] text-faint">* Ranked by net flow (sold − bought): cash taken out, not verified profit.</p>}
+      <TradeChart trades={trades} why={!trades.length ? feedWhy : null} />
+      {pick.group === "wallets" && Number(row.trades) > 5000 && (
+        <p className="mt-2 rounded-lg bg-warn-soft px-2.5 py-1.5 text-[11.5px] text-warn">⚠ {Number(row.trades).toLocaleString()} trades in one day{new Set(row.tokens ?? []).size <= 2 ? ` on ${new Set(row.tokens ?? []).size || 1} coin` : ""}: that&apos;s an automated bot (arbitrage / market making), not a person. Its “net flow” is cash moving through it, not profit, and copying it with small amounts usually loses to fees.</p>
+      )}
+      {pick.kind === "gainers" && row.kind === "net_flow" && <p className="mt-1 text-[10.5px] text-faint">* Ranked by net flow (sold − bought): cash taken out, not verified profit. The numbers above are Birdeye&apos;s daily summary for this wallet; the trade list comes from Merod&apos;s own live feed of the wallet.</p>}
     </section>
   );
 }
 
 /** Recent trades the feeds have seen for this trader: buys above the line, sells below, sized by dollars. */
-function TradeChart({ trades }: { trades: any[] }) {
-  if (!trades.length) return <div className="mt-3 flex h-[120px] items-center justify-center rounded-xl border border-dashed border-line text-[12px] text-faint">No recent trades from this trader in Merod&apos;s live feeds yet.</div>;
+function TradeChart({ trades, why }: { trades: any[]; why?: string | null }) {
+  if (!trades.length) return <div className="mt-3 flex min-h-[120px] items-center justify-center rounded-xl border border-dashed border-line px-4 py-3 text-center text-[12px] text-faint">{why ?? "No recent trades from this trader in Merod's live feeds yet."}</div>;
   const W = 800, H = 130, mid = H / 2;
   const max = Math.max(...trades.map((t) => Number(t.usd) || 0), 1);
   const t0 = +new Date(trades[0].at), t1 = Math.max(+new Date(trades[trades.length - 1].at), t0 + 1);
@@ -252,6 +279,29 @@ function MimicSettings({ pick, row, live, setLive, perTrade, setPerTrade, maxDai
         <Play className="size-4" /> {row?.mimic ? "Already mimicking" : pick ? `Start mimicking ${pick.group === "wallets" ? short(pick.target) : `@${pick.target}`}` : "Pick a trader"}
       </button>
       <p className="mt-2 flex items-center gap-1.5 text-[10.5px] text-faint"><Info className="size-3" />Click any row in the leaderboard to feature it. {pick?.group === "wallets" ? <><Wallet className="size-3" /> Wallet swaps need a Helius key.</> : <><Users className="size-3" /> Merod traders must allow copying.</>}</p>
+    </section>
+  );
+}
+
+/** Overview: Mimic profit from sold trades at a glance (1h · 24h · 7d · all). */
+function MimicProfitMini({ onOpen }: { onOpen: () => void }) {
+  const { data } = useApi<any>("/api/copy/profit", { refreshMs: 30_000 });
+  const m = (n: number) => `${n >= 0 ? "+" : "−"}$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  return (
+    <section className="surface rounded-2xl p-3 text-[12.5px]">
+      <div className="flex items-center gap-2"><div className="text-[13px] font-semibold">Mimic profit (sold)</div><span className="text-[11px] text-faint">coins still held don&apos;t count</span><button onClick={onOpen} className="ml-auto text-[11px] text-accent-2 hover:underline">By wallet →</button></div>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        {(["1h", "24h", "7d", "all"] as const).map((k) => {
+          const t = data?.total?.[k];
+          return (
+            <div key={k} className="rounded-lg border border-line px-2.5 py-1.5">
+              <div className="text-[10.5px] text-faint">{k === "all" ? "All time" : k === "1h" ? "Last hour" : k === "24h" ? "Last 24h" : "Last 7 days"}</div>
+              <div className={cx("num text-[14px] font-semibold", !t ? "text-muted" : t.profit > 0 ? "text-up" : t.profit < 0 ? "text-down" : "text-muted")}>{t ? m(t.profit) : "…"}</div>
+              <div className="text-[10.5px] text-muted">{t ? `${t.wins}/${t.sales} sales won` : ""}</div>
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }

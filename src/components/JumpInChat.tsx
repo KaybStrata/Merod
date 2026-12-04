@@ -13,7 +13,8 @@ type AI = "merod" | "openai" | "anthropic" | "auton" | "all";
  * The full Merod prompt box inside Jump in: every AI (Modo, OpenAI, Claude, Auton, All), Paper/Real switch, Send as,
  * Skills, Learn, Suggestions and attachments. Replies (and their plan cards) show right above it.
  */
-export function JumpInChat({ floating = false }: { floating?: boolean }) {
+/** Also used elsewhere (e.g. Mimic) with its own title, examples and suggestions: it answers anything either way. */
+export function JumpInChat({ floating = false, hint, suggestions, placeholder }: { floating?: boolean; hint?: string; suggestions?: string[]; placeholder?: string }) {
   // Floating mode: a medium prompt box at the bottom middle that folds away with the Merod button (bottom right).
   // Open on big screens; on phones it starts folded (it would cover the list) until you open it with the Merod button.
   const [shown, setShown] = useState(() => {
@@ -41,7 +42,7 @@ export function JumpInChat({ floating = false }: { floating?: boolean }) {
   }
   const box = (
     <div className={floating ? "rounded-2xl border border-accent/40 bg-bg-2 p-2.5 shadow-[0_20px_60px_rgba(0,0,0,.7)]" : "rounded-xl border border-line bg-bg-2 p-2.5"}>
-      <div className="mb-1.5 px-1 text-[12px] font-semibold">Ask Merod <span className="font-normal text-muted">· e.g. “jump in with $500, top 3, 2% per loop, stop loss 4%” or “how much did my bots make today, sold only?”</span></div>
+      <div className="mb-1.5 px-1 text-[12px] font-semibold">Ask Merod <span className="font-normal text-muted">· {hint ?? "e.g. “jump in with $500, top 3, 2% per loop, stop loss 4%” or “how much did my bots make today, sold only?”"}</span></div>
       {msgs.length > 0 && (
         <div className="mb-2 max-h-[40vh] space-y-2 overflow-y-auto rounded-lg border border-line/60 bg-bg/40 p-2 text-[12.5px]">
           {msgs.map((x, i) => (
@@ -54,8 +55,8 @@ export function JumpInChat({ floating = false }: { floating?: boolean }) {
           <div ref={end} />
         </div>
       )}
-      <TalkComposer onSend={send} busy={busy} suggestions={["jump in", "show my real money", "how much did I make today, sold only?", "which bots are most profitable?"]}
-        placeholder="Ask Merod anything — trades, bots, real money, Jump in…" voice={false} book={book} onBook={setBook} ai={ai} onAi={setAi} />
+      <TalkComposer onSend={send} busy={busy} suggestions={suggestions ?? ["jump in", "show my real money", "how much did I make today, sold only?", "which bots are most profitable?"]}
+        placeholder={placeholder ?? "Ask Merod anything — trades, bots, real money, Jump in…"} voice={false} book={book} onBook={setBook} ai={ai} onAi={setAi} />
     </div>
   );
   if (!floating) return box;

@@ -144,6 +144,13 @@ export async function auditPaper() {
          FROM orders WHERE user_id=$1 AND is_paper AND side='sell' AND status IN ('filled','partially_filled')`, [u.id]);
     console.warn(`[audit] owner paper: cash=$${cash.toFixed(2)} held=$${held.toFixed(2)} total=$${(cash + held).toFixed(2)} e-wallets=$${ew.toFixed(2)} put-in=$${put.toFixed(2)}`);
     ["30m", "24h", "7d", "all"].forEach((label, i) => console.warn(`[audit] owner profit ${label}: net ${Number(w[`n${i}`]).toFixed(2)} = won ${Number(w[`w${i}`]).toFixed(2)} + lost ${Number(w[`l${i}`]).toFixed(2)} over ${w[`c${i}`]} sales`));
+    // Can the chatbot use Claude / ChatGPT for open questions? (yes/no only; keys are never read out)
+    try {
+      const { aiAvailable } = await import("./ai/llm");
+      const ai = { claude: await aiAvailable("anthropic", u.id).catch(() => false), chatgpt: await aiAvailable("openai", u.id).catch(() => false) };
+      const fb = await one<any>(`SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE (data->>'fallback')::boolean)::int AS fb FROM audit_logs WHERE user_id=$1 AND action='ai.prompt' AND created_at > now() - interval '24 hours'`, [u.id]);
+      console.warn(`[audit] owner AI: claude=${ai.claude} chatgpt=${ai.chatgpt}; prompts 24h=${fb?.n ?? 0}, answered without the outside AI=${fb?.fb ?? 0}`);
+    } catch (e: any) { console.warn(`[audit] owner AI check failed: ${String(e?.message ?? e).slice(0, 120)}`); }
     // Where the week's losses came from: the 8 worst hours, with coins, sources and whether a price correction touched them.
     const hours = await q<any>(
       `SELECT date_trunc('hour', o.updated_at) AS h, COUNT(*)::int AS n, SUM(o.realized_pnl) AS pnl,
