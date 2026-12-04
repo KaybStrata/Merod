@@ -84,3 +84,25 @@ test("2FA codes work once (no replay inside the 30-second window)", async () => 
   assert.equal(await verifyStepUp(u, totpCode(secret, Date.now() + 30_000)), true, "the next code works");
   assert.equal(await verifyStepUp(u, "000000"), false);
 });
+
+test("Jump in: 'add 1$ each to the top 10 bots/AIs, so 10$ invested in total' plans $1 a trade, top 10, $10, with a prediction", async () => {
+  const a = parseAnswers("add 1$ each to the top 10 bots/AIs, so 10$ invested in total");
+  assert.equal(a.perTradeUsd, 1); assert.equal(a.topN, 10); assert.equal(a.totalUsd, 10);
+  assert.equal(parseAnswers("put $5 each into the top 3 bots").totalUsd, 15);
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const sol = (await one<any>("SELECT id FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  for (let k = 0; k < 3; k++) {
+    const b = (await one<any>(`INSERT INTO trading_bots (user_id, name, strategy_id, account_id, status, is_paper, params, asset_ids) VALUES ($1,$2,'dip_rebound_loop',$3,'running',true,'{"amount_usd":100,"take_profit_pct":3}',$4) RETURNING id`, [u, `Bot ${k}`, acct.id, [sol.id]]))!;
+    await q(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, source_ref, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl)
+       VALUES ($1,$2,$3,'paper',$4,'bot',$5,'sell','market',1,true,'filled',1,100,$6)`, [u, acct.id, sol.id, randomUUID(), String(b.id), 3 + k]);
+  }
+  const conv = (await one<any>("INSERT INTO ai_conversations (user_id, title) VALUES ($1,'j') RETURNING id", [u]))!.id;
+  const r: any = await handlePrompt(u, { text: "add 1$ each to the top 10 bots/AIs, so 10$ invested in total", conversationId: conv });
+  assert.equal(r.message.plan?.type, "jump_in", r.message.content);
+  assert.match(r.message.content, /Your plan: \$10 of real money/);
+  assert.match(r.message.content, /Prediction \(from your past trading\)/);
+  assert.doesNotMatch(r.message.content, /VistaShares|AIS\)/);
+  const bot = r.message.plan.plan.items.find((i: any) => i.kind === "bot" && i.include);
+  assert.equal(bot.perTradeUsd, 1);
+});

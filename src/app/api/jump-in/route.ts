@@ -3,10 +3,14 @@ import { requireUser } from "@/server/auth";
 import { ok, parse, route } from "@/server/http";
 
 /** GET → paper strategies, what real money still needs, and a starting plan (Map's Jump in panel). */
+const cache = new Map<string, { at: number; items: any[] }>();
 export const GET = route(async () => {
   const u = await requireUser();
   const { paperStrategies, readiness, buildPlan } = await import("@/server/jump-in");
-  const items = await paperStrategies(u.id);
+  // The list of paper strategies (with 7-day results) is cached for 15 s so reopening Jump in is instant.
+  const hit = cache.get(u.id);
+  const items = hit && Date.now() - hit.at < 15_000 ? hit.items : await paperStrategies(u.id);
+  if (!hit || hit.items !== items) cache.set(u.id, { at: Date.now(), items });
   const rd = await readiness(u.id);
   return ok({
     plan: buildPlan(items, { totalUsd: 0 }),

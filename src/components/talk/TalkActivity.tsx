@@ -88,7 +88,9 @@ export function TalkActivity() {
       if (srcRef.current === key) { setFiltered({ key, items: r.items as Item[] }); setSummary(r.summary ?? null); }
     } catch { /* keep the last list */ }
   }
-  useEffect(() => { pull(true); const t = setInterval(() => pull(), 4000); return () => clearInterval(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Poll every 4 s while the panel is open; every 20 s while closed (just to keep the new-item badge current).
+  useEffect(() => { pull(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setInterval(() => pull(), open ? 4000 : 20_000); return () => clearInterval(t); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!open || src === "all") return;
     pullFiltered(src);
@@ -97,7 +99,7 @@ export function TalkActivity() {
   }, [open, src, effConv, dialSec]); // eslint-disable-line react-hooks/exhaustive-deps
   // Switching tab (or scope): start this tab's own feed fresh.
   useEffect(() => { last.current = 0; setItems([]); setFiltered(null); pull(true); }, [effConv]); // eslint-disable-line react-hooks/exhaustive-deps
-  const kick = useThrottled(() => { pull(); if (openRef.current) pullFiltered(); }, 2500);
+  const kick = useThrottled(() => { if (!openRef.current) return; pull(); pullFiltered(); }, 2500);
   useRealtime((e) => { if (["agent", "bot_log", "fill", "order", "auto", "copy", "trade", "update", "advisor", "auton", "auto_modes"].includes(e.type)) kick(); });
   const loadingFilter = src !== "all" && filtered?.key !== src;
   const shown = src === "all" ? items : filtered?.key === src ? filtered.items : [];

@@ -12,7 +12,7 @@ export type JumpItem = {
   key: string; kind: "bot" | "agent" | "auton" | "auto"; id: string | null; name: string; include: boolean;
   /** which real account it trades from (null = Merod picks the right one for its market) */ accountId?: string | null;
   /** replace = the original bot / AI switches to real money; copy = a real copy runs and the paper one keeps going */ mode?: "replace" | "copy";
-  market: "crypto" | "stock" | "mixed"; paperPnl7d: number; sells7d: number; wins7d: number;
+  market: "crypto" | "stock" | "mixed"; paperPnl7d: number; sells7d: number; wins7d: number; /** $ sold over 7 days (for return per trade) */ soldUsd7d?: number;
   coinsNow: number; budgetUsd: number; perTradeUsd: number; coins: number; takeProfitPct: number | null; stopLossPct: number | null;
 };
 export type JumpPlan = { items: JumpItem[]; totalUsd: number; keepPaper: boolean };
@@ -20,16 +20,17 @@ export type Answers = { totalUsd?: number; coins?: number; topN?: number; takePr
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const money = (n: number) => `$${Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-const TRIGGER = /\bjump(?:ing)? in\b|\breplace (?:my |the )?paper(?: money| trading)? with real|\b(?:switch|move|turn|convert) (?:my |the |all )?(?:paper |bots?|strateg\w+)[^.]{0,30}\bto real\b|\bgo (?:live|real)\b[^.]{0,40}\bsame\b|\breal money\b[^.]{0,30}\bsame (?:strateg|bots?|settings)/i;
+const TRIGGER = /\b(?:add|invest|put|give|allocate|spend)\b[^.]{0,30}\d[^.]{0,50}\btop\s*\d+\s*(?:bots?|ais?|strateg|bots?\/ais?)|\bjump(?:ing)? in\b|\breplace (?:my |the )?paper(?: money| trading)? with real|\b(?:switch|move|turn|convert) (?:my |the |all )?(?:paper |bots?|strateg\w+)[^.]{0,30}\bto real\b|\bgo (?:live|real)\b[^.]{0,40}\bsame\b|\breal money\b[^.]{0,30}\bsame (?:strateg|bots?|settings)/i;
 
 /** Every paper strategy, with its last-7-day paper results (sold trades only). */
 export async function paperStrategies(userId: string): Promise<JumpItem[]> {
   // One pass over the last 7 days of sells (grouped by bot / AI bot) instead of three lookups per bot — fast on busy accounts.
-  const stats = new Map<string, { pnl: number; sells: number; wins: number }>();
-  for (const r of await q<any>(`SELECT source, source_ref, COALESCE(SUM(realized_pnl),0) AS pnl, COUNT(*)::int AS sells, COUNT(*) FILTER (WHERE realized_pnl > 0)::int AS wins
+  const stats = new Map<string, { pnl: number; sells: number; wins: number; sold: number }>();
+  for (const r of await q<any>(`SELECT source, source_ref, COALESCE(SUM(realized_pnl),0) AS pnl, COUNT(*)::int AS sells, COUNT(*) FILTER (WHERE realized_pnl > 0)::int AS wins,
+        COALESCE(SUM(filled_quantity * avg_fill_price),0) AS sold
       FROM orders WHERE user_id=$1 AND side='sell' AND source IN ('bot','agent') AND status IN ('filled','partially_filled') AND updated_at > now() - interval '7 days'
-      GROUP BY source, source_ref`, [userId])) stats.set(`${r.source}:${r.source_ref}`, { pnl: Number(r.pnl), sells: r.sells, wins: r.wins });
-  const st = (kind: string, id: string) => stats.get(`${kind}:${id}`) ?? { pnl: 0, sells: 0, wins: 0 };
+      GROUP BY source, source_ref`, [userId])) stats.set(`${r.source}:${r.source_ref}`, { pnl: Number(r.pnl), sells: r.sells, wins: r.wins, sold: Number(r.sold) });
+  const st = (kind: string, id: string) => stats.get(`${kind}:${id}`) ?? { pnl: 0, sells: 0, wins: 0, sold: 0 };
   const bots = (await q<any>(`SELECT b.id, b.name, b.params, b.asset_ids, b.strategy_id,
       (SELECT array_agg(DISTINCT a.asset_class) FROM assets a WHERE a.id = ANY(b.asset_ids)) AS classes
     FROM trading_bots b WHERE b.user_id=$1 AND b.is_paper AND b.status IN ('running','paused') ORDER BY b.created_at`, [userId])).map((b) => ({ ...b, ...st("bot", b.id) }));
@@ -37,7 +38,7 @@ export async function paperStrategies(userId: string): Promise<JumpItem[]> {
     const cls: string[] = b.classes ?? [];
     const market = cls.length && cls.every((c) => c === "stock" || c === "etf") ? "stock" : cls.some((c) => c === "stock" || c === "etf") ? "mixed" : "crypto";
     const p = b.params ?? {};
-    return { key: `bot:${b.id}`, kind: "bot", id: b.id, name: b.name, include: true, market, paperPnl7d: r2(Number(b.pnl)), sells7d: b.sells, wins7d: b.wins,
+    return { key: `bot:${b.id}`, kind: "bot", id: b.id, name: b.name, include: true, market, paperPnl7d: r2(Number(b.pnl)), sells7d: b.sells, wins7d: b.wins, soldUsd7d: r2(Number(b.sold ?? 0)),
       coinsNow: (b.asset_ids ?? []).length, budgetUsd: 0, perTradeUsd: Number(p.amount_usd ?? 0), coins: (b.asset_ids ?? []).length,
       takeProfitPct: p.take_profit_pct != null ? Number(p.take_profit_pct) : null, stopLossPct: Number(p.stop_loss_pct) > 0 ? Number(p.stop_loss_pct) : null };
   });
@@ -104,14 +105,20 @@ export function parseAnswers(raw: string): Answers {
   const num = (s: string) => { const m = s.match(/(\d+(?:\.\d+)?)\s*(k|m)?/); return m ? Number(m[1]) * (m[2] === "k" ? 1e3 : m[2] === "m" ? 1e6 : 1) : NaN; };
   const per = t.match(/\$\s?(\d+(?:\.\d+)?k?)\s*(?:per|a|each|every)\s*(?:trade|buy|order|loop)|(?:per|each) (?:trade|buy|order)[^\d$]{0,12}\$?\s?(\d+(?:\.\d+)?k?)/);
   if (per) a.perTradeUsd = num(per[1] ?? per[2]);
+  const each = t.match(/\$\s?(\d+(?:\.\d+)?)\s*each|(\d+(?:\.\d+)?)\s*\$\s*each|(\d+(?:\.\d+)?)\s*(?:dollars?|usd)\s*each/);
+  if (each && a.perTradeUsd == null) a.perTradeUsd = Number(each[1] ?? each[2] ?? each[3]);
+  const totalWords = t.match(/(\d+(?:\.\d+)?)\s*\$\s*(?:invested\s*)?(?:in )?total|total(?: of)?\s*\$?\s?(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*\$\s*invested/);
+  if (totalWords) a.totalUsd = Number(totalWords[1] ?? totalWords[2] ?? totalWords[3]);
   const total = t.match(/(?:invest|put in|use|total|budget|with|of)\s*(?:a total of\s*)?\$?\s?(\d+(?:\.\d+)?\s*[km]?)\b(?!\s*%)(?!\s*(?:coins?|stocks?|bots?))/) ?? t.match(/\$\s?(\d+(?:\.\d+)?\s*[km]?)\b(?!\s*(?:per|a|each|every)\s*(?:trade|buy|order|loop))/);
-  if (total) { const v = num(total[1]); if (v > 0 && v !== a.perTradeUsd) a.totalUsd = v; }
+  if (total && a.totalUsd == null) { const v = num(total[1]); if (v > 0 && v !== a.perTradeUsd) a.totalUsd = v; }
   const coins = t.match(/(\d+)\s*(?:coins?|stocks?|tokens?|assets?|tickers?)/); if (coins) a.coins = Number(coins[1]);
   const top = t.match(/\btop\s*(\d+)\s*(?:bots?|strateg\w*)?/) ; if (top && !/coins?|stocks?/.test(t.slice(top.index!, top.index! + 20))) a.topN = Number(top[1]);
   if (/\ball (?:of them|bots|strateg\w*|of my)\b|\bevery(?:thing| bot| strateg)/.test(t)) a.topN = undefined;
   const tp = t.match(/(\d+(?:\.\d+)?)\s*%\s*(?:per|a|each)\s*(?:loop|cycle|trade|flip)|(?:take.?profit|sell at|sell when up|target|per loop)[^\d]{0,12}(\d+(?:\.\d+)?)\s*%/);
   if (tp) a.takeProfitPct = Number(tp[1] ?? tp[2]);
   const sl = t.match(/stop.?loss[^\d]{0,12}(\d+(?:\.\d+)?)\s*%|(\d+(?:\.\d+)?)\s*%\s*stop/); if (sl) a.stopLossPct = Number(sl[1] ?? sl[2]);
+  // "$1 each to the top 10" with no total: total = $1 × 10.
+  if (a.totalUsd == null && a.perTradeUsd != null && a.topN) a.totalUsd = a.perTradeUsd * a.topN;
   if (/\bkeep (?:the )?paper|\bpaper (?:too|as well)|\balongside\b|\bboth\b/.test(t)) a.keepPaper = true;
   if (/\breplace\b|\bstop (?:the )?paper|\bonly real\b/.test(t)) a.keepPaper = a.keepPaper ?? false;
   return a;
@@ -141,6 +148,26 @@ export function buildPlan(items: JumpItem[], ans: Answers): JumpPlan {
   }
   for (const i of chosen) i.mode = i.kind === "bot" ? (ans.keepPaper ? "copy" : (i.mode ?? "replace")) : "replace";
   return { items: chosen, totalUsd: total, keepPaper: ans.keepPaper ?? false };
+}
+
+/**
+ * Prediction from past trading: each strategy's return per sold trade (profit ÷ dollars sold) × your $ per trade ×
+ * how often it sold per day. "Cautious" halves it (real fills are worse than paper, especially on small coins);
+ * "bad day" assumes every trade hits its stop-loss. A guide from history, never a promise.
+ */
+export function forecast(i: JumpItem) {
+  if (!i.include || !(i.sells7d > 0)) return null;
+  const perDay = i.sells7d / 7;
+  const sold = Number(i.soldUsd7d ?? 0);
+  const ret = sold > 0 ? i.paperPnl7d / sold : 0;
+  const per = i.kind === "auton" ? Math.max(1, i.budgetUsd / 5) : i.perTradeUsd;
+  const day = ret * per * perDay;
+  const sl = (i.stopLossPct ?? 10) / 100;
+  return { perDay: r2(perDay), retPct: r2(ret * 100), day: r2(day), cautious: r2(day * 0.5), bad: r2(-perDay * per * sl), winRate: Math.round((i.wins7d / i.sells7d) * 100) };
+}
+async function realRecord(userId: string) {
+  return one<any>(`SELECT COUNT(*)::int AS sells, COUNT(*) FILTER (WHERE realized_pnl > 0)::int AS wins, COALESCE(SUM(realized_pnl),0) AS pnl FROM orders
+    WHERE user_id=$1 AND side='sell' AND NOT is_paper AND status IN ('filled','partially_filled') AND updated_at > now() - interval '30 days'`, [userId]).catch(() => null);
 }
 
 /** Chat: start a Jump in, or read the answers to its questions. */
@@ -181,13 +208,25 @@ export async function jumpInCommand(userId: string, text: string, conversationId
   const plan = buildPlan(items, merged);
   await q("UPDATE jump_in_sessions SET status='planned', updated_at=now() WHERE id=$1", [sess.id]);
   const inc = plan.items.filter((i) => i.include);
+  const fc = inc.map((i) => ({ i, f: forecast(i) }));
+  const tot = fc.reduce((a, x) => ({ day: a.day + (x.f?.day ?? 0), cautious: a.cautious + (x.f?.cautious ?? 0), bad: a.bad + (x.f?.bad ?? 0) }), { day: 0, cautious: 0, bad: 0 });
+  const real = await realRecord(userId);
+  const sign = (n: number) => `${n >= 0 ? "+" : "−"}${money(Math.abs(n))}`;
   return {
     sessionId: sess.id, plan,
     message: [
-      `🚀 **Jump in plan: ${money(plan.totalUsd)} of real money across ${inc.length} strateg${inc.length === 1 ? "y" : "ies"}.**`,
-      ...inc.map((i) => `• ${i.name}: ${money(i.budgetUsd)}${i.kind === "bot" ? ` · ${money(i.perTradeUsd)} per trade on ${i.coins} coin${i.coins === 1 ? "" : "s"}` : i.kind === "auto" ? ` · ${money(i.perTradeUsd)} per trade` : " max capital"}${i.takeProfitPct ? ` · sells at +${i.takeProfitPct}%` : ""}${i.stopLossPct ? ` · stop-loss −${i.stopLossPct}%` : ""}`),
-      plan.keepPaper ? `Bots get a real-money copy; the paper versions keep running.` : `The original bots and AI switch to real money (replace). Pick "copy" on any bot to keep its paper version too.`,
-      `Adjust anything below, then enter your 2FA code to go live. Nothing uses real money until you do.`,
+      `🚀 **Your plan: ${money(plan.totalUsd)} of real money in ${inc.length} strateg${inc.length === 1 ? "y" : "ies"}.**`,
+      ...fc.map(({ i, f }) => `• **${i.name}** — ${money(i.budgetUsd)}${i.kind === "bot" ? `, ${money(i.perTradeUsd)} a trade on ${i.coins} coin${i.coins === 1 ? "" : "s"}` : i.kind === "auto" ? `, ${money(i.perTradeUsd)} a trade` : ""}${i.takeProfitPct ? `, sells at +${i.takeProfitPct}%` : ""}${i.stopLossPct ? `, safety stop −${i.stopLossPct}%` : ""}.` +
+        (f ? ` On paper it won ${f.winRate}% of ${i.sells7d} trades (${f.retPct >= 0 ? "+" : ""}${f.retPct}% a trade) → about **${sign(f.cautious)} to ${sign(f.day)} a day** with this money.` : " No sold trades yet, so no prediction.")),
+      ``,
+      `📈 **Prediction (from your past trading):**`,
+      `• Likely: **${sign(tot.cautious)} to ${sign(tot.day)} a day** · about ${sign(tot.cautious * 7)} to ${sign(tot.day * 7)} a week · ${sign(tot.cautious * 30)} to ${sign(tot.day * 30)} a month.`,
+      `• Bad day: about **${sign(tot.bad)}** if every trade hits its safety stop.`,
+      real?.sells ? `• Your real-money record (30 days): ${real.wins}/${real.sells} trades won, ${sign(Number(real.pnl))}.` : `• You have no real-money trades yet, so this is based on paper only. Paper prices on small coins are often better than real ones — expect the lower end.`,
+      `This is an estimate from history, not a promise.`,
+      ``,
+      plan.keepPaper ? `Bots get a real copy; the paper versions keep running.` : `The original bots and AI switch to real money. Pick "copy" on a bot to keep its paper version too.`,
+      `Change anything below, then enter your 2FA code to go live.`,
     ].join("\n"),
   };
 }

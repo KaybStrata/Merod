@@ -25,6 +25,8 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
   // Most profitable first (by paper profit from sold trades, last 7 days); filters show only the winners.
   const [sort, setSort] = useState<"best" | "worst" | "winrate" | "trades">("best");
   const [profitOnly, setProfitOnly] = useState(false);
+  // Long lists (Auton can make hundreds of bots) render 40 rows at a time so the page stays responsive.
+  const [limit, setLimit] = useState(40);
   useEffect(() => {
     api<any>("/api/real-money/status").then(setRd).catch(() => {});
     if (!initial) api<any>("/api/jump-in").then((r) => setPlan(r.plan)).catch(() => {});
@@ -81,7 +83,7 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
           <thead><tr className="text-left text-[10.5px] text-faint"><th></th><th>#</th><th>Bot / AI</th><th>Paper, 7 days (sold)</th><th>Real $</th><th>Real account</th><th>Paper version</th><th>$ / trade</th><th>Coins</th><th>% per loop</th><th>Stop-loss %</th></tr></thead>
           <tbody>
             {!shown.length && <tr><td colSpan={11} className="py-3 text-center text-[12px] text-faint">Nothing made money on paper in the last 7 days. Turn off “Profitable only” to see everything.</td></tr>}
-            {shown.map((i) => {
+            {shown.slice(0, limit).map((i) => {
               const issue = marketIssue(i.market);
               return (
                 <tr key={i.key} className={cx(!i.include && "opacity-50")}>
@@ -112,6 +114,11 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
                 </tr>
               );
             })}
+            {shown.length > limit && (
+              <tr><td colSpan={11} className="py-2 text-center">
+                <button onClick={() => setLimit((n) => n + 40)} className="rounded-md border border-line px-3 py-1 text-[12px] text-muted hover:text-text">Show 40 more ({shown.length - limit} not shown — ticked ones still count)</button>
+              </td></tr>
+            )}
           </tbody>
         </table>
       </div>
