@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requireAdmin, verifyStepUp } from "@/server/auth";
+import { requireAdmin, verifyStepUp, realMoneyNoCode } from "@/server/auth";
 import { HttpError } from "@/server/errors";
 import { ok, parse, rateLimit, route } from "@/server/http";
 import { listFlags, setFlag } from "@/server/admin/service";
@@ -18,7 +18,10 @@ export const POST = route(async (req) => {
   if (!keys.length) throw new HttpError(400, "Which switch?");
   // Several switches with one 2FA code: check the code once, then flip each.
   let verified = false;
-  if (b.enabled && keys.length > 1) {
+  // Owner with "real money without a code": the real-money switches flip without a code (other switches still need one).
+  const REAL = new Set(["live_crypto_trading", "live_brokerage_trading", "automated_real_money"]);
+  if (b.enabled && keys.every((k) => REAL.has(k)) && (await realMoneyNoCode(admin.id))) verified = true;
+  if (!verified && b.enabled && keys.length > 1) {
     if (!(await verifyStepUp(admin.id, b.code))) throw new HttpError(403, "Valid 2FA code required. Enable two-factor authentication in Settings → Security first.");
     verified = true;
   }

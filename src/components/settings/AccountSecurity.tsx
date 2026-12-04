@@ -277,6 +277,7 @@ export function TwoFactor({ on, refresh }: { on: boolean; refresh: () => void })
         <div className="space-y-3">
           <p className="flex items-start gap-2 rounded-xl bg-up-soft px-3 py-2.5 text-sm text-up"><CheckCircle2 className="mt-0.5 size-4 shrink-0" /> Protected. Merod asks for a code when you sign in, withdraw money, change your email or password, or switch on real-money trading.</p>
           <p className="text-xs text-muted">Using Google Authenticator: open it whenever Merod asks for a code. Each code works once. Lost your phone? You&apos;ll need a code to turn this off, so in Google Authenticator turn on <b className="text-text">sync to your Google Account</b> (or use Transfer accounts when you change phones).</p>
+          <OwnerRealMoneyNoCode />
           <Button variant="ghost" className="text-down" onClick={() => { setDisabling(true); setCode(""); }}>Turn off 2FA</Button>
           <Modal open={disabling} onClose={() => setDisabling(false)} title="Turn off two-factor authentication?">
             <div className="space-y-3">
@@ -373,5 +374,40 @@ export function ChangePassword({ needs2fa }: { needs2fa: boolean }) {
         <Button variant="primary" loading={busy} disabled={!ready} onClick={save}>Change password</Button>
       </div>
     </Section>
+  );
+}
+
+/**
+ * Owner's personal account only: use real money (Jump in, Real money switch, Paper ⇄ Real) without typing a code.
+ * Turning it on takes one code; off is instant. Withdrawals and account changes still always ask.
+ */
+function OwnerRealMoneyNoCode() {
+  const toast = useToast();
+  const { data, refresh } = useApi<any>("/api/me/real-money-code");
+  const [asking, setAsking] = useState(false);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!data?.owner) return null;
+  async function set(on: boolean, c?: string) {
+    if (on && (c ?? "").length !== 6) return;
+    setBusy(true);
+    try { await api("/api/me/real-money-code", { method: "POST", json: { on, ...(on ? { code: c } : {}) } }); toast(on ? "Real money no longer asks for a 2FA code on your account" : "Real money asks for a 2FA code again", on ? "up" : undefined); setAsking(false); setCode(""); refresh(); }
+    catch (e: any) { toast(e.message, "down"); setCode(""); } finally { setBusy(false); }
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-bg-2/50 px-3 py-2.5">
+      <div className="min-w-0">
+        <div className="text-sm font-medium">Real money without a 2FA code <span className="ml-1 text-[11px] font-normal text-faint">owner account only</span></div>
+        <div className="text-xs text-muted">{data.on ? "On: Jump in and the real-money switches go live without a code." : "Off: Jump in and the real-money switches ask for a code each time."} Withdrawals, bank links and email/password changes always ask.</div>
+      </div>
+      <Button variant={data.on ? "ghost" : "primary"} loading={busy} onClick={() => (data.on ? set(false) : (setAsking(true), setCode("")))}>{data.on ? "Turn off" : "Turn on"}</Button>
+      <Modal open={asking} onClose={() => setAsking(false)} title="Stop asking for a code for real money?">
+        <div className="space-y-3">
+          <p className="rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">Anyone signed in as you could then move your bots and AI to real money without your phone. Withdrawals still need a code.</p>
+          <div><span className="mb-1 block text-xs font-medium text-muted">Enter a code from Google Authenticator to confirm</span><CodeInput value={code} onChange={setCode} onComplete={(c) => set(true, c)} autoFocus /></div>
+          <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setAsking(false)}>Cancel</Button><Button variant="danger" loading={busy} disabled={code.length !== 6} onClick={() => set(true, code)}>Turn on</Button></div>
+        </div>
+      </Modal>
+    </div>
   );
 }

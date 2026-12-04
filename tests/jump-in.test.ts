@@ -106,3 +106,21 @@ test("Jump in: 'add 1$ each to the top 10 bots/AIs, so 10$ invested in total' pl
   const bot = r.message.plan.plan.items.find((i: any) => i.kind === "bot" && i.include);
   assert.equal(bot.perTradeUsd, 1);
 });
+
+test("Real money without a 2FA code: only the owner's account, only after turning it on with a code", async () => {
+  const { realMoneyStepUp, verifyStepUp } = await import("@/server/auth");
+  const secret = newTotpSecret();
+  const owner = await newUser();
+  await q("UPDATE users SET role='super_admin', totp_enabled=true, totp_secret_enc=$2 WHERE id=$1", [owner, encrypt(secret, `totp:${owner}`)]);
+  assert.equal(await realMoneyStepUp(owner, undefined), false, "off by default → code needed");
+  await q("UPDATE users SET real_money_no_code=true WHERE id=$1", [owner]);
+  assert.equal(await realMoneyStepUp(owner, undefined), true, "owner with the setting on → no code");
+  assert.equal(await verifyStepUp(owner, undefined), false, "withdrawals etc. still need a code");
+  // Someone else with the column set somehow still needs a code.
+  const other = await newUser();
+  await q("UPDATE users SET totp_enabled=true, totp_secret_enc=$2, real_money_no_code=true WHERE id=$1", [other, encrypt(secret, `totp:${other}`)]);
+  assert.equal(await realMoneyStepUp(other, undefined), false);
+  // Owner without 2FA turned on → still refused.
+  await q("UPDATE users SET totp_enabled=false WHERE id=$1", [owner]);
+  assert.equal(await realMoneyStepUp(owner, undefined), false);
+});

@@ -52,7 +52,7 @@ export function RealMoneySwitch({ owner, bare = false }: { owner: boolean; bare?
           <form onSubmit={(e) => { e.preventDefault(); setAll(true); }} className="space-y-3">
             <p className="rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">Real money. Orders in your connected real accounts (crypto and stocks) will move real funds. You can switch it off any time from here.</p>
             {!data.twoFactor && <p className="text-xs text-down">Turn on two-factor authentication in <Link href="/settings?tab=security" className="underline">Settings → Security</Link> first.</p>}
-            <div><span className="mb-1 block text-xs font-medium text-muted">Code from your authenticator app</span><CodeInput value={code} onChange={setCode} autoFocus /></div>
+            {data.noCode ? <p className="text-xs text-faint">No 2FA code needed on your account (Settings → Security).</p> : <div><span className="mb-1 block text-xs font-medium text-muted">Code from your authenticator app</span><CodeInput value={code} onChange={setCode} autoFocus /></div>}
             <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" variant="danger" loading={busy}>Turn on</Button></div>
           </form>
         )}

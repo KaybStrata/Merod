@@ -150,8 +150,8 @@ export function JumpInPanel({ initial, className }: { initial?: Plan; className?
         </div>
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="2FA code" className="w-28 rounded-md border border-line bg-bg-2 px-2 py-1 text-[12.5px] num outline-none focus:border-accent/60" />
-          <button onClick={go} disabled={busy || code.length < 6 || total <= 0 || blockers.length > 0} className="flex items-center gap-1.5 rounded-lg bg-warn px-3 py-1.5 text-[12.5px] font-semibold text-bg disabled:opacity-50">
+          {rd?.noCode ? <span className="text-[11px] text-faint" title="Owner account: turned on in Settings → Security">No 2FA code needed (your account)</span> : <input inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="2FA code" className="w-28 rounded-md border border-line bg-bg-2 px-2 py-1 text-[12.5px] num outline-none focus:border-accent/60" />}
+          <button onClick={go} disabled={busy || (!rd?.noCode && code.length < 6) || total <= 0 || blockers.length > 0} className="flex items-center gap-1.5 rounded-lg bg-warn px-3 py-1.5 text-[12.5px] font-semibold text-bg disabled:opacity-50">
             <Rocket className="size-3.5" />{busy ? "Going live…" : `Jump in with ${money(total)} real money`}
           </button>
           {blockers.length > 0 && <span className="text-[11px] text-warn">Fix the items above first.</span>}

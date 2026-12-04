@@ -43,11 +43,11 @@ export function TradingModeSwitch({ mode, className }: { mode: "paper" | "live";
             <ul className="space-y-1 text-xs">
               <li>{rd.twoFactor ? "✅" : "❌"} 2FA (Google Authenticator){!rd.twoFactor && <> · <Link href="/settings" className="underline">turn on</Link></>}</li>
               <li>{rd.accounts?.length ? "✅" : "❌"} Real account connected{rd.accounts?.length ? `: ${rd.accounts.map((a: any) => a.label).join(", ")}` : <> · <Link href="/wallet" className="underline">connect in Wallet & Funding</Link></>}</li>
-              <li>{rd.liveStocks && rd.liveCrypto && rd.automatedRealMoney ? "✅" : "⚙️"} Platform real-money switches {rd.liveStocks && rd.liveCrypto && rd.automatedRealMoney ? "on" : "will be turned on with this code (owner)"}</li>
+              <li>{rd.liveStocks && rd.liveCrypto && rd.automatedRealMoney ? "✅" : "⚙️"} Platform real-money switches {rd.liveStocks && rd.liveCrypto && rd.automatedRealMoney ? "on" : (rd.noCode ? "will be turned on too (owner)" : "will be turned on with this code (owner)")}</li>
             </ul>
           )}
-          <div><span className="mb-1 block text-xs font-medium text-muted">Code from Google Authenticator</span><CodeInput value={code} onChange={setCode} autoFocus /></div>
-          <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" variant="danger" loading={busy} disabled={code.length !== 6}>Switch to real money</Button></div>
+          {rd?.noCode ? <p className="text-xs text-faint">No 2FA code needed on your account (Settings → Security).</p> : <div><span className="mb-1 block text-xs font-medium text-muted">Code from Google Authenticator</span><CodeInput value={code} onChange={setCode} autoFocus /></div>}
+          <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" variant="danger" loading={busy} disabled={!rd || (!rd.noCode && code.length !== 6)}>Switch to real money</Button></div>
         </form>
       </Modal>
     </>

@@ -140,6 +140,20 @@ export async function completeMfa(code: string) {
 }
 
 /** Re-verify a TOTP code for sensitive actions (withdrawals, live trading, permission changes). */
+/**
+ * 2FA for using real money. The owner's personal account can turn on "real money without a code"
+ * (Settings → Security, needs one code to turn on); then this passes without a code. Everyone else: a fresh code.
+ * Only for trading with real money — withdrawals and account changes always use verifyStepUp.
+ */
+export async function realMoneyStepUp(userId: string, code: string | undefined): Promise<boolean> {
+  if (await realMoneyNoCode(userId)) return true;
+  return verifyStepUp(userId, code);
+}
+export async function realMoneyNoCode(userId: string): Promise<boolean> {
+  const r = await one<{ role: string; totp_enabled: boolean; real_money_no_code: boolean }>("SELECT role, totp_enabled, real_money_no_code FROM users WHERE id=$1", [userId]).catch(() => null);
+  return !!r && r.role === "super_admin" && r.totp_enabled && r.real_money_no_code;
+}
+
 export async function verifyStepUp(userId: string, code: string | undefined): Promise<boolean> {
   const r = await one<{ totp_secret_enc: string | null; totp_enabled: boolean }>("SELECT totp_secret_enc, totp_enabled FROM users WHERE id=$1", [userId]);
   if (!r?.totp_enabled || !r.totp_secret_enc) return false;

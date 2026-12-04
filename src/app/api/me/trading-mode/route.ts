@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requireUser, verifyStepUp } from "@/server/auth";
+import { requireUser, realMoneyStepUp } from "@/server/auth";
 import { ok, parse, rateLimit, route } from "@/server/http";
 import { q } from "@/server/db";
 import { HttpError } from "@/server/errors";
@@ -19,7 +19,7 @@ export const POST = route(async (req) => {
     await audit({ actorType: "user", actorId: u.id, userId: u.id, action: "trading_mode.paper" });
     return ok({ mode: "paper", changed: [] });
   }
-  if (!(await verifyStepUp(u.id, b.code))) throw new HttpError(401, "Enter a fresh 6-digit code from Google Authenticator (each code works once). Turn on 2FA in Settings → Security if you haven't.");
+  if (!(await realMoneyStepUp(u.id, b.code))) throw new HttpError(401, "Enter a fresh 6-digit code from Google Authenticator (each code works once). Turn on 2FA in Settings → Security if you haven't.");
   const { readiness } = await import("@/server/jump-in");
   const rd = await readiness(u.id);
   if (!rd.accounts.length) throw new HttpError(400, "Connect a real account first (Wallet & Funding: your Alpaca live account for stocks, an exchange or wallet for crypto). Without one, real trades have nowhere to go.");

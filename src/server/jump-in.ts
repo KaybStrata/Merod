@@ -73,7 +73,7 @@ export async function readiness(userId: string) {
   const { getFlags } = await import("./flags");
   const { EXCHANGE_IDS } = await import("./providers/exchanges");
   const f: any = await getFlags();
-  const u = await one<any>("SELECT totp_enabled FROM users WHERE id=$1", [userId]);
+  const u = await one<any>("SELECT totp_enabled, (role = 'super_admin' AND real_money_no_code AND totp_enabled) AS no_code FROM users WHERE id=$1", [userId]);
   const accts = await q<any>("SELECT id, label, kind, provider_id, network, metadata FROM trading_accounts WHERE user_id=$1 AND kind <> 'paper' AND status='active' ORDER BY created_at", [userId]);
   const real = accts.filter((a) => a.metadata?.environment !== "sandbox" && !a.metadata?.watch_only); // watch-only wallets can't trade
   const stockAcct = real.find((a) => a.kind === "brokerage" && !EXCHANGE_IDS.has(a.provider_id)) ?? null;
@@ -82,7 +82,7 @@ export async function readiness(userId: string) {
   if (!u?.totp_enabled) blockers.push({ key: "2fa", text: "2FA isn't set up", fix: "Turn on 2FA in Settings → Security", href: "/settings" });
   if (!f.automated_real_money) blockers.push({ key: "auto_real", text: "Real-money bots are switched off", fix: "Turn on automated real-money trading (Real money switch, needs 2FA)", href: "/admin" });
   return {
-    twoFactor: !!u?.totp_enabled, automatedRealMoney: !!f.automated_real_money, liveCrypto: !!f.live_crypto_trading, liveStocks: !!f.live_brokerage_trading,
+    twoFactor: !!u?.totp_enabled, /** owner's account: real money without typing a code */ noCode: !!u?.no_code, automatedRealMoney: !!f.automated_real_money, liveCrypto: !!f.live_crypto_trading, liveStocks: !!f.live_brokerage_trading,
     stockAccount: stockAcct ? { id: stockAcct.id as string, label: stockAcct.label as string, market: "stock" as const } : null, cryptoAccount: cryptoAcct ? { id: cryptoAcct.id as string, label: cryptoAcct.label as string, market: "crypto" as const } : null,
     /** every real account you can pick, and which market it's for */
     accounts: real.map((a) => ({ id: a.id, label: a.label, market: (a.kind === "brokerage" && !EXCHANGE_IDS.has(a.provider_id) ? "stock" : "crypto") as "stock" | "crypto" })),
@@ -226,15 +226,15 @@ export async function jumpInCommand(userId: string, text: string, conversationId
       `This is an estimate from history, not a promise.`,
       ``,
       plan.keepPaper ? `Bots get a real copy; the paper versions keep running.` : `The original bots and AI switch to real money. Pick "copy" on a bot to keep its paper version too.`,
-      `Change anything below, then enter your 2FA code to go live.`,
+      rd.noCode ? `Change anything below, then press Jump in to go live.` : `Change anything below, then enter your 2FA code to go live.`,
     ].join("\n"),
   };
 }
 
 /** Go live: create the real copies (after 2FA), switch Auton / auto trading to real, pause paper versions unless kept. */
 export async function executeJumpIn(userId: string, plan: JumpPlan, code: string | undefined) {
-  const { verifyStepUp } = await import("./auth");
-  if (!(await verifyStepUp(userId, code))) throw new HttpError(401, "Enter the 6-digit code from your authenticator app to use real money.");
+  const { realMoneyStepUp } = await import("./auth");
+  if (!(await realMoneyStepUp(userId, code))) throw new HttpError(401, "Enter the 6-digit code from your authenticator app to use real money.");
   const rd = await readiness(userId);
   if (rd.blockers.length) throw new HttpError(400, `Can't go live yet: ${rd.blockers.map((b) => `${b.text} (${b.fix})`).join("; ")}`);
   const { createBot, BotConfigSchema } = await import("./bots/service");
