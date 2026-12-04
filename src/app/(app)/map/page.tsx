@@ -222,11 +222,11 @@ function MapEditor() {
     <Ctx.Provider value={{ update, run, remove, running, info }}>
       {jumpOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/85 p-4 backdrop-blur-sm" onClick={() => setJumpOpen(false)}>
-          <div className="w-full max-w-5xl space-y-3" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full max-w-5xl space-y-3 pb-64 pt-12 2xl:pt-0" onClick={(e) => e.stopPropagation()}>
             <div className="mb-1 flex justify-end"><button onClick={() => setJumpOpen(false)} className="rounded-md bg-bg-2 px-2 py-1 text-[12px] text-muted hover:text-text">Close</button></div>
-            <LiveFunds />
+            <LiveFunds floating />
             <JumpInPanel className="bg-bg-2" />
-            <JumpInChat />
+            <JumpInChat floating />
           </div>
         </div>
       )}

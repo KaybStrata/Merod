@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { useThrottled } from "@/lib/throttle";
 import { ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { useApi } from "@/lib/api";
 import { useRealtime } from "@/components/shell/context";
@@ -47,7 +48,8 @@ export function ScopePnlCard({ scope, conv, refId, title, className }: { scope: 
   const [profitOnly, setProfitOnly] = useProfitOnly();
   const [label, range, prevLabel, nowLabel] = custom ? ["Custom", dialSec, `previous ${secLabel(dialSec)}`, `last ${secLabel(dialSec)}`] as const : [RANGES[ri][0], RANGES[ri][1], RANGES[ri][2], RANGES[ri][3]];
   const pnl = useApi<any>(`/api/pnl/scope?scope=${scope}${range ? `&range=${range}` : ""}${conv ? `&conv=${conv}` : ""}${refId ? `&ref=${refId}` : ""}`, { refreshMs: 10_000 });
-  useRealtime((e) => { if (e.type === "fill" || e.type === "order") pnl.refresh(); });
+  const kick = useThrottled(() => pnl.refresh(), 3000);
+  useRealtime((e) => { if (e.type === "fill" || e.type === "order") kick(); });
   const d = pnl.data;
   const p = d?.period?.pnl ?? 0, prev = d?.previous?.pnl ?? null, up = p >= 0;
   const color = up ? "var(--color-up, #22c55e)" : "var(--color-down, #f0506e)";

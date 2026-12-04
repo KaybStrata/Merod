@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { useThrottled } from "@/lib/throttle";
 import Link from "next/link";
 import { useApi } from "@/lib/api";
 import { useRealtime } from "@/components/shell/context";
@@ -16,7 +17,8 @@ const priceFmt = (n: number) => (n >= 1 ? usd(n) : `$${Number(n.toPrecision(4))}
 export function TradeHistory({ type, q }: { type: "buy" | "sell" | "profit"; q: string }) {
   const [book, setBook] = useState<"all" | "paper" | "live">("all");
   const { data, refresh, error } = useApi<any>(`/api/trade-history?type=${type}&limit=1000`, { refreshMs: 10_000 });
-  useRealtime((e) => { if (e.type === "fill" || e.type === "order") refresh(); });
+  const kick = useThrottled(() => refresh(), 2500);
+  useRealtime((e) => { if (e.type === "fill" || e.type === "order") kick(); });
   const rows: any[] = useMemo(() => (data?.rows ?? []).filter((r: any) => (book === "all" || (book === "paper") === !!r.is_paper)
     && (!q || `${r.symbol} ${r.name} ${SOURCE[r.source] ?? r.source} ${r.account}`.toLowerCase().includes(q.toLowerCase()))), [data, book, q]);
   const value = rows.reduce((s, r) => s + Number(r.value ?? 0), 0);

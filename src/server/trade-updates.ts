@@ -174,10 +174,17 @@ export async function setRecording(userId: string, o: { active: boolean; everyMi
 const lastSig = new Map<string, string>();
 /** Worker: every due recording produces an update (skipped when nothing traded), auto-applies safe changes if allowed, notifies. */
 export async function runDueRecordings() {
-  const due = await q<any>("UPDATE trade_recording SET next_run_at = now() + every_min * interval '1 minute', last_run_at=now() WHERE active AND next_run_at <= now() RETURNING *");
+  const due = await q<any>(`UPDATE trade_recording t SET next_run_at = now() + t.every_min * interval '1 minute', last_run_at=now()
+      FROM (SELECT user_id, last_run_at AS prev_run FROM trade_recording WHERE active AND next_run_at <= now() FOR UPDATE SKIP LOCKED) p
+     WHERE t.user_id=p.user_id RETURNING t.*, p.prev_run`);
   const { notify } = await import("./engine/engine");
   for (const r of due) {
     try {
+      // Fast learning (every second / minute): only re-analyse when something new traded since the last run.
+      if (Number(r.every_min) < 5 && r.prev_run) {
+        const fresh = await one<any>("SELECT 1 FROM orders WHERE user_id=$1 AND updated_at > $2::timestamptz - interval '2 seconds' LIMIT 1", [r.user_id, r.prev_run]);
+        if (!fresh) continue;
+      }
       const hours = Math.max(1, Math.ceil(Math.max(Number(r.every_min) / 60, 6)));
       const a = await analyze(r.user_id, hours);
       const quiet = !a.stats.orders && !a.decisions.length;

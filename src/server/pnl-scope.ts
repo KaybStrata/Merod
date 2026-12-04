@@ -62,7 +62,7 @@ async function scopeCond(userId: string, scope: Scope, n: number): Promise<{ sql
     case "prompt": return { sql: " AND o.source='prompt'", params: [] };
     case "manual": return { sql: " AND o.source='manual'", params: [] };
     // Bots an auto switch (trainer / gainer / adjuster / scanner) has changed: their trades.
-    case "switches": return { sql: ` AND o.source='bot' AND o.source_ref IN (SELECT DISTINCT l.bot_id::text FROM bot_activity_logs l JOIN trading_bots b ON b.id=l.bot_id WHERE b.user_id=$${n} AND l.message ~ '^(Auto gainer|Auto adjuster|Auto scanner|Auto-training):')`, params: [userId] };
+    case "switches": return { sql: ` AND o.source='bot' AND o.source_ref IN (SELECT b.id::text FROM trading_bots b WHERE b.user_id=$${n} AND EXISTS (SELECT 1 FROM bot_activity_logs l WHERE l.bot_id=b.id AND l.level IN ('instruction','control') AND l.message ~ '^(Auto gainer|Auto adjuster|Auto scanner|Auto-training):'))`, params: [userId] };
     // Real-money copies made by Jump in: their trades.
     case "jumpin": return { sql: ` AND o.source='bot' AND o.source_ref IN (SELECT id::text FROM trading_bots WHERE user_id=$${n} AND jumped_from IS NOT NULL)`, params: [userId] };
     case "options": return { sql: " AND o.asset_id IN (SELECT id FROM assets WHERE asset_class='option')", params: [] };

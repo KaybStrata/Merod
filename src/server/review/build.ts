@@ -97,7 +97,9 @@ export async function buildReview(userId: string, opts: { seconds: number; compa
   }
   const halts = await q<any>(`SELECT e.created_at, e.title, e.body FROM agent_events e WHERE e.user_id=$1 AND e.kind='warning' AND (e.title ILIKE '%loss limit%' OR e.title ILIKE '%halt%') AND e.created_at > to_timestamp($2) ORDER BY e.id DESC LIMIT 10`, [userId, start]).catch(() => []);
   for (const h of halts) saved.push({ reason: "Loss limit", at: Math.floor(new Date(h.created_at).getTime() / 1000), detail: h.title });
-  const botHalts = await q<any>(`SELECT l.created_at, l.message, b.name FROM bot_activity_logs l JOIN trading_bots b ON b.id=l.bot_id WHERE b.user_id=$1 AND l.level='control' AND l.message ILIKE 'Halted%' AND l.created_at > to_timestamp($2) ORDER BY l.id DESC LIMIT 10`, [userId, start]);
+  const botHalts = await q<any>(`SELECT l.created_at, l.message, b.name FROM trading_bots b
+      CROSS JOIN LATERAL (SELECT created_at, message FROM bot_activity_logs WHERE bot_id=b.id AND created_at > to_timestamp($2) AND level='control' AND message ILIKE 'Halted%' ORDER BY created_at DESC LIMIT 10) l
+     WHERE b.user_id=$1 ORDER BY l.created_at DESC LIMIT 10`, [userId, start]);
   for (const h of botHalts) saved.push({ reason: "Bot stopped", at: Math.floor(new Date(h.created_at).getTime() / 1000), detail: `${h.name}: ${h.message}` });
 
   // ── Agents: realized P&L in the window and how often you agreed with them.

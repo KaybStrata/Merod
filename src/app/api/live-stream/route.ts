@@ -53,7 +53,9 @@ export const GET = route(async (req) => {
   const tabArgs = scope ? [scope.msgIds, scope.botIds, scope.agentIds] : [];
   const [agentsAll, botsAll, orders, copies, platform, system] = await Promise.all([
     want("agent") && !TRADE_FILTERS.has(filter) ? q<any>(`SELECT e.id, e.created_at, e.kind, e.title, e.body, e.agent_id, a.name, (e.data ? 'orderId' OR (e.data ? 'signal' AND e.data ? 'inputs')) AS explainable FROM agent_events e LEFT JOIN agents a ON a.id=e.agent_id WHERE e.user_id=$1 AND e.created_at > $2 ORDER BY e.id DESC LIMIT $3`, [u.id, since, lim]) : none,
-    want("bot") && !TRADE_FILTERS.has(filter) ? q<any>(`SELECT l.id, l.created_at, l.level, l.message, l.data, b.id AS bot_id, b.name FROM bot_activity_logs l JOIN trading_bots b ON b.id=l.bot_id WHERE b.user_id=$1 AND l.created_at > $2 ORDER BY l.id DESC LIMIT $3`, [u.id, since, lim]) : none,
+    want("bot") && !TRADE_FILTERS.has(filter) ? q<any>(`SELECT l.id, l.created_at, l.level, l.message, l.data, b.id AS bot_id, b.name FROM trading_bots b
+              CROSS JOIN LATERAL (SELECT id, created_at, level, message, data FROM bot_activity_logs WHERE bot_id=b.id AND created_at > $2 ORDER BY created_at DESC LIMIT $3) l
+             WHERE b.user_id=$1 AND b.status <> 'archived' ORDER BY l.created_at DESC, l.id DESC LIMIT $3`, [u.id, since, lim]) : none,
     want("order") ? q<any>(`SELECT o.id, o.updated_at, o.side, o.status, o.source, o.is_paper, o.filled_quantity, o.avg_fill_price, o.notional_usd, o.status_reason, o.realized_pnl, a.symbol, a.id AS asset_id
               FROM orders o JOIN assets a ON a.id=o.asset_id WHERE o.user_id=$1 AND o.updated_at > $2${orderCond}${tabCond} ORDER BY o.updated_at DESC LIMIT $3`, [u.id, since, lim, ...tabArgs]) : none,
     want("copy") && !pnlOnly && !scope ? q<any>(`SELECT e.id, e.created_at, e.side, e.symbol, e.status, e.reason, e.venue, f.label FROM copy_trade_events e JOIN copy_follows f ON f.id=e.follow_id WHERE f.follower_id=$1 AND e.created_at > $2${filter === "buy" || filter === "sell" ? ` AND e.side='${filter}'` : ""} ORDER BY e.id DESC LIMIT $3`, [u.id, since, lim]) : none,
@@ -115,8 +117,9 @@ export const GET = route(async (req) => {
   if (want("jumpin") && !TRADE_FILTERS.has(filter) && !scope) {
     const [ss, logs] = await Promise.all([
       q<any>("SELECT id, status, answers, result, created_at, updated_at FROM jump_in_sessions WHERE user_id=$1 AND updated_at > $2 ORDER BY updated_at DESC LIMIT 40", [u.id, since]).catch(() => []),
-      q<any>(`SELECT l.id, l.created_at, l.level, l.message, b.id AS bot_id, b.name FROM bot_activity_logs l JOIN trading_bots b ON b.id=l.bot_id
-               WHERE b.user_id=$1 AND b.jumped_from IS NOT NULL AND l.created_at > $2 ORDER BY l.id DESC LIMIT $3`, [u.id, since, lim]).catch(() => []),
+      q<any>(`SELECT l.id, l.created_at, l.level, l.message, b.id AS bot_id, b.name FROM trading_bots b
+               CROSS JOIN LATERAL (SELECT id, created_at, level, message FROM bot_activity_logs WHERE bot_id=b.id AND created_at > $2 ORDER BY created_at DESC LIMIT $3) l
+               WHERE b.user_id=$1 AND b.jumped_from IS NOT NULL ORDER BY l.created_at DESC LIMIT $3`, [u.id, since, lim]).catch(() => []),
     ]);
     for (const x of ss) {
       const a = x.answers ?? {};
@@ -129,8 +132,10 @@ export const GET = route(async (req) => {
   }
   // Auto switches (trainer / gainer / adjuster / scanner): every change they make to a bot.
   if (want("switches") && !TRADE_FILTERS.has(filter)) {
-    const sw = await q<any>(`SELECT l.id, l.created_at, l.message, b.id AS bot_id, b.name FROM bot_activity_logs l JOIN trading_bots b ON b.id=l.bot_id
-                              WHERE b.user_id=$1 AND l.created_at > $2 AND l.message ~ '^(Auto gainer|Auto adjuster|Auto scanner|Auto-training):' ${scope ? "AND b.id::text = ANY($4::text[])" : ""} ORDER BY l.id DESC LIMIT $3`,
+    const sw = await q<any>(`SELECT l.id, l.created_at, l.message, b.id AS bot_id, b.name FROM trading_bots b
+                              CROSS JOIN LATERAL (SELECT id, created_at, message FROM bot_activity_logs WHERE bot_id=b.id AND created_at > $2 AND level IN ('instruction','control')
+                                AND message ~ '^(Auto gainer|Auto adjuster|Auto scanner|Auto-training):' ORDER BY created_at DESC LIMIT $3) l
+                              WHERE b.user_id=$1 ${scope ? "AND b.id::text = ANY($4::text[])" : ""} ORDER BY l.created_at DESC LIMIT $3`,
       scope ? [u.id, since, lim, scope.botIds] : [u.id, since, lim]).catch(() => []);
     for (const l of sw) {
       const m = /^(Auto gainer|Auto adjuster|Auto scanner|Auto-training):\s*(.*)$/s.exec(l.message);

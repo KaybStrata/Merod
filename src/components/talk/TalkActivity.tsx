@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useThrottled } from "@/lib/throttle";
 import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Activity, X, Maximize2, Minimize2, Brain, Target, CheckCircle2, AlertTriangle, BarChart3, Gauge } from "lucide-react";
@@ -96,7 +97,8 @@ export function TalkActivity() {
   }, [open, src, effConv, dialSec]); // eslint-disable-line react-hooks/exhaustive-deps
   // Switching tab (or scope): start this tab's own feed fresh.
   useEffect(() => { last.current = 0; setItems([]); setFiltered(null); pull(true); }, [effConv]); // eslint-disable-line react-hooks/exhaustive-deps
-  useRealtime((e) => { if (["agent", "bot_log", "fill", "order", "auto", "copy", "trade", "update", "advisor", "auton", "auto_modes"].includes(e.type)) { pull(); if (openRef.current) pullFiltered(); } });
+  const kick = useThrottled(() => { pull(); if (openRef.current) pullFiltered(); }, 2500);
+  useRealtime((e) => { if (["agent", "bot_log", "fill", "order", "auto", "copy", "trade", "update", "advisor", "auton", "auto_modes"].includes(e.type)) kick(); });
   const loadingFilter = src !== "all" && filtered?.key !== src;
   const shown = src === "all" ? items : filtered?.key === src ? filtered.items : [];
   const closed = shown.filter((i) => i.pnl !== undefined);

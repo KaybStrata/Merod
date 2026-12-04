@@ -69,7 +69,7 @@ export async function reportMessage(reporterId: string, id: number, reason: stri
 }
 
 export async function muteUser(adminId: string, userId: string, minutes: number, reason?: string) {
-  await q(`INSERT INTO chat_mutes (user_id, muted_until, reason, muted_by) VALUES ($1, now() + make_interval(mins => $2), $3, $4)
+  await q(`INSERT INTO chat_mutes (user_id, muted_until, reason, muted_by) VALUES ($1, now() + make_interval(mins => round($2::numeric)::int), $3, $4)
            ON CONFLICT (user_id) DO UPDATE SET muted_until=EXCLUDED.muted_until, reason=EXCLUDED.reason, muted_by=EXCLUDED.muted_by, created_at=now()`,
     [userId, minutes, reason ?? null, adminId]);
   await audit({ actorType: "admin", actorId: adminId, userId, action: "chat.user_muted", target: userId, data: { minutes, reason } });

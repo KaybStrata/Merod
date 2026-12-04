@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { useThrottled } from "@/lib/throttle";
 import Link from "next/link";
 import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Repeat, Cpu, Sparkles, Landmark, Info } from "lucide-react";
 import { useApi } from "@/lib/api";
@@ -24,7 +25,8 @@ export function PortfolioActivity({ active }: { active: boolean }) {
   const pf = useApi<any>(active ? "/api/portfolio" : null, { refreshMs: 10_000 });
   // Trades / Auto views ask the server for just those events (last 30 days), so bot status lines never crowd them out.
   const feed = useApi<any>(active ? (filter === "trades" ? "/api/live-stream?filter=trades&limit=300" : filter === "auto" ? "/api/live-stream?filter=automation&limit=300" : "/api/live-stream") : null, { refreshMs: 5_000 });
-  useRealtime((e) => { if (active && ["fill", "order", "auto", "copy", "trade", "funding"].includes(e.type)) { pf.refresh(); feed.refresh(); } });
+  const kick = useThrottled(() => { pf.refresh(); feed.refresh(); }, 2500);
+  useRealtime((e) => { if (active && ["fill", "order", "auto", "copy", "trade", "funding"].includes(e.type)) kick(); });
   const s = pf.data?.[book];
   const paper = book === "paper";
   const movers = useMemo(() => (pf.data?.positions ?? []).filter((p: any) => !!p.is_paper === paper && Math.abs(Number(p.pnl_24h ?? 0)) >= 0.01)

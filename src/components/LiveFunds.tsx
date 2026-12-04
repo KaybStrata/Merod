@@ -1,5 +1,7 @@
 "use client";
 import { useState } from "react";
+import { createPortal } from "react-dom";
+import { useThrottled } from "@/lib/throttle";
 import { ChevronDown, Wallet } from "lucide-react";
 import { useApi } from "@/lib/api";
 import { useRealtime } from "@/components/shell/context";
@@ -14,15 +16,16 @@ const usd = (n: number) => `$${Number(n || 0).toLocaleString("en-US", { minimumF
  * 🇺🇸 US dollars (stock brokers: cash + stocks) in green, 🪙 crypto (exchanges & wallets: coins + cash) in purple,
  * and 🧪 paper separately. Refreshes every 10 s and on every fill.
  */
-export function LiveFunds({ defaultOpen = false, className }: { defaultOpen?: boolean; className?: string }) {
+export function LiveFunds({ defaultOpen = false, className, floating = false }: { defaultOpen?: boolean; className?: string; /** pinned to the top-right corner of the screen */ floating?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   // Profit-made window: preset buttons or the custom dial (seconds).
   const [win, setWin] = useState<string>("today");
   const [dialSec, setDialSec] = useState(2 * 3600);
   const { data, refresh } = useApi<any>(open ? `/api/real-money/funds${win === "custom" ? `?seconds=${dialSec}` : ""}` : null, { refreshMs: 10_000 });
-  useRealtime((e) => { if (open && (e.type === "fill" || e.type === "order")) refresh(); });
-  return (
-    <div className={cx("rounded-xl border border-line bg-bg-2", className)}>
+  const kick = useThrottled(() => refresh(), 3000);
+  useRealtime((e) => { if (open && (e.type === "fill" || e.type === "order")) kick(); });
+  const panel = (
+    <div className={cx("rounded-xl border border-line bg-bg-2", floating && "max-h-[calc(100dvh-2rem)] overflow-y-auto border-accent/40 shadow-[0_20px_60px_rgba(0,0,0,.7)]", className)}>
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold">
         <span className="size-1.5 rounded-full bg-up pulse-dot" /><Wallet className="size-4 text-accent-2" /> Live funds
         <span className="ml-1 text-[11px] font-normal text-muted">{data ? `🇺🇸 ${usd(data.real.usd.total)} · 🪙 ${usd(data.real.crypto.total)} real · 🧪 ${usd(data.paper.total)} paper · profit made today ${(data.profit?.usd?.today?.pnl ?? 0) + (data.profit?.crypto?.today?.pnl ?? 0) >= 0 ? "+" : "−"}${usd(Math.abs((data.profit?.usd?.today?.pnl ?? 0) + (data.profit?.crypto?.today?.pnl ?? 0)))} real` : "crypto and US dollars, live"}</span>
@@ -77,6 +80,10 @@ export function LiveFunds({ defaultOpen = false, className }: { defaultOpen?: bo
       )}
     </div>
   );
+  if (!floating) return panel;
+  if (typeof document === "undefined") return null;
+  // Floats over the top-right of the screen, outside the Jump in window; clicks don't close the window behind it.
+  return createPortal(<div onClick={(e) => e.stopPropagation()} className={cx("fixed right-3 top-3 z-[85]", open ? "w-[min(620px,calc(100vw-1.5rem))]" : "w-[min(460px,calc(100vw-1.5rem))]")}>{panel}</div>, document.body);
 }
 
 function Box({ tone, title, total, lines }: { tone: "usd" | "crypto" | "paper"; title: string; total: number; lines: [string, number][] }) {

@@ -136,8 +136,9 @@ export async function summarizeEverything(userId: string, text: string): Promise
     const top = await safe(() => q<any>(`SELECT b.name, COALESCE(SUM(o.realized_pnl),0) AS pnl, COUNT(o.id) FILTER (WHERE o.side='sell')::int AS sells FROM trading_bots b
       JOIN orders o ON o.source='bot' AND o.source_ref=b.id::text AND o.status IN ('filled','partially_filled') AND o.updated_at >= $2
       WHERE b.user_id=$1 GROUP BY b.name ORDER BY pnl DESC`, [userId, since]), [] as any[]);
-    const warns = await safe(() => q<any>(`SELECT b.name, l.message, l.created_at FROM bot_activity_logs l JOIN trading_bots b ON b.id=l.bot_id
-      WHERE b.user_id=$1 AND l.level IN ('warning','error') AND l.created_at >= $2 ORDER BY l.id DESC LIMIT 200`, [userId, since]), [] as any[]);
+    const warns = await safe(() => q<any>(`SELECT b.name, l.message, l.created_at FROM trading_bots b
+      CROSS JOIN LATERAL (SELECT message, created_at FROM bot_activity_logs WHERE bot_id=b.id AND created_at >= $2 AND level IN ('warning','error') ORDER BY created_at DESC LIMIT 20) l
+      WHERE b.user_id=$1 ORDER BY l.created_at DESC LIMIT 200`, [userId, since]), [] as any[]);
     const c = (s: string) => bots.find((x) => x.status === s)?.n ?? 0;
     out.push(`\n🤖 Bots`);
     out.push(`• ${c("running")} running, ${c("paused")} paused${c("halted") + c("error") ? `, ${c("halted") + c("error")} stopped by a problem` : ""} (${bots.reduce((a, x) => a + x.n, 0)} total).`);

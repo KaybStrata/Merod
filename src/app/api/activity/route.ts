@@ -29,7 +29,8 @@ export const GET = route(async (req) => {
   }
 
   const [botLogs, orders, shortcuts, prompts, training, bots] = await Promise.all([
-    q(`SELECT l.id, l.created_at AS ts, l.level, l.message, b.id AS bot_id, b.name AS bot_name FROM bot_activity_logs l JOIN trading_bots b ON b.id=l.bot_id
+    q(`SELECT l.id, l.created_at AS ts, l.level, l.message, b.id AS bot_id, b.name AS bot_name FROM trading_bots b
+        CROSS JOIN LATERAL (SELECT id, created_at, level, message FROM bot_activity_logs WHERE bot_id=b.id ORDER BY created_at DESC LIMIT $2) l
         WHERE b.user_id=$1 ORDER BY l.created_at DESC LIMIT $2`, [u.id, limit]),
     q(`SELECT o.id, o.updated_at AS ts, o.status, o.status_reason, o.side, o.order_type, o.quantity, o.notional_usd, o.filled_quantity, o.avg_fill_price,
               o.is_paper AS paper, o.source, o.source_ref, a.symbol, a.id AS asset_id

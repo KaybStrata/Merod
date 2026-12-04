@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { useThrottled } from "@/lib/throttle";
 import { createPortal } from "react-dom";
 import { Activity, X, ArrowDownLeft, ArrowUpRight, Repeat, Link2 } from "lucide-react";
 import { useApi } from "@/lib/api";
@@ -18,7 +19,8 @@ export function WalletActivity() {
   const [filter, setFilter] = useState("all");
   const [win, setWin] = useState(604_800);
   const { data, refresh } = useApi<any>(open ? `/api/wallet/activity?filter=${filter}&seconds=${win}` : null, { refreshMs: 5000 });
-  useRealtime((e) => { if (open && ["fill", "order", "funding", "trade"].includes(e.type)) refresh(); });
+  const kick = useThrottled(() => refresh(), 2500);
+  useRealtime((e) => { if (open && ["fill", "order", "funding", "trade"].includes(e.type)) kick(); });
   const s = data?.summary;
   return (
     <>

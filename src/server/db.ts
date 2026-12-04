@@ -14,7 +14,9 @@ export function sslFor(url: string) {
   return /localhost|127\.0\.0\.1|\.railway\.internal/.test(url) ? undefined : /sslmode=require|rlwy\.net|railway|supabase|neon/.test(url) ? { rejectUnauthorized: false } : undefined;
 }
 export const pool: pg.Pool =
-  g.__merodPool ?? new pg.Pool({ connectionString: env.databaseUrl, ssl: sslFor(env.databaseUrl), max: Number(process.env.PG_POOL_MAX ?? 10), idleTimeoutMillis: 10_000, connectionTimeoutMillis: 8_000 });
+  g.__merodPool ?? new pg.Pool({ connectionString: env.databaseUrl, ssl: sslFor(env.databaseUrl), max: Number(process.env.PG_POOL_MAX ?? 20), idleTimeoutMillis: 10_000, connectionTimeoutMillis: 8_000,
+    // No single query may hold a connection for more than 30 s (a slow screen can't make every other screen wait).
+    statement_timeout: Number(process.env.PG_STATEMENT_TIMEOUT_MS ?? 30_000) });
 
 /**
  * Turn a Postgres connection failure into a plain-English fix. Never includes the connection string,

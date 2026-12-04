@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useThrottled } from "@/lib/throttle";
 import { useMemo, useState } from "react";
 import { Sparkles, ArrowUp, ArrowRight, Bot, Star, AlertTriangle, ChevronDown, LayoutDashboard, Plus } from "lucide-react";
 import { useApi } from "@/lib/api";
@@ -41,7 +42,8 @@ export function HomeView() {
   const agents = useApi<any>("/api/agents", { refreshMs: 30_000 });
   const bots = useApi<any>("/api/bots", { refreshMs: 30_000 });
   const movers = useApi<any>("/api/assets?sort=gainers&limit=14", { refreshMs: 30_000 });
-  useRealtime((e) => { if (e.type === "fill" || e.type === "order") d.refresh(); });
+  const kick = useThrottled(() => d.refresh(), 3000);
+  useRealtime((e) => { if (e.type === "fill" || e.type === "order") kick(); });
   const s = d.data;
   const pts = toPoints(hist.data?.points);
   const winChange = pts.length > 1 ? pts[pts.length - 1].value - pts[0].value : null;

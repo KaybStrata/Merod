@@ -47,9 +47,10 @@ export async function tickDueBots(workerId: string, max = 50) {
         SELECT id FROM trading_bots
          WHERE status='running' AND (lease_expires_at IS NULL OR lease_expires_at < now())
            AND NOT EXISTS (SELECT 1 FROM risk_settings r WHERE r.user_id=trading_bots.user_id AND r.bot_trading = false)
-           -- Price-watching bots check every 0.5 s; scanning bots (watchlist / new launches / volume) keep their schedule.
+           -- Price-watching bots react the moment their coin's price changes (the price feed clears last_tick_at, and this
+           -- loop runs every 0.5 s), with a safety check every 3 s; scanning bots (watchlist / new launches / volume) keep their schedule.
            AND (last_tick_at IS NULL OR last_tick_at < now() - make_interval(secs => CASE
-                 WHEN strategy_id NOT IN ('watchlist_monitor','meme_discovery','volume_liquidity_monitor') THEN 0.5
+                 WHEN strategy_id NOT IN ('watchlist_monitor','meme_discovery','volume_liquidity_monitor') THEN 3
                  ELSE CASE schedule WHEN 'every_15s' THEN 15 WHEN 'every_5m' THEN 300 WHEN 'every_15m' THEN 900 WHEN 'every_1h' THEN 3600 ELSE 60 END END))
          ORDER BY last_tick_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
       RETURNING *`, [workerId, max]);
@@ -283,7 +284,7 @@ async function discoverMemes(b: any) {
   const seen: string[] = b.state?.seen ?? [];
   const rows = await q<any>(
     `SELECT * FROM assets WHERE asset_class='crypto' AND 'new' = ANY(categories) AND COALESCE(liquidity_usd,0) >= $1
-       AND launched_at > now() - make_interval(mins => $2) AND ($3::text[] IS NULL OR venue = ANY($3)) ORDER BY launched_at DESC LIMIT 20`,
+       AND launched_at > now() - make_interval(mins => round($2::numeric)::int) AND ($3::text[] IS NULL OR venue = ANY($3)) ORDER BY launched_at DESC LIMIT 20`,
     [p.min_liquidity_usd ?? 50000, p.max_age_minutes ?? 120, b.markets?.length ? b.markets : null]);
   const fresh = rows.filter((r) => !seen.includes(r.id));
   for (const r of fresh) {
