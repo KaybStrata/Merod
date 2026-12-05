@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { GraduationCap, Paperclip, X, Loader2, Link2, ListChecks, Activity, Lightbulb, Brain, BarChart3, CheckCircle2, AlertTriangle, Target as TargetIcon, Gauge } from "lucide-react";
+import { GraduationCap, Paperclip, X, Loader2, Link2, ListChecks, Activity, Lightbulb, Library, Copy, ExternalLink, Brain, BarChart3, CheckCircle2, AlertTriangle, Target as TargetIcon, Gauge } from "lucide-react";
 import { useRealtime } from "@/components/shell/context";
 import { api, useApi } from "@/lib/api";
 import { cx, useToast } from "@/components/ui";
@@ -21,14 +21,14 @@ const TARGETS: { id: Target; label: string; hint: string }[] = [
  * AIs, Auton, Tomo, a new skill, or just the bots / AIs you pick. The chatbot repeats back what it learned and what it saved
  * and changed, here and in your Talk conversation.
  */
-type TomoTab = "train" | "activity" | "tips";
+type TomoTab = "train" | "activity" | "tips" | "learned";
 /** Tomo window: Train · Activity · Tips tabs, with a live activity bar on top showing what Tomo is doing right now. */
 export function TrainPanel() {
-  const [tab, setTab] = useState<TomoTab>(() => { try { const v = localStorage.getItem("merod-tomo-tab"); return v === "activity" || v === "tips" ? v : "train"; } catch { return "train"; } });
+  const [tab, setTab] = useState<TomoTab>(() => { try { const v = localStorage.getItem("merod-tomo-tab"); return v === "activity" || v === "tips" || v === "learned" ? v : "train"; } catch { return "train"; } });
   const pick = (t: TomoTab) => { setTab(t); try { localStorage.setItem("merod-tomo-tab", t); } catch { /* ignore */ } };
   const feed = useTomoFeed();
   const latest = feed.items[0];
-  const TABS: [TomoTab, string, any][] = [["train", "Train", GraduationCap], ["activity", "Activity", Activity], ["tips", "Tips", Lightbulb]];
+  const TABS: [TomoTab, string, any][] = [["train", "Train", GraduationCap], ["activity", "Activity", Activity], ["tips", "Tips", Lightbulb], ["learned", "Learned", Library]];
   return (
     <div className="flex h-full flex-col text-[12.5px]">
       <div className="flex items-center gap-1 border-b border-line px-2 pt-1.5">
@@ -48,7 +48,7 @@ export function TrainPanel() {
         {latest && <span className="shrink-0 text-faint">{ago(latest.at)}</span>}
       </button>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "train" ? <TrainForm /> : tab === "activity" ? <TomoActivity feed={feed} /> : <div className="p-3"><AdvisorPanel /></div>}
+        {tab === "train" ? <TrainForm onLearned={() => pick("learned")} /> : tab === "activity" ? <TomoActivity feed={feed} /> : tab === "learned" ? <TomoLearned /> : <div className="p-3"><AdvisorPanel /></div>}
       </div>
     </div>
   );
@@ -104,7 +104,7 @@ function TomoActivity({ feed }: { feed: ReturnType<typeof useTomoFeed> }) {
   );
 }
 
-function TrainForm() {
+function TrainForm({ onLearned }: { onLearned: () => void }) {
   const toast = useToast();
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -163,7 +163,9 @@ function TrainForm() {
 
   return (
     <div className="p-3 text-[12.5px]">
-      <div className="flex items-center gap-2 text-[13.5px] font-semibold"><GraduationCap className="size-4 text-accent-2" /> Tomo · train &amp; advise</div>
+      <div className="flex items-center gap-2 text-[13.5px] font-semibold"><GraduationCap className="size-4 text-accent-2" /> Tomo · train &amp; advise
+        <button onClick={onLearned} title="Everything Tomo has learned: what each link teaches, who it was taught to, and what they'll do from now on"
+          className="ml-auto flex items-center gap-1 rounded-lg border border-accent/40 px-2 py-0.5 text-[11.5px] font-semibold text-accent-2 hover:bg-accent/10"><Library className="size-3.5" />What Tomo learned</button></div>
       <p className="mt-0.5 text-[11.5px] text-muted">Give Tomo links from anywhere (YouTube videos, articles, X posts, strategy pages) or files (PDF, text, CSV, pictures). Tomo studies them, and what it learns goes live behind the scenes: your bots (new ones too), Auton and every AI use it, and Tomo turns it into tips (Tips tab). Works free with Merod&apos;s own reader; Claude/ChatGPT read deeper when they have credits.</p>
 
       <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
@@ -254,6 +256,78 @@ function TrainForm() {
         </div>
       )}
 
+    </div>
+  );
+}
+
+/** Learned: Tomo's library of everything it studied — what each link teaches, to whom, and what happens from now on. */
+function TomoLearned() {
+  const toast = useToast();
+  const { data, refresh } = useApi<any>("/api/tomo/library", { refreshMs: 15_000 });
+  const [find, setFind] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const items: any[] = (data?.items ?? []).filter((i: any) => !find || `${i.title} ${i.summary ?? ""} ${i.teaches.map((t: any) => t.rule).join(" ")}`.toLowerCase().includes(find.toLowerCase()));
+  const share = (i: any) => {
+    const text = [`📚 ${i.title}${i.url ? `\n${i.url}` : ""}`, i.summary ? `\nTeaches: ${i.summary}` : "", ...i.teaches.slice(0, 8).map((t: any) => `• ${t.rule}`),
+      `\nTaught to: ${i.taughtTo.map((t: any) => t.label + (t.detail ? ` (${t.detail})` : "")).join("; ") || "nothing yet"}`, `\nFrom now on:`, ...i.forward.map((f: string) => `• ${f}`)].filter(Boolean).join("\n");
+    navigator.clipboard?.writeText(text).then(() => toast("Copied: what this link teaches, to whom, and what happens next", "up"), () => toast("Couldn't copy", "down"));
+  };
+  async function toggle(i: any) {
+    try { await api(`/api/learning/materials/${i.id}`, { method: "PATCH", json: { active: !i.active } }); await refresh(); toast(i.active ? "Switched off: nothing uses it now" : "Switched on: everything uses it again", "up"); }
+    catch (e: any) { toast(e.message, "down"); }
+  }
+  if (!data) return <div className="p-6 text-center text-faint">Loading…</div>;
+  return (
+    <div className="p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="text-[13px] font-semibold">What Tomo learned</div>
+        <span className="text-[11px] text-faint">{data.total} source{data.total === 1 ? "" : "s"} · {data.lessons} lessons · {data.inUse} in use</span>
+        <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search…" className="ml-auto w-36 rounded-md border border-line bg-bg-2 px-2 py-0.5 text-[11.5px] outline-none" />
+      </div>
+      {!items.length && <div className="mt-6 text-center text-faint">{find ? "Nothing matches." : "Nothing learned yet. Paste a link in the Train tab."}</div>}
+      <div className="mt-2 space-y-2">
+        {items.map((i) => {
+          const isOpen = open === i.id;
+          return (
+            <div key={i.id} className={cx("rounded-xl border p-2.5", i.usable ? "border-line" : "border-line/60 opacity-80")}>
+              <div className="flex items-start gap-2">
+                <button onClick={() => setOpen(isOpen ? null : i.id)} className="min-w-0 flex-1 text-left">
+                  <div className="truncate text-[12.5px] font-semibold">{i.title}</div>
+                  <div className="text-[10.5px] text-faint">{i.kind === "youtube" ? "YouTube" : i.kind} · {i.by ?? "not read yet"} · {new Date(i.at).toLocaleDateString()} · {i.teaches.length} lesson{i.teaches.length === 1 ? "" : "s"}
+                    <span className={cx("ml-1.5 rounded px-1", i.usable ? "bg-up/15 text-up" : i.active ? "bg-warn/15 text-warn" : "bg-panel-2 text-muted")}>{i.usable ? "in use" : !i.active ? "off" : i.status === "error" ? "couldn't read" : i.teaches.length ? i.status : "no rules"}</span></div>
+                </button>
+                {i.url && <a href={i.url} target="_blank" rel="noreferrer" title="Open the link" className="p-1 text-faint hover:text-text"><ExternalLink className="size-3.5" /></a>}
+                <button onClick={() => share(i)} title="Copy what it teaches, who it was taught to and what happens next" className="p-1 text-faint hover:text-text"><Copy className="size-3.5" /></button>
+                <button onClick={() => toggle(i)} className={cx("rounded-md border px-1.5 py-0.5 text-[10.5px]", i.active ? "border-up/40 text-up" : "border-line text-muted")}>{i.active ? "On" : "Off"}</button>
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-faint">Taught to</span>
+                {i.taughtTo.length ? i.taughtTo.map((t: any) => <span key={t.label} title={t.detail} className="rounded-md bg-accent-soft px-1.5 text-[10.5px] text-accent-2">{t.label}</span>) : <span className="text-[10.5px] text-faint">nothing yet</span>}
+              </div>
+              {!isOpen && i.forward[0] && <div className="mt-1 truncate text-[11px] text-muted">→ {i.forward[0]}</div>}
+              {isOpen && (
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div className="rounded-lg border border-line p-2">
+                    <div className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint">What it teaches</div>
+                    {i.summary && <p className="mb-1 text-[11.5px] text-muted">{i.summary}</p>}
+                    {i.teaches.length ? <ul className="space-y-0.5 text-[11.5px]">{i.teaches.map((t: any, k: number) => <li key={k}>• <b className="font-semibold">{t.title}</b>{t.title ? ": " : ""}{t.rule}</li>)}</ul> : <p className="text-[11px] text-faint">No rules found.</p>}
+                  </div>
+                  <div className="space-y-2">
+                    <div className="rounded-lg border border-line p-2">
+                      <div className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint">Taught to</div>
+                      {i.taughtTo.length ? <ul className="space-y-0.5 text-[11.5px]">{i.taughtTo.map((t: any) => <li key={t.label}>• <b className="font-semibold">{t.label}</b>{t.detail ? <span className="text-muted">: {t.detail}</span> : null}</li>)}</ul> : <p className="text-[11px] text-faint">Nothing yet.</p>}
+                    </div>
+                    <div className="rounded-lg border border-up/30 bg-up/5 p-2">
+                      <div className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-up">What they&apos;ll do from now on</div>
+                      <ul className="space-y-0.5 text-[11.5px]">{i.forward.map((f: string, k: number) => <li key={k}>• {f}</li>)}</ul>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

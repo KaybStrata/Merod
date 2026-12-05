@@ -189,6 +189,7 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
   for (const m of mats) await q("UPDATE training_materials SET tags = (SELECT array_agg(DISTINCT t) FROM unnest(tags || ARRAY['momo']) t) WHERE id=$1", [m.id]).catch(() => {});
 
   const did: string[] = [];
+  const record: { agents?: number; skill?: string; auton?: boolean } = {};
   // Train / adjust bots & agents.
   const trainedPlans: string[] = [];
   if (wantAdjust && (toBots || (!toSkills && !toAuton && !toTomo))) {
@@ -204,6 +205,7 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
     const agents = (targets ?? []).filter((x) => x.kind === "agent");
     if (agents.length && Object.keys(edits).length) {
       const res = await applyEdits(userId, agents, edits);
+      record.agents = agents.length;
       did.push(`AI bots tuned with ${fmtEdit(edits)}:`, ...res.map((l) => `  ${l}`));
     }
     if (toBots && !targets?.length) did.push("You have no bots to train yet — say “make this bot” to create one from it.");
@@ -214,6 +216,7 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
     const body = [`From ${mats.map((m) => `“${m.title}”`).join(", ")}:`, ...allRules.slice(0, 8)].join(" ").slice(0, 1900);
     try {
       const r = await createSkill(userId, `Learned: ${mats[0].title}`.slice(0, 60), allRules.length ? body : `${body} ${mats.map((m) => m.summary ?? "").join(" ")}`.slice(0, 1900));
+      record.skill = r.skill.name;
       did.push(`Made a skill “${r.skill.name}”${r.enforced?.length ? ` (enforces: ${r.enforced.join("; ")})` : ""}.`, ...(r.applied ?? []).map((l: string) => `  ${l}`));
     } catch (e: any) { did.push(`Couldn't make a skill: ${e.message}`); }
   }
@@ -224,6 +227,7 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
     const goals = [goal, String(s?.goals ?? "")].filter(Boolean).join("\n").slice(0, 1000);
     const memory = { ...(s?.memory ?? {}), lessons: [...allRules.slice(0, 10), ...((s?.memory?.lessons as string[]) ?? [])].slice(0, 30), focus_symbols: syms.slice(0, 10) };
     await q(`INSERT INTO auton_settings (user_id, goals, memory) VALUES ($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET goals=$2, memory=$3`, [userId, goals, JSON.stringify(memory)]);
+    record.auton = true;
     did.push(`Auton trained: new goal “${goal.slice(0, 160)}”. It uses these lessons on its next check.`);
   }
   if (toTomo) did.push("Tomo studied it and will give you tips from it in the Advisor.");
@@ -240,6 +244,10 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
   }
   else if (wantExec) followUp = /\bsell\b/.test(w) ? `sell ${sym}` : `buy $${amt} of ${sym}${edits.stopLossPct ? ` with a ${edits.stopLossPct}% stop loss` : ""}${edits.takeProfitPct ? ` and ${edits.takeProfitPct}% take profit` : ""}`;
   if (followUp) did.push(`${wantCopy ? "Copying its strategy into a bot" : "Acting on it"}: “${followUp}”.`);
+
+  // Remember what each link was taught to (Tomo → Learned tab).
+  const appliedTo = { at: new Date().toISOString(), bots: trainedPlans.length, ...record, tomo: true, symbols: syms.slice(0, 8), edits };
+  for (const m of mats) await q("UPDATE training_materials SET applied_to = applied_to || $2::jsonb WHERE id=$1", [m.id, JSON.stringify(appliedTo)]).catch(() => {});
 
   // ⚙️ What Tomo is doing with it comes FIRST, then what it learned.
   const act: string[] = ["⚙️ What I'm doing with it"];

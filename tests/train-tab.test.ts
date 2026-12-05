@@ -50,3 +50,20 @@ test("Train Summary: shows what it learned and what Train would change (before â
   assert.deepEqual((await one<any>("SELECT params FROM trading_bots WHERE id=$1", [bot.id]))!.params, { amount_usd: 100, take_profit_pct: 2, dip_pct: 1 }, "nothing changed");
   assert.equal((await one<any>("SELECT active FROM training_materials WHERE id=$1", [id]))!.active, false, "not used by any AI until Train");
 });
+
+test("Tomo â†’ Learned: each link shows what it teaches, who it was taught to, and what happens from now on", async () => {
+  const { tomoLibrary } = await import("@/server/tomo-library");
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const b = (await one<any>(`INSERT INTO trading_bots (user_id, name, strategy_id, account_id, status, is_paper, params) VALUES ($1,'Lib bot','dip_rebound_loop',$2,'running',true,'{"amount_usd":100}') RETURNING id, name`, [u, acct.id]))!;
+  const id = await addText(u, "Library SOL notes", "Strategy for SOL: buy after a 3% dip, take profit at 6%, always use a 4% stop loss.");
+  await linkCommand(u, "train", { materialIds: [id], targets: [{ kind: "bot", id: b.id, name: b.name }] });
+  const [item] = await tomoLibrary(u);
+  assert.equal(item.title, "Library SOL notes");
+  assert.ok(item.teaches.length > 0, "lists the lessons");
+  assert.ok(item.taughtTo.some((t: any) => t.label === "1 bot" && /Lib bot/.test(t.detail ?? "")), JSON.stringify(item.taughtTo));
+  assert.ok(item.taughtTo.some((t: any) => t.label === "Every AI"));
+  assert.ok(item.forward.some((f: string) => /stop-loss 4%|4% stop/i.test(f)), item.forward.join("\n"));
+  const ap = (await one<any>("SELECT applied_to FROM training_materials WHERE id=$1", [id]))!.applied_to;
+  assert.equal(ap.bots, 1, "what it was taught to is recorded");
+});
