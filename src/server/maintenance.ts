@@ -51,8 +51,15 @@ export async function shrinkBloatedTables() {
             OR (pg_total_relation_size(relid) > 20 * 1024 * 1024 AND pg_total_relation_size(relid) / GREATEST(n_live_tup, 1) > 100 * 1024))
         ORDER BY pg_total_relation_size(relid) DESC LIMIT 10`);
     const done: string[] = [];
+    // VACUUM FULL writes a full new copy of the table before dropping the old one: on a nearly full disk that can fill it
+    // and crash the database. Only rewrite tables that fit comfortably in the space left (disk size: DB_DISK_LIMIT_GB, default 5).
+    const limitBytes = Number(process.env.DB_DISK_LIMIT_GB ?? 5) * 1024 ** 3;
+    const dbSize = Number((await c.query("SELECT pg_database_size(current_database()) AS b")).rows[0]?.b ?? 0);
+    const headroom = limitBytes * 0.85 - dbSize;
     for (const r of rows) {
       const t = String(r.relname).replace(/"/g, "");
+      const size = Number((await c.query("SELECT pg_total_relation_size($1::regclass) AS b", [`"${t}"`])).rows[0]?.b ?? 0);
+      if (size * 2 > headroom) { console.warn(`[maintenance] skipped rewriting ${t} (${(size / 1048576).toFixed(0)} MB): not enough free disk (db ${(dbSize / 1073741824).toFixed(2)} GB of ${(limitBytes / 1073741824).toFixed(0)} GB)`); continue; }
       // Busy tables (bots tick every half second) need a gap between short queries to take the lock: try a few times.
       let ok = false, last = "";
       for (let k = 0; k < 10 && !ok; k++) {
@@ -163,6 +170,10 @@ export async function auditPaper() {
       const qty = Number(b.qty), px = Number(b.px), pnl = Number(b.pnl ?? 0), cost = qty > 0 ? px - pnl / qty : 0;
       console.warn(`[audit] big sale ${new Date(b.updated_at).toISOString()} ${b.symbol} [${b.asset_class}] src=${b.source} pnl=${pnl.toFixed(2)} sold@${px.toPrecision(6)} cost@${cost.toPrecision(6)} (${cost > 0 ? (((px - cost) / cost) * 100).toFixed(1) : "?"}%) proceeds=${(qty * px).toFixed(2)} typical24h=${b.med != null ? Number(b.med).toPrecision(6) : "-"} (${b.bars} bars) ratio=${b.med ? (px / Number(b.med)).toFixed(2) : "-"} checks=${(b.checks ?? []).filter((c: any) => c.ok === false || /price/.test(c.name)).map((c: any) => `${c.name}:${c.ok}`).join(",")}`);
     }
+    // Disk: the biggest tables (the database disk filled up once).
+    const sizes = await q<any>(`SELECT relname, pg_total_relation_size(relid) AS b, n_live_tup FROM pg_stat_user_tables ORDER BY 2 DESC LIMIT 12`).catch(() => []);
+    const dbsz = await one<any>("SELECT pg_database_size(current_database()) AS b").catch(() => null);
+    console.warn(`[audit] disk: database ${(Number(dbsz?.b ?? 0) / 1073741824).toFixed(2)} GB · ${sizes.map((t) => `${t.relname} ${(Number(t.b) / 1048576).toFixed(0)}MB/${t.n_live_tup}`).join(", ")}`);
     const m86 = await one<any>(`SELECT COUNT(*) FILTER (WHERE message='Phantom oversell removed')::int AS n, COALESCE(SUM((data->>'cash_change')::numeric),0) AS cash,
                                        COALESCE(SUM((data->>'fee_refunded')::numeric),0) AS fees FROM system_events WHERE source='migration_086'`).catch(() => null);
     if (m86) console.warn(`[audit] migration_086 phantom oversells undone: ${m86.n} sales, cash ${Number(m86.cash).toFixed(2)}, fees refunded ${Number(m86.fees).toFixed(2)}`);
