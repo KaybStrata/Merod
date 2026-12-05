@@ -553,10 +553,21 @@ export async function applyFill(orderId: string, f: { quantity: number; price: n
   await tx(async (c: PoolClient) => {
     const o = await one<any>("SELECT * FROM orders WHERE id=$1 FOR UPDATE", [orderId], c);
     if (!o || ["cancelled", "rejected", "expired"].includes(o.status)) return;
+    // Lock the position first, so bots selling the same coin at the same moment go one after another.
+    const pos = await one<any>("SELECT * FROM positions WHERE account_id=$1 AND asset_id=$2 FOR UPDATE", [o.account_id, o.asset_id], c);
+    if (o.side === "sell" && o.is_paper) {
+      // Paper: never sell more than is actually held. Without this, several bots selling at once each sold the whole
+      // position — the extra coins didn't exist, and their full price was booked as profit (cost $0).
+      const held = Math.max(0, Number(pos?.quantity ?? 0));
+      if (held < 1e-12) {
+        if (Number(o.filled_quantity) <= 0) await c.query("UPDATE orders SET status='rejected', status_reason=$2, updated_at=now() WHERE id=$1", [orderId, "Nothing left to sell: another bot or order already sold this position"]);
+        return;
+      }
+      if (f.quantity > held) { const k = held / f.quantity; f = { ...f, quantity: held, feeUsd: f.feeUsd * k }; }
+    }
     const ins = await one("INSERT INTO executions (order_id, provider_fill_id, quantity, price, fee_usd, tx_hash) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id",
       [orderId, f.fillId, f.quantity, f.price, f.feeUsd, f.txHash ?? null], c);
     if (!ins) return; // duplicate fill report (reconciliation is idempotent)
-    const pos = await one<any>("SELECT * FROM positions WHERE account_id=$1 AND asset_id=$2 FOR UPDATE", [o.account_id, o.asset_id], c);
     const qty0 = Number(pos?.quantity ?? 0), avg0 = Number(pos?.avg_cost ?? 0);
     let realized = 0, qty1 = qty0, avg1 = avg0, cashDelta = 0;
     if (o.side === "buy") { qty1 = qty0 + f.quantity; avg1 = (qty0 * avg0 + f.quantity * f.price + f.feeUsd) / qty1; cashDelta = -(f.quantity * f.price + f.feeUsd); }
@@ -576,7 +587,8 @@ export async function applyFill(orderId: string, f: { quantity: number; price: n
     const filled = Number(o.filled_quantity) + f.quantity;
     const avgFill = ((Number(o.avg_fill_price ?? 0) * Number(o.filled_quantity)) + f.price * f.quantity) / filled;
     const target = Number(o.quantity ?? filled);
-    const status = filled + 1e-12 >= target * 0.999 ? "filled" : "partially_filled";
+    const soldOut = o.side === "sell" && o.is_paper && Number(pos?.quantity ?? 0) - f.quantity < 1e-12;
+    const status = filled + 1e-12 >= target * 0.999 || soldOut ? "filled" : "partially_filled";
     await c.query(`UPDATE orders SET filled_quantity=$2, avg_fill_price=$3, fees_usd=fees_usd+$4, realized_pnl=realized_pnl+$5, status=$6,
                      notional_usd=COALESCE(notional_usd, $7), status_reason=$8, updated_at=now() WHERE id=$1`,
       [orderId, filled, avgFill, f.feeUsd, realized, status, filled * avgFill, status === "filled" ? (o.is_paper ? "Simulated fill" : "Confirmed by provider") : "Partially filled"]);
