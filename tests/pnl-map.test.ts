@@ -20,4 +20,11 @@ test("profit map + frames: net, winners and losers, and coins still held", async
   const fr: any = await profitFrames(u, NaN);
   const f = fr.frames.find((x: any) => x.label === "1m");
   assert.equal(f.lost, 1); assert.equal(f.gains, 60); assert.equal(f.losses, -80);
+  // Coins/crypto vs stocks.
+  const aapl = (await one<any>("SELECT id FROM assets WHERE asset_class IN ('stock','etf') LIMIT 1"))!;
+  await q(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl)
+     VALUES ($1,$2,$3,'paper',$4,'bot','sell','market',1,true,'filled',1,10,7)`, [u, acct.id, aapl.id, randomUUID()]);
+  const g = (await profitFrames(u, NaN)).frames.find((x: any) => x.label === "1m") as any;
+  assert.equal(g.profit, -13);
+  assert.deepEqual([g.crypto.profit, g.crypto.sold, g.stocks.profit, g.stocks.sold], [-20, 3, 7, 1]);
 });

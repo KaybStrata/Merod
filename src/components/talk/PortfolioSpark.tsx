@@ -376,14 +376,26 @@ function PortfolioExplain({ change, first, last, breakEven, label, seconds, depo
 /** Real profit only (sold trades, no coin/stock value) for each time frame; the selected window is highlighted. */
 function ProfitFrames({ seconds, label }: { seconds: number | null; label: string }) {
   const { data } = useApi<any>(`/api/pnl/frames${seconds ? `?seconds=${Math.round(seconds)}` : ""}`, { refreshMs: 15_000 });
-  const frames: any[] = data?.frames ?? [];
+  // All · Coins/crypto · Stocks: the same frames, split by what was sold (ETFs count as stocks).
+  const [kind, setKind] = useState<"all" | "crypto" | "stocks">("all");
+  const frames: any[] = (data?.frames ?? []).map((f: any) => (kind === "all" ? f : { ...f, ...(f[kind] ?? { profit: 0, sold: 0, won: 0, lost: 0, gains: 0, losses: 0 }) }));
+  const raw: any[] = data?.frames ?? [];
   const sel = frames.find((f) => (seconds == null ? f.seconds == null : f.seconds === Math.round(seconds)));
+  const selRaw = raw.find((f) => (seconds == null ? f.seconds == null : f.seconds === Math.round(seconds)));
+  const what = kind === "crypto" ? " on coins/crypto" : kind === "stocks" ? " on stocks" : "";
   return (
     <div className="rounded-md border border-[#39ff14]/30 bg-[#39ff14]/5 p-2">
-      <div className="text-[11px] font-semibold text-[#39ff14]">Profit made — sold trades only (no coin/stock value)</div>
+      <div className="flex flex-wrap items-center gap-1">
+        <div className="text-[11px] font-semibold text-[#39ff14]">Profit made — sold trades only (no coin/stock value)</div>
+        <div className="ml-auto flex gap-0.5 rounded-md bg-panel/60 p-0.5 text-[10.5px]">
+          {([["all", "All"], ["crypto", "Coins/crypto"], ["stocks", "Stocks"]] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setKind(k)} className={cx("rounded px-1.5 py-0.5", kind === k ? "bg-[#39ff14]/20 font-semibold text-[#39ff14]" : "text-muted hover:text-text")}>{l}</button>
+          ))}
+        </div>
+      </div>
       {sel && (sel.sold === 0
-        ? <p className="mt-0.5 text-[11.5px]">Last {label}: nothing was sold, so no profit or loss yet (coins still held aren&apos;t counted here).</p>
-        : <p className="mt-0.5 text-[11.5px]">Last {label}: net <b className={sel.profit >= 0 ? "text-up" : "text-down"}>{sel.profit >= 0 ? "+" : "−"}{usd(Math.abs(sel.profit))}</b> from {sel.sold} sold trade{sel.sold === 1 ? "" : "s"}: {sel.won} winner{sel.won === 1 ? "" : "s"} made <b className="text-up">+{usd(sel.gains ?? 0)}</b>, {sel.lost ?? 0} loser{sel.lost === 1 ? "" : "s"} lost <b className="text-down">−{usd(Math.abs(sel.losses ?? 0))}</b>.</p>)}
+        ? <p className="mt-0.5 text-[11.5px]">Last {label}: nothing was sold{what}, so no profit or loss yet (coins still held aren&apos;t counted here).</p>
+        : <p className="mt-0.5 text-[11.5px]">Last {label}{what}: net <b className={sel.profit >= 0 ? "text-up" : "text-down"}>{sel.profit >= 0 ? "+" : "−"}{usd(Math.abs(sel.profit))}</b> from {sel.sold} sold trade{sel.sold === 1 ? "" : "s"}: {sel.won} winner{sel.won === 1 ? "" : "s"} made <b className="text-up">+{usd(sel.gains ?? 0)}</b>, {sel.lost ?? 0} loser{sel.lost === 1 ? "" : "s"} lost <b className="text-down">−{usd(Math.abs(sel.losses ?? 0))}</b>.</p>)}
       <div className="mt-1 grid grid-cols-3 gap-1">
         {frames.filter((f) => f.label !== "selected").map((f) => (
           <div key={f.label} className={cx("rounded px-1.5 py-1 text-center", sel === f ? "bg-[#39ff14]/15 ring-1 ring-[#39ff14]/50" : "bg-panel/60")}
@@ -394,6 +406,17 @@ function ProfitFrames({ seconds, label }: { seconds: number | null; label: strin
           </div>
         ))}
       </div>
+      {kind === "all" && selRaw?.crypto && selRaw?.stocks && (selRaw.crypto.sold > 0 || selRaw.stocks.sold > 0) && (
+        <div className="mt-1 grid grid-cols-2 gap-1 text-[10.5px]">
+          {([["Coins/crypto", selRaw.crypto], ["Stocks", selRaw.stocks]] as const).map(([l, x]) => (
+            <button key={l} onClick={() => setKind(l === "Stocks" ? "stocks" : "crypto")} className="rounded bg-panel/60 px-1.5 py-0.5 text-left hover:bg-panel">
+              <span className="text-faint">{l} · last {label}: </span>
+              <span className={cx("num font-semibold", x.profit > 0 ? "text-up" : x.profit < 0 ? "text-down" : "text-muted")}>{x.sold ? `${x.profit >= 0 ? "+" : "−"}${usd(Math.abs(x.profit))}` : "nothing sold"}</span>
+              {x.sold > 0 && <span className="text-faint"> ({x.sold})</span>}
+            </button>
+          ))}
+        </div>
+      )}
       {!frames.length && <div className="text-[11px] text-faint">Loading…</div>}
     </div>
   );

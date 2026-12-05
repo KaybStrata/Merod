@@ -143,6 +143,26 @@ export async function auditPaper() {
           COUNT(*) FILTER (WHERE updated_at > now() - interval '${iv}')::int AS c${i}`).join(",")}
          FROM orders WHERE user_id=$1 AND is_paper AND side='sell' AND status IN ('filled','partially_filled')`, [u.id]);
     console.warn(`[audit] owner paper: cash=$${cash.toFixed(2)} held=$${held.toFixed(2)} total=$${(cash + held).toFixed(2)} e-wallets=$${ew.toFixed(2)} put-in=$${put.toFixed(2)}`);
+    // Profit split: coins/crypto vs stocks (ETFs count as stocks).
+    const cls = await q<any>(
+      `SELECT CASE WHEN a.asset_class='crypto' THEN 'crypto' ELSE 'stocks' END AS k, ${["1 hour", "24 hours", "7 days", "100 years"].map((iv, i) => `
+          COALESCE(SUM(o.realized_pnl) FILTER (WHERE o.updated_at > now() - interval '${iv}' AND o.realized_pnl > 0),0) AS w${i},
+          COALESCE(SUM(o.realized_pnl) FILTER (WHERE o.updated_at > now() - interval '${iv}' AND o.realized_pnl < 0),0) AS l${i},
+          COUNT(*) FILTER (WHERE o.updated_at > now() - interval '${iv}')::int AS c${i}`).join(",")}
+         FROM orders o JOIN assets a ON a.id=o.asset_id WHERE o.user_id=$1 AND o.is_paper AND o.side='sell' AND o.status IN ('filled','partially_filled') GROUP BY 1`, [u.id]).catch(() => []);
+    for (const c of cls) console.warn(`[audit] owner profit by class ${c.k}: ${["1h", "24h", "7d", "all"].map((l, i) => `${l} net ${(Number(c[`w${i}`]) + Number(c[`l${i}`])).toFixed(2)} (won ${Number(c[`w${i}`]).toFixed(2)} lost ${Number(c[`l${i}`]).toFixed(2)} ×${c[`c${i}`]})`).join(" · ")}`);
+    // The biggest sales of the last 6 hours, with the price they sold at vs what they cost and the coin's 24h typical price.
+    const big = await q<any>(
+      `SELECT a.symbol, a.asset_class, o.source, o.filled_quantity AS qty, o.avg_fill_price AS px, o.realized_pnl AS pnl, o.updated_at, o.checks,
+              (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY close) FROM price_bars b WHERE b.asset_id=o.asset_id AND b.timeframe='5m' AND b.ts > o.updated_at - interval '24 hours' AND b.ts < o.updated_at - interval '10 minutes') AS med,
+              (SELECT COUNT(*) FROM price_bars b WHERE b.asset_id=o.asset_id AND b.timeframe='5m' AND b.ts > o.updated_at - interval '24 hours')::int AS bars
+         FROM orders o JOIN assets a ON a.id=o.asset_id
+        WHERE o.user_id=$1 AND o.is_paper AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '6 hours'
+        ORDER BY abs(o.realized_pnl) DESC NULLS LAST LIMIT 12`, [u.id]).catch((e) => { console.warn(`[audit] big sales failed: ${e.message}`); return []; });
+    for (const b of big) {
+      const qty = Number(b.qty), px = Number(b.px), pnl = Number(b.pnl ?? 0), cost = qty > 0 ? px - pnl / qty : 0;
+      console.warn(`[audit] big sale ${new Date(b.updated_at).toISOString()} ${b.symbol} [${b.asset_class}] src=${b.source} pnl=${pnl.toFixed(2)} sold@${px.toPrecision(6)} cost@${cost.toPrecision(6)} (${cost > 0 ? (((px - cost) / cost) * 100).toFixed(1) : "?"}%) proceeds=${(qty * px).toFixed(2)} typical24h=${b.med != null ? Number(b.med).toPrecision(6) : "-"} (${b.bars} bars) ratio=${b.med ? (px / Number(b.med)).toFixed(2) : "-"} checks=${(b.checks ?? []).filter((c: any) => c.ok === false || /price/.test(c.name)).map((c: any) => `${c.name}:${c.ok}`).join(",")}`);
+    }
     ["30m", "24h", "7d", "all"].forEach((label, i) => console.warn(`[audit] owner profit ${label}: net ${Number(w[`n${i}`]).toFixed(2)} = won ${Number(w[`w${i}`]).toFixed(2)} + lost ${Number(w[`l${i}`]).toFixed(2)} over ${w[`c${i}`]} sales`));
     // Can the chatbot use Claude / ChatGPT for open questions? (yes/no only; keys are never read out)
     try {

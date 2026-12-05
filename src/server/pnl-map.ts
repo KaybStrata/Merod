@@ -67,6 +67,13 @@ export async function profitFrames(userId: string, extra: number) {
     return `COALESCE(SUM(realized_pnl)${w("")},0) AS p${i}, COUNT(*)${w("")}::int AS n${i}, COUNT(*)${w("realized_pnl > 0")}::int AS w${i}, COUNT(*)${w("realized_pnl < 0")}::int AS x${i},
       COALESCE(SUM(realized_pnl)${w("realized_pnl > 0")},0) AS g${i}, COALESCE(SUM(realized_pnl)${w("realized_pnl < 0")},0) AS l${i}`;
   }).join(", ");
-  const r = await one<any>(`SELECT ${cols} FROM orders WHERE user_id=$1 AND side='sell' AND status IN ('filled','partially_filled')`, [userId]);
-  return ({ frames: frames.map(([label, seconds], i) => ({ label, seconds, profit: r2b(r?.[`p${i}`]), sold: r?.[`n${i}`] ?? 0, won: r?.[`w${i}`] ?? 0, lost: r?.[`x${i}`] ?? 0, gains: r2b(r?.[`g${i}`]), losses: r2b(r?.[`l${i}`]) })) });
+  const [r, split] = await Promise.all([
+    one<any>(`SELECT ${cols} FROM orders WHERE user_id=$1 AND side='sell' AND status IN ('filled','partially_filled')`, [userId]),
+    // Coins/crypto vs stocks (ETFs count as stocks).
+    q<any>(`SELECT k, ${cols} FROM (SELECT o.realized_pnl, o.updated_at, CASE WHEN a.asset_class='crypto' THEN 'crypto' ELSE 'stocks' END AS k
+              FROM orders o JOIN assets a ON a.id=o.asset_id WHERE o.user_id=$1 AND o.side='sell' AND o.status IN ('filled','partially_filled')) t GROUP BY k`, [userId]),
+  ]);
+  const frame = (row: any, i: number) => ({ profit: r2b(row?.[`p${i}`]), sold: row?.[`n${i}`] ?? 0, won: row?.[`w${i}`] ?? 0, lost: row?.[`x${i}`] ?? 0, gains: r2b(row?.[`g${i}`]), losses: r2b(row?.[`l${i}`]) });
+  const cr = split.find((x) => x.k === "crypto"), st = split.find((x) => x.k === "stocks");
+  return ({ frames: frames.map(([label, seconds], i) => ({ label, seconds, ...frame(r, i), crypto: frame(cr, i), stocks: frame(st, i) })) });
 }
