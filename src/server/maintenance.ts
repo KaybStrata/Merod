@@ -163,6 +163,20 @@ export async function auditPaper() {
       const qty = Number(b.qty), px = Number(b.px), pnl = Number(b.pnl ?? 0), cost = qty > 0 ? px - pnl / qty : 0;
       console.warn(`[audit] big sale ${new Date(b.updated_at).toISOString()} ${b.symbol} [${b.asset_class}] src=${b.source} pnl=${pnl.toFixed(2)} sold@${px.toPrecision(6)} cost@${cost.toPrecision(6)} (${cost > 0 ? (((px - cost) / cost) * 100).toFixed(1) : "?"}%) proceeds=${(qty * px).toFixed(2)} typical24h=${b.med != null ? Number(b.med).toPrecision(6) : "-"} (${b.bars} bars) ratio=${b.med ? (px / Number(b.med)).toFixed(2) : "-"} checks=${(b.checks ?? []).filter((c: any) => c.ok === false || /price/.test(c.name)).map((c: any) => `${c.name}:${c.ok}`).join(",")}`);
     }
+    // A sale that gained 200%+ : show the buys behind it and the coin's real price range, to tell a real pump from a bad buy tick.
+    for (const sym of [...new Set(big.filter((b) => { const qty = Number(b.qty), px = Number(b.px), c = qty > 0 ? px - Number(b.pnl ?? 0) / qty : 0; return c > 0 && px / c >= 3; }).map((b) => b.symbol))].slice(0, 3)) {
+      const buys = await q<any>(
+        `SELECT o.id, o.source, o.source_ref, o.filled_quantity, o.avg_fill_price, o.realized_pnl, o.updated_at, o.side, o.checks
+           FROM orders o JOIN assets a ON a.id=o.asset_id WHERE o.user_id=$1 AND o.is_paper AND a.symbol=$2 AND o.status IN ('filled','partially_filled')
+          ORDER BY o.updated_at DESC LIMIT 25`, [u.id, sym]).catch(() => []);
+      for (const b of buys) console.warn(`[audit] pump-check ${sym} ${b.side} ${new Date(b.updated_at).toISOString()} src=${b.source}:${String(b.source_ref ?? "").slice(0, 8)} qty=${Number(b.filled_quantity).toPrecision(6)} px=${Number(b.avg_fill_price).toPrecision(6)} pnl=${Number(b.realized_pnl ?? 0).toFixed(2)}`);
+      const rng = await q<any>(
+        `SELECT date_trunc('day', ts) AS d, MIN(low) AS lo, MAX(high) AS hi, percentile_cont(0.5) WITHIN GROUP (ORDER BY close) AS med, COUNT(*)::int AS n
+           FROM price_bars b JOIN assets a ON a.id=b.asset_id WHERE a.symbol=$1 AND b.timeframe='1h' AND b.ts > now() - interval '15 days' GROUP BY 1 ORDER BY 1`, [sym]).catch(() => []);
+      console.warn(`[audit] pump-check ${sym} daily 1h: ${rng.map((r) => `${new Date(r.d).toISOString().slice(5, 10)} ${Number(r.lo).toPrecision(3)}-${Number(r.hi).toPrecision(3)} med ${Number(r.med).toPrecision(3)} (${r.n})`).join(" | ")}`);
+      const pos = await q<any>(`SELECT p.quantity, p.avg_cost, p.realized_pnl FROM positions p JOIN trading_accounts t ON t.id=p.account_id JOIN assets a ON a.id=p.asset_id WHERE t.user_id=$1 AND t.kind='paper' AND a.symbol=$2`, [u.id, sym]).catch(() => []);
+      for (const p of pos) console.warn(`[audit] pump-check ${sym} position qty=${Number(p.quantity).toPrecision(6)} avg_cost=${Number(p.avg_cost).toPrecision(6)} realized=${Number(p.realized_pnl).toFixed(2)}`);
+    }
     ["30m", "24h", "7d", "all"].forEach((label, i) => console.warn(`[audit] owner profit ${label}: net ${Number(w[`n${i}`]).toFixed(2)} = won ${Number(w[`w${i}`]).toFixed(2)} + lost ${Number(w[`l${i}`]).toFixed(2)} over ${w[`c${i}`]} sales`));
     // Can the chatbot use Claude / ChatGPT for open questions? (yes/no only; keys are never read out)
     try {
