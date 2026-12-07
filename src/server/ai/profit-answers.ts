@@ -7,7 +7,13 @@ import { q } from "../db";
  */
 const ASK = /\b(which|what|show|list|top|best|biggest|where)\b[^?]*\b(coins?|stocks?|tokens?|assets?|tickers?|symbols?|trades?)\b[^?]*\b(profit|profits|made|make|earn|earned|gain|gains|won|winners?|losers?|lost|loss|losses|p&l|pnl)\b|\b(profit|profits|made|gains?|losses|p&l|pnl)\b[^?]*\b(by|per|from|on)\s+(coin|stock|token|asset|ticker)/i;
 
-export function isProfitByCoin(text: string) { return ASK.test(text) && !/\b(mimic|copied|wallet|bot named|auton)\b/i.test(text); }
+export function isProfitByCoin(text: string) {
+  const t = text.trim();
+  // Only questions ("which…", "what…", "show…", "…?"), never commands like "make a bot that … sells at 3% profit".
+  const question = /^(?:please\s+)?(which|what|show|list|tell|give|how|where|did|were|was)\b/i.test(t) || /\?\s*$/.test(t);
+  if (!question || /\b(make|create|build|set up|bots?|buy|sell at|sells at|loop|repeat|rinse)\b/i.test(t)) return false;
+  return ASK.test(t) && !/\b(mimic|copied|wallet|auton)\b/i.test(t);
+}
 
 /** The time window the question asks about, in seconds (null = all time). */
 export function windowOf(text: string): { secs: number | null; label: string } {
