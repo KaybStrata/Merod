@@ -137,6 +137,8 @@ export default function AllSeePage() {
             ))}</tbody></table></div>
         )}
       </div>
+
+      <MasterSwitches s={s} open={data.open} onDone={(v) => setData(v)} />
     </div>
   );
 }
@@ -350,6 +352,38 @@ function BuyPanel({ c, s, onDone }: { c: any; s: any; onDone: (view: any) => voi
         <button onClick={() => setOpen(false)} className="rounded-md px-1.5 py-0.5 text-muted hover:text-text">Cancel</button>
       </span>
       <span className="w-full text-[10px]">Sells at whichever comes first: +% or $ profit (leave one empty to use only the other). Your profit-only rule still applies.</span>
+    </div>
+  );
+}
+
+/** Bottom of AllSee: Automate (everything runs on its own) and Loop (everything buys again after selling). */
+function MasterSwitches({ s, open, onDone }: { s: any; open: any[]; onDone: (v: any) => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const automated = !!s.active && s.auto_buy !== false && !!s.top20_active;
+  const scanOpen = open.filter((t) => t.kind !== "top20");
+  const looping = s.loop !== false && scanOpen.every((t) => t.loop);
+  async function flip(master: "automate" | "loop", on: boolean) {
+    setBusy(master);
+    try { const r: any = await api("/api/allsee", { method: "POST", json: { master, on } }); onDone(r.view); toast(r.line, "up"); }
+    catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
+  }
+  const big = (key: "automate" | "loop", on: boolean, label: string, desc: string) => (
+    <button onClick={() => flip(key, !on)} disabled={!!busy}
+      className={cx("flex flex-1 items-center gap-3 rounded-xl border p-3 text-left transition-colors", on ? "border-up/50 bg-up/10" : "border-line bg-panel hover:border-accent/50")}>
+      <span className={cx("relative h-6 w-11 shrink-0 rounded-full border", on ? "border-up/50 bg-up/30" : "border-line bg-panel-2")}>
+        <span className="absolute top-0.5 rounded-full bg-text transition-all" style={{ width: 18, height: 18, left: on ? 22 : 2 }} />
+      </span>
+      <span className="min-w-0">
+        <span className={cx("block text-[14px] font-semibold", on ? "text-up" : "text-text")}>{busy === key ? "…" : `${label} ${on ? "ON" : "OFF"}`}</span>
+        <span className="block text-[11.5px] text-muted">{desc}</span>
+      </span>
+    </button>
+  );
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row">
+      {big("automate", automated, "Automate", "AllSee scans and buys on its own and the Top 20 loop runs, all with the settings above.")}
+      {big("loop", looping, "Loop", "Every coin/stock buys again after it sells: the scan, every open holding, and the Top 20.")}
     </div>
   );
 }

@@ -243,6 +243,22 @@ export async function buyNow(userId: string, assetId: string, o: TradeOpts = {})
   return `Bought $${usd.toFixed(2)} of ${a.symbol} (${s.real_money ? "real money" : "paper"}). Sells at ${sellAt}${o.loop ? ", then buys it again (loop)" : ""}.`;
 }
 
+/**
+ * Master switches at the bottom of AllSee.
+ *   automate – AllSee on + auto-buy + Top 20 loop on (with your current settings), or all of them off.
+ *   loop     – loop on everywhere: the scan's loop setting and every open holding (each buys again after it sells), or off.
+ */
+export async function masterSwitch(userId: string, which: "automate" | "loop", on: boolean) {
+  if (which === "automate") {
+    await setAllSee(userId, on ? { active: true, autoBuy: true, top20Active: true } : { active: false, top20Active: false });
+    return on ? "Automate ON: AllSee scans and buys on its own and the Top 20 loop runs, with your current settings." : "Automate OFF: AllSee and the Top 20 loop are off. Open holdings still sell at their targets.";
+  }
+  await setAllSee(userId, { loop: on });
+  const n = (await q<any>("UPDATE allsee_trades SET loop=$2 WHERE user_id=$1 AND status='open' AND kind='scan' RETURNING 1", [userId, on])).length;
+  return on ? `Loop ON everywhere: the scan buys coins again after selling, and ${n} open holding${n === 1 ? "" : "s"} will buy again after they sell (the Top 20 always loops).`
+    : `Loop OFF: each coin is traded once a day at most, and ${n} open holding${n === 1 ? "" : "s"} won't buy again after selling.`;
+}
+
 /** Change a holding's options: sell at $ profit, loop on/off. */
 export async function setTradeOptions(userId: string, tradeId: number, o: { targetUsd?: number | null; loop?: boolean }) {
   const r = await one<any>(`UPDATE allsee_trades SET target_usd = CASE WHEN $3::boolean THEN $4 ELSE target_usd END, loop = COALESCE($5, loop)

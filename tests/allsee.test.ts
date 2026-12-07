@@ -170,3 +170,21 @@ test("AllSee Top 20 refresh can be seconds (fastest 15)", async () => {
   await allSeeCommand(u, "top 20 every 5 sec");
   assert.ok(Math.abs(Number((await getAllSee(u)).top20_every_hours) - 15 / 3600) < 1e-9, "never faster than 15 seconds");
 });
+
+test("AllSee master switches: Automate turns everything on/off; Loop loops the scan and every open holding", async () => {
+  const { masterSwitch, getAllSee, buyNow, setAllSee } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  await setAllSee(u, { autoBuy: false, loop: false });
+  assert.match(await masterSwitch(u, "automate", true), /Automate ON/);
+  let s = await getAllSee(u);
+  assert.deepEqual([s.active, s.auto_buy, s.top20_active], [true, true, true]);
+  const a = (await one<any>("SELECT id FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  await buyNow(u, a.id, { loop: false });
+  assert.match(await masterSwitch(u, "loop", true), /Loop ON everywhere.*1 open holding/);
+  assert.equal((await getAllSee(u)).loop, true);
+  assert.equal((await one<any>("SELECT loop FROM allsee_trades WHERE user_id=$1 AND status='open' AND kind='scan'", [u]))!.loop, true);
+  await masterSwitch(u, "automate", false);
+  s = await getAllSee(u);
+  assert.deepEqual([s.active, s.top20_active], [false, false]);
+});
