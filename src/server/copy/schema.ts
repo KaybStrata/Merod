@@ -8,6 +8,8 @@ export const CopySettings = z.object({
   percent: z.number().min(0.1).max(1000).default(10),
   maxTradeUsd: z.number().min(0).max(1e12).default(0),
   maxDailyUsd: z.number().min(0).max(1e12).default(0),
+  /** Most of your money in play with this trader at once (0 = no budget). */
+  budgetUsd: z.number().min(0).max(1e12).default(0),
   copySells: z.boolean().default(true),
   includeExternal: z.boolean().default(true),
   includePaper: z.boolean().default(true),
@@ -21,6 +23,7 @@ export const CopySettingsPatch = z.object({
   percent: z.number().min(0.1).max(1000).optional(),
   maxTradeUsd: z.number().min(0).max(1e12).optional(),
   maxDailyUsd: z.number().min(0).max(1e12).optional(),
+  budgetUsd: z.number().min(0).max(1e12).optional(),
   copySells: z.boolean().optional(),
   includeExternal: z.boolean().optional(),
   includePaper: z.boolean().optional(),

@@ -10,6 +10,7 @@ import { ago } from "@/lib/format";
 import { TraderDirectory, type DirPick } from "@/components/TraderDirectory";
 import { MimicAssistant } from "@/components/MimicAssistant";
 import { MimicProfit } from "@/components/MimicProfit";
+import { ScopePnlCard } from "@/components/ScopePnl";
 import { JumpInChat } from "@/components/JumpInChat";
 
 const short = (w: string) => (w?.length > 12 ? `${w.slice(0, 4)}…${w.slice(-4)}` : w);
@@ -119,12 +120,12 @@ export default function MimicTradingPage() {
             className={cx("rounded-xl px-3 py-1.5 text-[12.5px]", tab === k ? "bg-accent/15 font-semibold text-text" : "text-muted hover:text-text")}>{label}</button>
         ))}
       </div>
-      {tab === "profit" && <MimicProfit />}
+      {tab === "profit" && <><ScopePnlCard scope="copy" title="Mimic · P&L" className="rounded-xl border border-line bg-panel p-3" /><MimicProfit /></>}
       {tab === "mimicking" && <><MimicHealth /><CopyBotsPanel variant="mimic" /></>}
       {tab === "ask" && <JumpInChat hint="ask anything — e.g. “how much did Mimic make today, sold only?”, “pause the worst 5 wallets”, “mimic the top 10 Solana traders with $20 each”"
         suggestions={["how much did Mimic make today, sold only?", "which copied wallets make the most?", "pause mimics that lost money this week", "mimic the top 10 crypto traders this week"]}
         placeholder="Ask Merod anything about Mimic, your traders, profit or the market…" />}
-      {tab === "overview" && <><MimicHealth /><div className="grid gap-3 lg:grid-cols-2"><MimicProfitMini onOpen={() => setTab("profit")} /><JumpInChat hint="ask anything about Mimic or the market" suggestions={["how much did Mimic make today, sold only?", "which copied wallets make the most?"]} placeholder="Ask Merod anything…" /></div></>}
+      {tab === "overview" && <><MimicHealth /><ScopePnlCard scope="copy" title="Mimic · P&L" className="rounded-xl border border-line bg-panel p-3" /><div className="grid gap-3 lg:grid-cols-2"><MimicProfitMini onOpen={() => setTab("profit")} /><JumpInChat hint="ask anything about Mimic or the market" suggestions={["how much did Mimic make today, sold only?", "which copied wallets make the most?"]} placeholder="Ask Merod anything…" /></div></>}
       {(tab === "overview" || tab === "find") && <>
       <BulkWallets live={live} perTrade={perTrade} onDone={() => setNonce((n) => n + 1)} />
       <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_320px]">

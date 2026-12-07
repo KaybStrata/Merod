@@ -53,3 +53,48 @@ async function cleanupTestCoins() {
   await q(`UPDATE assets SET risk_flags = array_append(array_remove(risk_flags, 'demo_data'), 'demo_data'), last_price = NULL, categories = '{}'
             WHERE symbol='NEWT' AND name='New Token' AND identifier LIKE 'Mint%'`);
 }
+
+test("mimic budget (“put $100 in each”) caps money in play per wallet; a copied sell only sells what that copy bought", async () => {
+  const u = await newUser();
+  await q("UPDATE users SET role='super_admin' WHERE id=$1", [u]);
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  const wallet = "7WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWQ";
+  const mint = `Mint${randomUUID().replace(/-/g, "").slice(0, 36)}`.slice(0, 44);
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const f = (await one<any>(`INSERT INTO copy_follows (follower_id, kind, wallet_network, wallet_address, label, account_id, sizing, percent, fixed_usd, max_trade_usd, max_daily_usd, budget_usd, copy_sells, include_external, include_paper, created_at)
+           VALUES ($1,'wallet','solana',$2,'Budget test',$3,'fixed',100,60,0,0,100,true,false,false, now() - interval '1 hour') RETURNING id`, [u, wallet, acct.id]))!;
+  const SOL = "So11111111111111111111111111111111111111112";
+  let swaps: any[] = [];
+  const swap = (side: "buy" | "sell", amount: number, ago: number) => ({ signature: `sig${randomUUID()}`, timestamp: Math.floor(Date.now() / 1000) - ago,
+    tokenTransfers: side === "buy" ? [{ mint, tokenAmount: amount, toUserAccount: wallet, fromUserAccount: "pool" }, { mint: SOL, tokenAmount: 1, fromUserAccount: wallet, toUserAccount: "pool" }]
+      : [{ mint, tokenAmount: amount, fromUserAccount: wallet, toUserAccount: "pool" }, { mint: SOL, tokenAmount: 1, toUserAccount: wallet, fromUserAccount: "pool" }] });
+  const prevKey = process.env.HELIUS_API_KEY; process.env.HELIUS_API_KEY = "test-key";
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: any) => {
+    const s = String(url);
+    if (s.includes("api.helius.xyz")) return new Response(JSON.stringify(swaps), { status: 200 });
+    if (s.includes("api.dexscreener.com/tokens/v1/solana/")) return new Response(JSON.stringify([{ baseToken: { address: mint, symbol: "NEWT", name: "New Token" }, priceUsd: "1", liquidity: { usd: 250000 }, volume: { h24: 1e6 }, priceChange: { h24: 1 }, dexId: "raydium", pairCreatedAt: Date.now() - 86_400_000 }]), { status: 200 });
+    return new Response("{}", { status: 503 });
+  }) as any;
+  try {
+    const { processCopyTrading } = await import("@/server/copy/service");
+    // Two buys of $60 each against a $100 budget: the 2nd is trimmed to the $40 left.
+    swaps = [swap("buy", 100, 120), swap("buy", 100, 90)];
+    await processCopyTrading();
+    const spent = await one<any>("SELECT COALESCE(SUM(filled_quantity*avg_fill_price),0) AS s FROM orders WHERE source='copy' AND source_ref=$1 AND side='buy'", [f.id]);
+    assert.ok(Number(spent.s) <= 100.01 && Number(spent.s) > 90, `money in play stays within the $100 budget: ${spent.s}`);
+    // The account also holds the same coin from elsewhere (a bot): a copied full sell must leave that alone.
+    const asset = (await one<any>("SELECT id FROM assets WHERE identifier=$1", [mint]))!;
+    await q("UPDATE positions SET quantity = quantity + 500 WHERE account_id=$1 AND asset_id=$2", [acct.id, asset.id]);
+    await q("UPDATE copy_follows SET last_checked_at = NULL WHERE id=$1", [f.id]);
+    swaps = [swap("sell", 200, 30)];
+    await processCopyTrading();
+    const pos = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2", [acct.id, asset.id]);
+    assert.ok(Math.abs(Number(pos.quantity) - 500) < 1, `only the copy's coins were sold; the other 500 stay: ${pos.quantity}`);
+  } finally {
+    globalThis.fetch = real;
+    if (prevKey === undefined) delete process.env.HELIUS_API_KEY; else process.env.HELIUS_API_KEY = prevKey;
+    await q("UPDATE users SET role='user' WHERE id=$1", [u]);
+    await cleanupTestCoins();
+  }
+});

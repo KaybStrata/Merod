@@ -19,6 +19,16 @@ const SOL_MINT = "So11111111111111111111111111111111111111112";
 const MIMIC = CopySettings.parse({ sizing: "percent", percent: 100, maxTradeUsd: 0, maxDailyUsd: 0, copySells: true, includeExternal: false, includePaper: false });
 let walletCache: { at: number; key: string; rows: any[] } | null = null;
 
+/** Birdeye's last error (shown to you instead of a vague "connect Birdeye"), and its last good answers kept in the DB. */
+let lastBirdeyeError: string | null = null;
+const birdeyeErr = (e: any) => { lastBirdeyeError = String(e?.message ?? e).replace(/\s+/g, " ").slice(0, 160); };
+export function birdeyeLastError() { return lastBirdeyeError; }
+async function saveGood(key: string, rows: any[]) { if (rows.length) await q("INSERT INTO provider_cache (key, value, updated_at) VALUES ($1,$2,now()) ON CONFLICT (key) DO UPDATE SET value=$2, updated_at=now()", [key, JSON.stringify(rows)]).catch(() => {}); }
+async function lastGood(key: string, maxHours = 72): Promise<{ rows: any[]; at: string } | null> {
+  const r = await one<any>("SELECT value, updated_at FROM provider_cache WHERE key=$1 AND updated_at > now() - make_interval(hours => $2::int)", [key, maxHours]).catch(() => null);
+  return r && Array.isArray(r.value) && r.value.length ? { rows: r.value, at: r.updated_at } : null;
+}
+
 async function birdeyeWallets(userId: string) {
   const own = await one("SELECT 1 FROM user_provider_secrets WHERE user_id=$1 AND provider_id='birdeye' AND environment='production' AND status='connected'", [userId]);
   if (!own && !(await providerUsable("birdeye", "production"))) return { connected: false, rows: [] as any[] };
@@ -41,7 +51,7 @@ async function birdeyeWallets(userId: string) {
         cur.buyUsd += Number(it.volumeBuy ?? 0); cur.sellUsd += Number(it.volumeSell ?? 0); cur.volume += Number(it.volume ?? 0);
         byWallet.set(w, cur);
       }
-    } catch { /* quota / endpoint unavailable: skip this token */ }
+    } catch (e) { birdeyeErr(e); /* quota / endpoint unavailable: skip this token */ }
   }
   const rows = [...byWallet.values()].sort((a, b) => b.volume - a.volume).slice(0, 60);
   walletCache = { at: Date.now(), key: ck, rows };
@@ -68,8 +78,10 @@ async function birdeyeGainers(userId: string) {
         if (cur) { if (type === "today") cur.pnlToday = Number(it.pnl ?? 0); continue; }
         out.push({ address: it.address, pnl: type === "1W" ? Number(it.pnl ?? 0) : null, pnlToday: type === "today" ? Number(it.pnl ?? 0) : null, trades: Number(it.trade_count ?? 0), volume: Number(it.volume ?? 0), period: type === "1W" ? "7d" : "today", source: "Birdeye gainers" });
       }
-    } catch { /* endpoint/quota unavailable */ }
+    } catch (e) { birdeyeErr(e); /* endpoint/quota unavailable */ }
   }
+  if (out.length) { await saveGood(`birdeye:gainers:${ck}`, out); lastBirdeyeError = null; }
+  else { const g = await lastGood(`birdeye:gainers:${ck}`); if (g) return g.rows.map((r: any) => ({ ...r, staleAt: g.at })); }
   gainerCache = { at: Date.now(), key: ck, rows: out };
   return out;
 }
@@ -112,9 +124,11 @@ async function netFlowWallets(userId: string, tf: string) {
         c.buyUsd += Number(it.volumeBuy ?? 0); c.sellUsd += Number(it.volumeSell ?? 0); c.trades += Number(it.trade ?? 0); c.volume += Number(it.volume ?? 0); c.tokens.push(t.symbol);
         by.set(it.owner, c);
       }
-    } catch { /* skip token */ }
+    } catch (e) { birdeyeErr(e); /* skip token */ }
   }
-  const rows = [...by.values()];
+  let rows: any[] = [...by.values()];
+  if (rows.length) { await saveGood(`birdeye:flow:${ck}`, rows); lastBirdeyeError = null; }
+  else { const g = await lastGood(`birdeye:flow:${ck}`); if (g) rows = g.rows.map((r: any) => ({ ...r, staleAt: g.at })); }
   flowCache.set(ck, { at: Date.now(), rows });
   return rows;
 }
@@ -201,7 +215,7 @@ export async function directory(userId: string, period: GainerPeriod = "today", 
 /** Safety ceilings (each mimic is still capped by its own daily $ limit). */
 export const MAX_WALLETS_PER_TOKEN = 1000;
 export const MAX_TARGETS = 100_000;
-export type MimicOpts ={ live?: boolean; perTradeUsd?: number | null; maxDailyUsd?: number | null };
+export type MimicOpts ={ live?: boolean; perTradeUsd?: number | null; maxDailyUsd?: number | null; budgetUsd?: number | null };
 /**
  * Follow settings for a mimic: paper or real money (crypto → your Merod Wallet, stocks → your live broker),
  * same size as the trader (default) or a fixed $ per trade.
@@ -218,7 +232,9 @@ export async function mimicSettings(userId: string, kind: "crypto" | "stock", o:
     accountId = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper' ORDER BY created_at LIMIT 1", [userId]))?.id ?? null;
   }
   const settings = CopySettings.parse({
-    accountId, includeExternal: false, includePaper: false, copySells: true, maxTradeUsd: 0, maxDailyUsd: o.maxDailyUsd ?? 0,
+    accountId, includeExternal: false, includePaper: false, copySells: true, maxTradeUsd: 0, maxDailyUsd: o.maxDailyUsd ?? 0, budgetUsd: o.budgetUsd ?? 0,
+    // A budget with no per-trade size: copy each buy at up to 25% of the budget, so one trade never uses it all.
+    ...(o.budgetUsd && !o.perTradeUsd ? { sizing: "fixed", fixedUsd: Math.max(1, +(o.budgetUsd / 4).toFixed(2)) } : {}),
     ...(o.perTradeUsd ? { sizing: "fixed", fixedUsd: o.perTradeUsd } : { sizing: "percent", percent: 100 }),
   });
   return { settings, note };
@@ -256,6 +272,16 @@ export async function mimicTokenTraders(userId: string, assetId: string, count: 
  * "Mimic the top 50 stock and crypto traders this week": crypto = top public Solana wallets for the window,
  * stocks = Merod traders (and their consenting outside brokers) ranked by stock P&L. Runs immediately (owner only).
  */
+/** Why no wallets came back: not connected, or what Birdeye actually said. */
+async function noWalletsReason(userId: string) {
+  const own = await one("SELECT 1 FROM user_provider_secrets WHERE user_id=$1 AND provider_id='birdeye' AND environment='production' AND status='connected'", [userId]);
+  if (!own && !(await providerUsable("birdeye", "production"))) return "Birdeye isn't connected, and it's where Merod finds top Solana wallets: add your Birdeye API key in Admin → Integrations (or Settings → Broker & API keys)";
+  const err = lastBirdeyeError;
+  if (err && /\b429\b|rate|limit|too many/i.test(err)) return `Birdeye is rate-limiting Merod right now (${err}). Try again in a minute, or upgrade the Birdeye plan for more requests`;
+  if (err && /\b40[13]\b|unauthor|forbidden|invalid.*key|api key/i.test(err)) return `Birdeye refused the API key (${err}). Check the key in Admin → Integrations; some lists need a paid Birdeye plan`;
+  return err ? `Birdeye didn't return any wallets (${err})` : "Birdeye returned no profitable wallets for this window. Try “this week” or “today”";
+}
+
 export async function mimicTop(userId: string, o: { count: number; crypto: boolean; stocks: boolean; period: GainerPeriod } & MimicOpts) {
   const n = Math.max(1, Math.min(MAX_TARGETS, o.count));
   const out: { crypto?: any; stocks?: any; merodCrypto?: any } = {};
@@ -265,8 +291,8 @@ export async function mimicTop(userId: string, o: { count: number; crypto: boole
     try {
       const { settings, note } = await mimicSettings(userId, "crypto", o);
       const wallets = (await gainersForPeriod(userId, o.period).catch(() => [] as any[])).slice(0, n);
-      out.crypto = wallets.length ? { ...(await mimicMany(userId, "wallets", true, wallets.map((w: any) => w.address), null, settings)), account: note, window: wallets[0]?.window, kind: wallets[0]?.kind }
-        : { done: 0, skipped: [], account: note, note: "No public wallets found (connect Birdeye in Admin → Integrations)" };
+      out.crypto = wallets.length ? { ...(await mimicMany(userId, "wallets", true, wallets.map((w: any) => w.address), null, settings)), account: note, window: wallets[0]?.window, kind: wallets[0]?.kind, staleAt: wallets[0]?.staleAt ?? null }
+        : { done: 0, skipped: [], account: note, note: await noWalletsReason(userId) };
       const merodCrypto = (dir?.merod ?? []).filter((t: any) => t.copyable && t.cryptoTrades > 0).sort((a: any, b: any) => b.cryptoPnl - a.cryptoPnl).slice(0, n);
       if (merodCrypto.length) out.merodCrypto = await mimicMany(userId, "merod", true, merodCrypto.map((t: any) => t.handle), { label: "Crypto only", assetClasses: ["crypto"] }, settings);
     } catch (e: any) { out.crypto = { done: 0, skipped: [], note: e.message }; }

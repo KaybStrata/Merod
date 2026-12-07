@@ -24,11 +24,11 @@ import { coinbaseFetch, krakenPrivate } from "../providers/exchanges";
  */
 
 export interface FollowSettings {
-  accountId?: string | null; sizing: "fixed" | "percent"; fixedUsd: number; percent: number; maxTradeUsd: number; maxDailyUsd: number;
+  accountId?: string | null; sizing: "fixed" | "percent"; fixedUsd: number; percent: number; maxTradeUsd: number; maxDailyUsd: number; budgetUsd?: number;
   copySells: boolean; includeExternal: boolean; includePaper: boolean;
 }
 type Follow = { id: string; follower_id: string; kind: "user" | "wallet"; leader_user_id: string | null; wallet_network: string | null; wallet_address: string | null; label: string;
-  account_id: string | null; sizing: string; fixed_usd: string; percent: string; max_trade_usd: string; max_daily_usd: string; copy_sells: boolean; include_external: boolean;
+  account_id: string | null; sizing: string; fixed_usd: string; percent: string; max_trade_usd: string; max_daily_usd: string; budget_usd?: string; copy_sells: boolean; include_external: boolean;
   include_paper: boolean; status: string; cursor: Record<string, any>; created_at: string; mode: "copy" | "watch"; scope?: MimicScope | null };
 type LeaderTrade = { ref: string; origin: "merod" | "broker" | "onchain"; venue: string; side: "buy" | "sell"; symbol?: string; assetId?: string | null; mint?: string;
   qty: number; price: number | null; at: Date; leaderPositionAfter?: number | null };
@@ -54,6 +54,7 @@ export async function createFollow(followerId: string, target: { kind: "user"; h
          sizing=EXCLUDED.sizing, fixed_usd=EXCLUDED.fixed_usd, percent=EXCLUDED.percent, max_trade_usd=EXCLUDED.max_trade_usd, max_daily_usd=EXCLUDED.max_daily_usd,
          copy_sells=EXCLUDED.copy_sells, include_external=EXCLUDED.include_external, include_paper=EXCLUDED.include_paper, account_id=EXCLUDED.account_id, scope=EXCLUDED.scope RETURNING id`,
       [followerId, leader.user_id, `@${leader.handle}`, s.accountId ?? null, s.sizing, s.fixedUsd, s.percent, s.maxTradeUsd, s.maxDailyUsd, s.copySells, s.includeExternal, s.includePaper, scope ? JSON.stringify(scope) : null]);
+    if (s.budgetUsd !== undefined) await q("UPDATE copy_follows SET budget_usd=$2 WHERE id=$1", [row!.id, s.budgetUsd ?? 0]);
     await notify(leader.user_id, "copy", "Someone is copying your trades", "A trader started copy trading you. You can turn copy trading off any time in Settings → Privacy.", "/settings?tab=privacy").catch(() => {});
     await audit({ actorType: "user", actorId: followerId, userId: followerId, action: "copy.follow", target: row!.id, data: { leader: leader.user_id } });
     return row!.id;
@@ -67,6 +68,7 @@ export async function createFollow(followerId: string, target: { kind: "user"; h
        sizing=EXCLUDED.sizing, fixed_usd=EXCLUDED.fixed_usd, percent=EXCLUDED.percent, max_trade_usd=EXCLUDED.max_trade_usd, max_daily_usd=EXCLUDED.max_daily_usd,
        copy_sells=EXCLUDED.copy_sells, account_id=EXCLUDED.account_id RETURNING id`,
     [followerId, address, `Solana ${address.slice(0, 4)}…${address.slice(-4)}`, s.accountId ?? null, s.sizing, s.fixedUsd, s.percent, s.maxTradeUsd, s.maxDailyUsd, s.copySells, mode]);
+  if (s.budgetUsd !== undefined) await q("UPDATE copy_follows SET budget_usd=$2 WHERE id=$1", [row!.id, s.budgetUsd ?? 0]);
   await audit({ actorType: "user", actorId: followerId, userId: followerId, action: "copy.follow_wallet", target: row!.id, data: { address } });
   return row!.id;
 }
@@ -81,7 +83,7 @@ export async function updateFollow(followerId: string, id: string, patch: Partia
   if (patch.accountId !== undefined) await validateAccount(followerId, patch.accountId);
   const cols: Record<string, unknown> = {
     status: patch.status, account_id: patch.accountId, sizing: patch.sizing, fixed_usd: patch.fixedUsd, percent: patch.percent, max_trade_usd: patch.maxTradeUsd,
-    max_daily_usd: patch.maxDailyUsd, copy_sells: patch.copySells, include_external: patch.includeExternal, include_paper: patch.includePaper,
+    max_daily_usd: patch.maxDailyUsd, budget_usd: patch.budgetUsd, copy_sells: patch.copySells, include_external: patch.includeExternal, include_paper: patch.includePaper,
   };
   const sets: string[] = [], vals: unknown[] = [id, followerId];
   for (const [k, v] of Object.entries(cols)) if (v !== undefined) { vals.push(v); sets.push(`${k}=$${vals.length}`); }
@@ -252,6 +254,15 @@ async function mirror(f: Follow, t: LeaderTrade) {
     if (!(notional >= 1)) return record(f, t, "skipped", scaledNote ? "Not enough cash left to copy this trade" : "Copy size is under $1", { assetId: asset.id, symbol: asset.symbol });
     const spent = await one<{ s: string }>("SELECT COALESCE(sum(copy_notional),0) AS s FROM copy_trade_events WHERE follow_id=$1 AND status IN ('copied','pending_approval') AND created_at > now() - interval '24 hours'", [f.id]);
     if (Number(f.max_daily_usd) > 0 && Number(spent?.s ?? 0) + notional > Number(f.max_daily_usd)) return record(f, t, "skipped", `Daily copy limit of $${Number(f.max_daily_usd)} reached`, { assetId: asset.id, symbol: asset.symbol });
+    // "Put $100 in each": the money in play with this trader (cost of what's still held from its copies) stays within the budget.
+    if (Number(f.budget_usd ?? 0) > 0) {
+      const used = await one<{ c: string }>(
+        `SELECT COALESCE(SUM(CASE WHEN side='buy' THEN filled_quantity*avg_fill_price ELSE -(filled_quantity*avg_fill_price - realized_pnl) END),0) AS c
+           FROM orders WHERE source='copy' AND source_ref=$1 AND status IN ('filled','partially_filled')`, [f.id]);
+      const left = Number(f.budget_usd) - Math.max(0, Number(used?.c ?? 0));
+      if (left < 1) return record(f, t, "skipped", `Budget of $${Number(f.budget_usd)} for this trader is fully in use (it frees up when copies are sold)`, { assetId: asset.id, symbol: asset.symbol });
+      if (notional > left) { notional = left; (t as any).scaledNote = `${(t as any).scaledNote ? `${(t as any).scaledNote}; ` : ""}fit to the $${left.toFixed(2)} left of this trader's $${Number(f.budget_usd)} budget`; }
+    }
     intent = { asset: { assetId: asset.id }, side: "buy", orderType: "market", notionalUsd: +notional.toFixed(2), timeInForce: "gtc" };
   } else {
     if (!f.copy_sells) return record(f, t, "skipped", "Copying sells is turned off", { assetId: asset.id, symbol: asset.symbol });
@@ -260,7 +271,15 @@ async function mirror(f: Follow, t: LeaderTrade) {
     // Sell the same fraction the leader sold when we know it; otherwise close the copied position.
     const after = t.leaderPositionAfter;
     const pct = after != null && after >= 0 ? Math.min(100, (t.qty / (t.qty + after)) * 100) : 100;
-    intent = { asset: { assetId: asset.id }, side: "sell", orderType: "market", percentOfPosition: +pct.toFixed(2), timeInForce: "gtc" };
+    // Only the coins this trader's copies bought (bots and other copies may hold the same coin in this account).
+    const mine = await one<{ q: string }>(
+      `SELECT COALESCE(SUM(CASE WHEN side='buy' THEN filled_quantity ELSE -filled_quantity END),0) AS q
+         FROM orders WHERE source='copy' AND source_ref=$1 AND asset_id=$2 AND account_id=$3 AND status IN ('filled','partially_filled')`, [f.id, asset.id, account.id]);
+    const held = Math.min(Number(mine?.q ?? 0), Number(pos?.q ?? 0));
+    if (!(held > 0)) return record(f, t, "skipped", `This trader's copies don't hold any ${asset.symbol} (other holdings are left alone)`, { assetId: asset.id, symbol: asset.symbol });
+    const qty = +(held * pct / 100).toPrecision(12);
+    notional = qty * px;
+    intent = { asset: { assetId: asset.id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc" };
   }
   try {
     const { order } = await place({ ...intent, accountId: account.id }, {

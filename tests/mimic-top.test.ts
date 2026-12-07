@@ -21,12 +21,15 @@ test("prompt box: 'mimic the top 50 stock and crypto traders this week' runs rig
 });
 
 test("prompt parser: counts, markets, window, real money and $ per trade", () => {
-  assert.deepEqual(parseMimicTop("mimic the top 50 stock and crypto traders this week"), { count: 50, crypto: true, stocks: true, period: "7d", live: false, perTradeUsd: null, maxDailyUsd: null });
+  assert.deepEqual(parseMimicTop("mimic the top 50 stock and crypto traders this week"), { count: 50, crypto: true, stocks: true, period: "7d", live: false, perTradeUsd: null, maxDailyUsd: null, budgetUsd: null });
   const r = parseMimicTop("mimic top 10 wallets today with real money, $20 each")!;
   assert.equal(r.count, 10); assert.equal(r.live, true); assert.equal(r.perTradeUsd, 20); assert.equal(r.period, "today"); assert.equal(r.stocks, false);
   assert.equal(parseMimicTop("mimic the top ROI earner for Solana meme coins this week"), null, "single-trader requests keep the existing flow");
   assert.equal(parseMimicTop("buy 50 SOL"), null);
   assert.equal(parseMimicTop("mimic the top 500 traders")!.count, 500, "any amount");
+  const u = parseMimicTop("copy the top 5 earning/profitable wallets, put 100$ in each")!;
+  assert.deepEqual([u.count, u.crypto, u.stocks, u.budgetUsd, u.perTradeUsd], [5, true, false, 100, null], "“put 100$ in each” = a $100 budget per wallet");
+  assert.equal(parseMimicTop("mimic top 3 wallets, $50 per wallet")!.budgetUsd, 50);
 });
 
 test("mimicTop: paper stock mimics are created with a stocks-only scope; real money without a broker fails softly", async () => {

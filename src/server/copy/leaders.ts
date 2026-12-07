@@ -72,7 +72,7 @@ export async function topRoiLeaders(followerId: string, req: MimicRequest, limit
  * Many traders at once (a number or plural "traders/wallets" is required, so single-trader requests still go to
  * parseMimicRequest). Markets default to both; paper unless "real money"/"live" is said.
  */
-export function parseMimicTop(raw: string): { count: number; crypto: boolean; stocks: boolean; period: "today" | "24h" | "7d"; live: boolean; perTradeUsd: number | null; maxDailyUsd: number | null } | null {
+export function parseMimicTop(raw: string): { count: number; crypto: boolean; stocks: boolean; period: "today" | "24h" | "7d"; live: boolean; perTradeUsd: number | null; maxDailyUsd: number | null; budgetUsd: number | null } | null {
   const t = raw.toLowerCase();
   if (!/\b(mimic|copy|mirror)\b/.test(t)) return null;
   const num = t.match(/\btop\s+(\d{1,3})\b/) ?? t.match(/\b(\d{1,3})\s+(?:best|top|most profitable|biggest)?\s*(?:stock|crypto|coin|meme|solana|wallet|trader|earner|gainer)/);
@@ -82,7 +82,14 @@ export function parseMimicTop(raw: string): { count: number; crypto: boolean; st
   const count = Math.max(1, Math.min(100_000, num ? Number(num[1]) : 10));
   const stocks = /\bstocks?\b|\bequit/.test(t), crypto = /\bcrypto|coins?\b|meme|solana|\bsol\b|wallets?\b|tokens?\b/.test(t);
   const period = /\btoday\b|\b24 ?h|\bday\b/.test(t) ? (/\btoday\b/.test(t) ? "today" : "24h") : "7d";
-  const each = t.match(/\$\s?(\d+(?:\.\d+)?)\s*(?:each|per trade|a trade|per buy)/);
-  const daily = t.match(/\$\s?(\d+(?:\.\d+)?)\s*(?:a|per)\s*day/);
-  return { count, crypto: crypto || !stocks, stocks: stocks || !crypto, period, live: /\breal money\b|\blive\b|\breal\b/.test(t), perTradeUsd: each ? Number(each[1]) : null, maxDailyUsd: daily ? Number(daily[1]) : null };
+  // "$100" or "100$" / "100 dollars".
+  const AMT = String.raw`(?:\$\s?(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s?(?:\$|usd|dollars?))`;
+  const amt = (m: RegExpMatchArray | null) => (m ? Number(m[1] ?? m[2]) : null);
+  const budget0 = amt(t.match(new RegExp(`${AMT}\\s*(?:(?:in|into|on|for|to)\\s+each|per\\s+(?:wallet|trader|account|one))`)))
+    ?? (/\bput\b/.test(t) ? amt(t.match(new RegExp(`put\\s+${AMT}`))) : null);
+  const each = budget0 != null ? null : amt(t.match(new RegExp(`${AMT}\\s*(?:per trade|a trade|per buy|each)`)));
+  const daily = amt(t.match(new RegExp(`${AMT}\\s*(?:a|per)\\s*day`)));
+  // "put $100 in each", "$100 into each wallet", "$100 per wallet/trader", "$100 for each": a budget per copied trader.
+  const budget = budget0;
+  return { count, crypto: crypto || !stocks, stocks: stocks || !crypto, period, live: /\breal money\b|\blive\b|\breal\b/.test(t), perTradeUsd: each, maxDailyUsd: daily, budgetUsd: budget };
 }

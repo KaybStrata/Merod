@@ -500,12 +500,12 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       const { mimicTop } = await import("../copy/directory");
       const r = await mimicTop(userId, bulk);
       const lines: string[] = [];
-      if (r.crypto) lines.push(`Crypto wallets: ${r.crypto.done} now mimicked${r.crypto.window ? ` (top ${bulk.count} by ${r.crypto.kind === "pnl" ? "PnL" : "net flow"}, ${r.crypto.window})` : ""}${r.crypto.note ? `. ${r.crypto.note}` : ""}`);
+      if (r.crypto) lines.push(`Crypto wallets: ${r.crypto.done} now mimicked${r.crypto.window ? ` (top ${bulk.count} by ${r.crypto.kind === "pnl" ? "PnL" : "net flow"}, ${r.crypto.window}${r.crypto.staleAt ? `; Birdeye is busy, so this is its list from ${new Date(r.crypto.staleAt).toUTCString().slice(5, 22)} UTC` : ""})` : ""}${r.crypto.note ? `. ${r.crypto.note}` : ""}`);
       if (r.merodCrypto?.done) lines.push(`Merod crypto traders: ${r.merodCrypto.done}`);
       if (r.stocks) lines.push(`Stock traders: ${r.stocks.done} now mimicked${r.stocks.note ? `. ${r.stocks.note}` : ""}`);
       const skipped = [r.crypto?.skipped, r.merodCrypto?.skipped, r.stocks?.skipped].flat().filter(Boolean);
       const acct = r.crypto?.account ?? r.stocks?.account ?? (bulk.live ? "real money" : "paper");
-      return reply(`Done. ${lines.join(". ")}.\nAccount: ${acct}. Sizing: ${bulk.perTradeUsd ? `$${bulk.perTradeUsd} per trade` : "same size as each trader"}, ${bulk.maxDailyUsd ? `$${bulk.maxDailyUsd}/day cap each` : "no spending cap"}.${skipped.length ? `\nSkipped ${skipped.length} (e.g. ${skipped[0]}).` : ""}\nOnly public Solana wallets and Merod traders who allow copying can be mimicked: trades at outside brokers and exchanges aren't public. Pause any of them in Mimic trading.`, null, "info", null);
+      return reply(`Done. ${lines.join(". ")}.\nAccount: ${acct}. Sizing: ${bulk.budgetUsd ? `$${bulk.budgetUsd} budget per trader (each copied buy up to $${bulk.perTradeUsd ?? +(bulk.budgetUsd / 4).toFixed(2)}; money frees up as copies sell)` : bulk.perTradeUsd ? `$${bulk.perTradeUsd} per trade` : "same size as each trader"}${bulk.maxDailyUsd ? `, $${bulk.maxDailyUsd}/day cap each` : bulk.budgetUsd ? "" : ", no spending cap"}.${skipped.length ? `\nSkipped ${skipped.length} (e.g. ${skipped[0]}).` : ""}\nOnly public Solana wallets and Merod traders who allow copying can be mimicked: trades at outside brokers and exchanges aren't public. Pause any of them in Mimic trading.`, null, "info", null);
     } catch (e: any) { return reply(`Couldn't start the mimics: ${e.message}`, null, "info", null); }
   }
   // "Mimic the top ROI earner for Solana meme coins this week" → find the trader, propose a mimic bot (owner only).
