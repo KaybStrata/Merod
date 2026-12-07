@@ -292,13 +292,21 @@ async function mirror(f: Follow, t: LeaderTrade) {
     const leaderNotional = t.qty * px;
     notional = f.sizing === "fixed" ? Number(f.fixed_usd) : leaderNotional * Number(f.percent) / 100;
     if (Number(f.max_trade_usd) > 0) notional = Math.min(notional, Number(f.max_trade_usd)); // 0 = no limit
-    // "Same size as the wallet" can be far more than you hold (top wallets trade $10k–$1M). Rather than failing, a copy that
-    // doesn't fit is scaled to 10% of the cash available in the account, and the event says so.
+    // "Same size as the wallet" can be far more than you hold (top wallets trade $10k–$1M). Copies are capped so Mimic can
+    // never drain the account: each copy is at most $100 (or the wallet's max per trade / budget), never more than 2% of
+    // your cash, and all mimics together keep at most 25% of the account's value in play.
     let scaledNote: string | null = null;
-    if (f.sizing !== "fixed") {
-      const cash = Number((await one<any>("SELECT cash_balance FROM trading_accounts WHERE id=$1", [account.id]))?.cash_balance ?? 0);
-      if (notional > cash * 0.98) { const was = notional; notional = Math.max(0, cash * 0.1); scaledNote = `Scaled down: the wallet traded $${was.toFixed(0)}; copied $${notional.toFixed(2)} (10% of your $${cash.toFixed(0)} cash)`; }
-    }
+    const cash = Number((await one<any>("SELECT cash_balance FROM trading_accounts WHERE id=$1", [account.id]))?.cash_balance ?? 0);
+    const was = notional;
+    const perCopy = Number(f.max_trade_usd) > 0 ? Number(f.max_trade_usd) : f.sizing === "fixed" ? notional : Number(f.budget_usd ?? 0) > 0 ? Number(f.budget_usd) / 4 : 100;
+    notional = Math.min(notional, perCopy, Math.max(0, cash * 0.02));
+    const mimicInPlay = Number((await one<any>(`SELECT COALESCE(SUM(CASE WHEN side='buy' THEN filled_quantity*avg_fill_price ELSE -(filled_quantity*avg_fill_price - realized_pnl) END),0) AS c
+        FROM orders WHERE user_id=$1 AND account_id=$2 AND source='copy' AND status IN ('filled','partially_filled')`, [f.follower_id, account.id]))?.c ?? 0);
+    const held = Number((await one<any>("SELECT COALESCE(SUM(p.quantity * a.last_price),0) AS v FROM positions p JOIN assets a ON a.id=p.asset_id WHERE p.account_id=$1 AND p.quantity > 0", [account.id]))?.v ?? 0);
+    const mimicRoom = (cash + held) * 0.25 - Math.max(0, mimicInPlay);
+    if (mimicRoom < 1) return record(f, t, "skipped", `Mimic limit: copies already hold $${Math.round(mimicInPlay).toLocaleString()} (25% of your account); new copies wait until some are sold`, { assetId: asset.id, symbol: asset.symbol });
+    notional = Math.min(notional, mimicRoom);
+    if (notional < was - 0.005) scaledNote = `Scaled down: the wallet traded $${was.toFixed(0)}; copied $${notional.toFixed(2)} (Mimic caps each copy so it can't use up your cash)`;
     // Also fit your own max-order limit (0 = no limit) instead of being refused by it.
     const lim = Number((await one<any>("SELECT max_order_usd FROM risk_settings WHERE user_id=$1", [f.follower_id]))?.max_order_usd ?? 0);
     if (lim > 0 && notional > lim) { scaledNote = `${scaledNote ? `${scaledNote}; ` : ""}capped at your $${lim} max order`; notional = lim; }

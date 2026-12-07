@@ -36,8 +36,7 @@ test("mimic a public wallet: a coin Merod hasn't listed is added from DEX Screen
     assert.ok(ev, "an event was recorded");
     assert.equal(ev.status, "copied", `${ev.status}: ${ev.reason}`);
     assert.match(ev.reason ?? "", /Scaled down: the wallet traded \$500000/);
-    assert.match(ev.reason ?? "", /capped at your \$1000 max order/, "and fits the account's max-order limit");
-    assert.equal(Number(ev.copy_notional), 1000);
+    assert.equal(Number(ev.copy_notional), 100, "a whale-size copy is capped at $100, so Mimic can never drain the account");
   } finally {
     globalThis.fetch = real;
     if (prevKey === undefined) delete process.env.HELIUS_API_KEY; else process.env.HELIUS_API_KEY = prevKey;
