@@ -331,6 +331,12 @@ async function mirror(f: Follow, t: LeaderTrade) {
     if (!(held > 0)) return record(f, t, "skipped", `This trader's copies don't hold any ${asset.symbol} (other holdings are left alone)`, { assetId: asset.id, symbol: asset.symbol });
     const qty = +(held * pct / 100).toPrecision(12);
     notional = qty * px;
+    const avg = Number((await one<any>("SELECT avg_cost FROM positions WHERE account_id=$1 AND asset_id=$2", [account.id, asset.id]))?.avg_cost ?? 0);
+    if (avg > 0) {
+      const { heldForProfit } = await import("../engine/profit-guard");
+      const why = await heldForProfit(f.follower_id, px, avg, String(asset.symbol), { source: "copy", ref: f.id }).catch(() => null);
+      if (why) return record(f, t, "waiting_profit", `${why} Merod keeps checking and sells it then (for up to 7 days).`, { assetId: asset.id, symbol: asset.symbol });
+    }
     intent = { asset: { assetId: asset.id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc" };
   }
   try {
@@ -341,7 +347,7 @@ async function mirror(f: Follow, t: LeaderTrade) {
       userConfirmed: account.kind === "paper",
     } as any);
     const status = order.status === "filled" || order.status === "submitted" || order.status === "partially_filled" ? "copied"
-      : order.status === "pending_approval" ? "pending_approval" : "failed";
+      : order.status === "pending_approval" ? "pending_approval" : t.side === "sell" && /only selling in profit/i.test(String(order.status_reason ?? "")) ? "waiting_profit" : "failed";
     await record(f, t, status, status === "copied" ? ((t as any).scaledNote ?? null) : order.status_reason ?? order.status, { assetId: asset.id, symbol: asset.symbol, orderId: order.id, notional: notional ?? Number(order.notional_usd ?? 0) });
     await publish(`user:${f.follower_id}`, "copy", { followId: f.id, symbol: asset.symbol, side: t.side, status });
     if (status !== "failed") await notify(f.follower_id, "copy", `Copied ${f.label}: ${t.side === "buy" ? "bought" : "sold"} ${asset.symbol}`, status === "pending_approval" ? "Waiting for your approval in Portfolio → Orders." : `From their ${t.venue} trade.`, "/copy").catch(() => {});
@@ -365,6 +371,37 @@ export function assetInScope(a: { symbol: string; asset_class: string; venue: st
   return true;
 }
 
+/** Copied sells waiting for your profit rule: sell each one as soon as it's in profit (checked every round, for 7 days). */
+export async function retryWaitingCopySells() {
+  const rows = await q<any>(
+    `SELECT e.id AS event_id, e.leader_ref, e.asset_id, f.id, f.follower_id, f.account_id, f.label, a.symbol, a.last_price
+       FROM copy_trade_events e JOIN copy_follows f ON f.id=e.follow_id JOIN assets a ON a.id=e.asset_id
+      WHERE e.status='waiting_profit' AND e.created_at > now() - interval '7 days' AND f.status='active' ORDER BY e.created_at LIMIT 30`).catch(() => []);
+  let sold = 0;
+  for (const r of rows) {
+    try {
+      const account = r.account_id ? await one<any>("SELECT id, kind FROM trading_accounts WHERE id=$1 AND status='active'", [r.account_id])
+        : await one<any>("SELECT id, kind FROM trading_accounts WHERE user_id=$1 AND kind='paper' ORDER BY created_at LIMIT 1", [r.follower_id]);
+      if (!account) continue;
+      const mine = await one<{ q: string }>(`SELECT COALESCE(SUM(CASE WHEN side='buy' THEN filled_quantity ELSE -filled_quantity END),0) AS q FROM orders
+        WHERE source='copy' AND source_ref=$1 AND asset_id=$2 AND account_id=$3 AND status IN ('filled','partially_filled')`, [r.id, r.asset_id, account.id]);
+      const pos = await one<any>("SELECT quantity, avg_cost FROM positions WHERE account_id=$1 AND asset_id=$2", [account.id, r.asset_id]);
+      const qty = Math.min(Number(mine?.q ?? 0), Number(pos?.quantity ?? 0));
+      if (!(qty > 0)) { await q("UPDATE copy_trade_events SET status='skipped', reason='Nothing left to sell: these coins were already sold' WHERE id=$1", [r.event_id]); continue; }
+      const { heldForProfit } = await import("../engine/profit-guard");
+      if (await heldForProfit(r.follower_id, Number(r.last_price), Number(pos.avg_cost), String(r.symbol), { source: "copy", ref: r.id }).catch(() => "x")) continue; // still not in profit
+      const { order } = await place({ asset: { assetId: r.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: account.id } as any, {
+        userId: r.follower_id, source: "copy", sourceRef: r.id, idempotencyKey: `copy:${r.id}:${r.leader_ref}:profit`, actor: { type: "system", id: "copy-trading" }, userConfirmed: account.kind === "paper" } as any);
+      if (["filled", "submitted", "partially_filled"].includes(order.status)) {
+        sold++;
+        await q("UPDATE copy_trade_events SET status='copied', follower_order_id=$2, copy_notional=$3, reason='Sold once it was in profit (your profit-only rule)' WHERE id=$1", [r.event_id, order.id, Number(order.notional_usd ?? 0)]);
+        await notify(r.follower_id, "copy", `Mimic sold ${r.symbol} in profit`, `${r.label}'s earlier sale, copied once it was above your cost.`, "/mimic").catch(() => {});
+      }
+    } catch { /* try again next round */ }
+  }
+  return sold;
+}
+
 export async function processCopyTrading() {
   const follows = await q<Follow>(
     `SELECT f.* FROM copy_follows f LEFT JOIN user_profiles p ON p.user_id=f.leader_user_id JOIN users fu ON fu.id=f.follower_id AND fu.role='super_admin'
@@ -376,6 +413,7 @@ export async function processCopyTrading() {
               ELSE interval '2 minutes' END)
       ORDER BY f.last_checked_at NULLS FIRST LIMIT 20`);
   let copied = 0;
+  await retryWaitingCopySells().catch(() => 0);
   for (const f of follows) {
     await q("UPDATE copy_follows SET last_checked_at=now() WHERE id=$1", [f.id]);
     // Only trades after the follow started (never back-copy history); look back at most 1 day after downtime.

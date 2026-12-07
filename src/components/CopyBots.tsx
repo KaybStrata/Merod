@@ -199,6 +199,7 @@ export function CopyBotsPanel({ compact = false, variant = "mimic" }: { compact?
                       <td>{e.status === "copied" ? <span className="flex items-center gap-1 text-up"><CheckCircle2 className="size-3.5" /> Copied</span>
                         : e.status === "pending_approval" ? <Link href="/portfolio?tab=orders" className="flex items-center gap-1 text-warn"><Clock className="size-3.5" /> Needs approval</Link>
                         : e.status === "watched" ? <span className="text-muted">Followed (not traded)</span>
+                        : e.status === "waiting_profit" ? <span className="flex items-center gap-1 text-warn" title={e.reason ?? ""}><Clock className="size-3.5" /> Waiting for profit: sells once it&apos;s above your cost</span>
                         : <span className={cx("flex items-center gap-1", e.status === "failed" ? "text-down" : "text-muted")} title={e.reason ?? ""}><XCircle className="size-3.5" /> {e.status === "failed" ? "Failed" : "Skipped"}: {e.reason}</span>}</td>
                     </tr>
                   ))}

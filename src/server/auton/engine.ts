@@ -60,9 +60,12 @@ async function remember(userId: string, kind: string, ref: string, label: string
 const money = (n: number) => `$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
 /** Goal text → which part of the market Auton hunts in. */
+import { NOT_TICKERS } from "../link-learn";
 export function goalFilter(goals: string) {
   const g = goals.toLowerCase();
-  const syms = [...new Set((goals.match(/\b[A-Z]{2,6}\b/g) ?? []).filter((s) => !/^(USD|AND|THE|FOR|ALL|BUY|SELL|BOT|BOTS|AI|PNL|ETF)$/.test(s)))];
+  // Coins named in your goals. Video/article titles Tomo added ("Learned from …") aren't coin lists: "ZERO", "BEST" there are words.
+  const named = goals.split("\n").map((l) => l.replace(/^Learned from .*?(?= — focus on | — use |$)/, "")).join(" ");
+  const syms = [...new Set((named.match(/\b[A-Z]{2,6}\b/g) ?? []).filter((s) => !/^(USD|AND|THE|FOR|ALL|BUY|SELL|BOT|BOTS|AI|PNL|ETF)$/.test(s) && !NOT_TICKERS.has(s)))];
   return {
     stocks: /\b(stocks?|equit|shares|nasdaq|s&p|nyse)\b/.test(g) && !/\b(crypto|coins?|tokens?)\b/.test(g),
     crypto: /\b(crypto|coins?|tokens?|solana|meme|eth|btc)\b/.test(g) && !/\bstocks?\b/.test(g),

@@ -35,7 +35,7 @@ export function MimicLiveTrades() {
                   ? <span className={cx("num", e.side === "sell" ? (pnl > 0 ? "text-up" : pnl < 0 ? "text-down" : "text-muted") : "text-text")}>
                       you {e.side === "sell" ? "sold" : "bought"}{e.copy_notional ? ` ${usd(Number(e.copy_notional))}` : ""} @ {px(e.your_price)}{e.side === "sell" ? ` · ${pnl >= 0 ? "+" : ""}${usd(pnl)}` : ""}
                     </span>
-                  : <span className={e.status === "failed" ? "text-down" : "text-muted"} title={e.reason ?? ""}>{e.status === "pending_approval" ? "waiting for approval" : e.status}{e.reason ? `: ${String(e.reason).slice(0, 70)}` : ""}</span>}
+                  : <span className={e.status === "failed" ? "text-down" : "text-muted"} title={e.reason ?? ""}>{e.status === "pending_approval" ? "waiting for approval" : e.status === "waiting_profit" ? "⏳ waiting for profit (sells once above your cost)" : e.status}{e.reason ? `: ${String(e.reason).slice(0, 70)}` : ""}</span>}
               </li>
             );
           })}

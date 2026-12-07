@@ -1,6 +1,6 @@
 import "@/lib/server-only-shim";
 import { q } from "./db";
-import { lessonEdits, planText } from "./link-learn";
+import { lessonEdits, planText, NOT_TICKERS } from "./link-learn";
 import { fmtEdit } from "./ai/bulk-edit";
 
 /**
@@ -32,7 +32,8 @@ export async function tomoLibrary(userId: string, opts: { limit?: number } = {})
     const usable = m.active && m.status !== "error" && rules.length > 0;
 
     const taughtTo: { label: string; detail?: string }[] = [];
-    if (t) taughtTo.push({ label: `${t.n} bot${t.n === 1 ? "" : "s"}`, detail: `${(t.names ?? []).filter(Boolean).join(", ")}${t.n > 4 ? ` +${t.n - 4} more` : ""}${t.running < t.n ? ` · ${t.running} running` : ""}` });
+    if (t && !rules.length) taughtTo.push({ label: `${t.n} bots linked`, detail: "nothing to apply yet: no rules were found in it" });
+    else if (t) taughtTo.push({ label: `${t.n} bot${t.n === 1 ? "" : "s"}`, detail: `${(t.names ?? []).filter(Boolean).join(", ")}${t.n > 4 ? ` +${t.n - 4} more` : ""}${t.running < t.n ? ` · ${t.running} running` : ""}` });
     if (ap.agents) taughtTo.push({ label: `${ap.agents} AI bot${ap.agents === 1 ? "" : "s"}` });
     if (toAuton) taughtTo.push({ label: "Auton", detail: "uses it as a goal and lesson" });
     if (skill) taughtTo.push({ label: "Skill", detail: skill });
@@ -40,7 +41,7 @@ export async function tomoLibrary(userId: string, opts: { limit?: number } = {})
     if (m.active && m.status !== "error") taughtTo.push({ label: "Every AI", detail: "Tomo, ChatGPT, Claude, Auton read it when they answer and trade" });
 
     const edits = lessonEdits(rules);
-    const syms: string[] = (ap.symbols ?? m.symbols ?? []).slice(0, 8);
+    const syms: string[] = (ap.symbols ?? m.symbols ?? []).filter((x: string) => !NOT_TICKERS.has(String(x).toUpperCase())).slice(0, 8);
     const forward: string[] = [];
     if (!m.active) forward.push("Switched off: nothing uses it until you turn it back on.");
     else if (m.status === "error") forward.push(`Couldn't be read${m.status_detail ? ` (${String(m.status_detail).slice(0, 140)})` : ""}, so nothing uses it. Re-send the link or paste the text.`);

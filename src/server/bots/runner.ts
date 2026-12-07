@@ -137,6 +137,17 @@ async function tickBot(b: any) {
     const { decision, state: next } = strat.decide(obs, assetState, b.params);
     const put = (s: any) => { state = multi ? { ...state, [assetId]: s } : s; };
     put(next);
+    // Several bots and Mimic share one account: the coins this bot "holds" may already have been sold by another seller.
+    // Sell only what's really there; with nothing left, start a fresh cycle instead of sending a sale that gets rejected.
+    if (decision.action === "sell") {
+      const have = Number(pos?.quantity ?? 0);
+      if (have <= 1e-12) {
+        if (swing) put({ ...assetState, phase: "waiting_dip", ref: obs.price, pendingOrderId: null, waitNote: undefined });
+        await log(b.id, "control", `${a.symbol}: nothing left to sell — those coins were already sold by another bot, Mimic or a correction — so it starts a fresh cycle (no order sent)`);
+        continue;
+      }
+      if (Number((decision as any).quantity ?? 0) > have) (decision as any).quantity = have;
+    }
     // Each line is about one coin: its symbol, live price and move (since the bot bought it, else over 24h) travel as data,
     // so the Activity feed can headline the coin instead of repeating the bot's name.
     const held = obs.positionQty > 0 && obs.avgCost ? obs.avgCost : null;

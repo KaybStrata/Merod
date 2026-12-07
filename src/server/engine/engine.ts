@@ -285,7 +285,8 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
       add("funds", true, `Not enough cash for the full order: buying $${notional.toFixed(2)} (all that's available) instead`);
     } else add("funds", !known || avail >= need, known ? `Need $${need.toFixed(2)}, available $${avail.toFixed(2)}${held > 0 ? ` (after $${held.toFixed(2)} reserved by open orders)` : ""}` : "Balance verified by provider at execution");
   } else {
-    if (free && simulated && (pos?.quantity ?? 0) > 1e-12 && (pos?.quantity ?? 0) + 1e-12 < quantity) {
+    // Paper: selling more than is held sells what's held (bots and Mimic share one account), instead of rejecting.
+    if ((free || isPaper) && simulated && (pos?.quantity ?? 0) > 1e-12 && (pos?.quantity ?? 0) + 1e-12 < quantity) {
       quantity = Number(pos!.quantity); notional = quantity * ref;
       if (quote && ref > 0) quote = await paperAdapter.quote(adapterContext("paper", "production"), { asset, side: intent.side, quantity, notionalUsd: undefined, refPrice: ref, slippageBps: Math.max(slippageBps, 5000), account });
       if (quote) { quantity = quote.quantity; notional = quote.notionalUsd; }
