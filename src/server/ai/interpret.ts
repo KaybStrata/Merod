@@ -34,7 +34,7 @@ export type PlanCard =
   | { type: "order"; intent: OrderIntent; plan: any }
   | { type: "bot"; config: BotConfig; strategyName: string; assetLabel: string }
   | { type: "alert"; created: { symbol: string; direction: string; price: number } }
-  | { type: "confirm_action"; action: "cancel_all_orders" | "resume_all_bots"; detail: string }
+  | { type: "confirm_action"; action: "cancel_all_orders" | "resume_all_bots" | "mimic_top"; detail: string; payload?: any }
   | { type: "executed"; detail: string; orderId?: string; status?: string }
   | { type: "research"; text: string }
   | { type: "jump_in"; plan: any; sessionId?: string }
@@ -200,6 +200,15 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       [userId, convId, message, card ? JSON.stringify(card) : null, status]);
     return { conversationId: convId!, message: row, userMessageId: um!.id, fallbackReason: null, provider: "merod", model: "deterministic" };
   };
+  // "Review before anything runs" on/off from Talk.
+  const rv = text.toLowerCase().match(/^(?:please\s+)?(?:turn|switch|set)\s+(on|off)\s+(?:the\s+)?review(?:\s+(?:first|mode|before.*))?[.!]*$|^(?:please\s+)?(?:turn|switch|set)\s+(?:the\s+)?review(?:\s+(?:first|mode|before.*?))?\s+(on|off)[.!]*$/);
+  if (rv && !input.part) {
+    const on = (rv[1] ?? rv[2]) === "on";
+    await q("UPDATE risk_settings SET review_first=$2 WHERE user_id=$1", [userId, on]);
+    return early(on ? "Review is ON: trades, new mimics and fleets you start here show a review card first (Approve / Edit / Decline). Your bots' own trades afterwards keep running on their own."
+      : "Review is OFF: trades and mimics you ask for run right away (risk checks still apply). Say “turn review on” to bring the review cards back.", { type: "executed", detail: `Review ${on ? "on" : "off"}` } as any, "executed", null);
+  }
+  const reviewFirst = !!(await one<any>("SELECT review_first FROM risk_settings WHERE user_id=$1", [userId]).catch(() => null))?.review_first;
   // Mimic in Talk: "how are my mimics doing", "pause mimic 9936", "set mimic budget to $100".
   if (!input.part) {
     const { mimicTalk } = await import("../copy/talk");
@@ -475,7 +484,7 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       const role = (await one<{ role: string }>("SELECT role FROM users WHERE id=$1", [userId]))?.role;
       const draft = await planFleet(text);
       // With automation set to run on its own: Supervised (level 4) trading agents execute automatically (level 5), and the fleet starts right away.
-      const auto = perms?.mode !== "manual";
+      const auto = perms?.mode !== "manual" && !reviewFirst;
       if (auto) for (const ag of draft.agents) if (ag.autonomy === 4) ag.autonomy = 5;
       const fleet: any = await createFleet(userId, draft as any, { isOwner: role === "super_admin" });
       const id = fleet?.fleet?.id ?? fleet?.id;
@@ -502,6 +511,12 @@ export async function handlePrompt(userId: string, input: PromptInput) {
   if (bulk) {
     const role = (await one<{ role: string }>("SELECT role FROM users WHERE id=$1", [userId]))?.role;
     if (role !== "super_admin") return reply("Mimic trading is only available on the platform owner's account.", null, "info", null);
+    if (reviewFirst) {
+      const what = `${bulk.crypto && bulk.stocks ? "the top" : bulk.crypto ? "the top crypto wallets:" : "the top stock traders:"} ${bulk.count} by profit (${bulk.period === "7d" ? "this week" : bulk.period === "today" ? "today" : "last 24h"})`;
+      const size = bulk.budgetUsd ? `$${bulk.budgetUsd} budget per wallet (each copied buy up to $${bulk.perTradeUsd ?? +(bulk.budgetUsd / 4).toFixed(2)})` : bulk.perTradeUsd ? `$${bulk.perTradeUsd} per copied buy` : "same size as each trader";
+      return reply(`Review before it starts: mimic ${what}.\n• Sizing: ${size}${bulk.maxDailyUsd ? `, $${bulk.maxDailyUsd}/day cap each` : ""}\n• Account: ${bulk.live ? "real money" : "paper"}\n• Copies their buys and sells (only what each copy bought is sold)\nApprove to start, Edit to change, or Decline.`,
+        { type: "confirm_action", action: "mimic_top", detail: `Mimic ${what} · ${size} · ${bulk.live ? "real money" : "paper"}`, payload: bulk }, "needs_approval", null);
+    }
     try {
       const { mimicTop } = await import("../copy/directory");
       const r = await mimicTop(userId, bulk);
@@ -622,6 +637,7 @@ export async function handlePrompt(userId: string, input: PromptInput) {
         plan.decisionReason = `Auto-training: prompt orders above $${learned.max_prompt_order_usd} need your approval`;
       }
       if (trainingNotes.length) plan.risks = [...trainingNotes, ...plan.risks];
+      if (plan.decision === "execute" && reviewFirst) { plan.decision = "pending_approval"; plan.decisionReason = "Review first is on: approve, edit or decline below"; }
       if (plan.decision === "execute") {
         const { order } = await place(intent, ctx);
         return reply(`${assumed}${ins.summary} — ${order.status === "filled" ? "executed" : order.status}. ${plan.decisionReason}.`, { type: "executed", detail: plan.decisionReason, orderId: order.id, status: order.status }, "executed");
@@ -796,7 +812,7 @@ const MODO_HELP = `Tomo (Merod's built-in rules) didn't recognise that as a comm
 • Rules & schedules: "create a skill: always use a 5% stop loss" · "every day at 9am buy $20 of BTC"`;
 
 /** Human approval of an assistant plan card. Runs through the engine with userConfirmed=true. */
-export async function approvePlan(userId: string, messageId: string, overrides?: { config?: Partial<BotConfig>; mimic?: { percent?: number; maxDailyUsd?: number }; intent?: Record<string, unknown> }) {
+export async function approvePlan(userId: string, messageId: string, overrides?: { config?: Partial<BotConfig>; mimic?: { percent?: number; maxDailyUsd?: number }; intent?: Record<string, unknown>; mimicTop?: { count?: number | string; budgetUsd?: number | string; perTradeUsd?: number | string } }) {
   const m = await one<any>("SELECT * FROM trading_prompts WHERE id=$1 AND user_id=$2 AND role='assistant'", [messageId, userId]);
   if (!m?.plan) throw new HttpError(404, "Plan not found");
   if (m.status !== "needs_approval") throw new HttpError(409, `This plan is already ${m.status}`);
@@ -824,6 +840,15 @@ export async function approvePlan(userId: string, messageId: string, overrides?:
       { accountId: null, sizing: "percent", fixedUsd: 50, percent: pct, maxTradeUsd: 0, maxDailyUsd: daily, copySells: true, includeExternal: true, includePaper: true },
       "copy", card.scope.label === "all markets" ? null : card.scope);
     result = { followId, handle: card.handle };
+  } else if (card.type === "confirm_action" && card.action === "mimic_top") {
+    if ((await one<{ role: string }>("SELECT role FROM users WHERE id=$1", [userId]))?.role !== "super_admin") throw new HttpError(403, "Mimic trading is only available on the platform owner's account");
+    const e: any = overrides?.mimicTop ?? {};
+    const num = (v: any) => (v === "" || v == null ? undefined : Number(v));
+    const bulk = { ...card.payload, ...(num(e.count) ? { count: Math.max(1, Math.min(100, num(e.count)!)) } : {}),
+      ...(e.budgetUsd !== undefined ? { budgetUsd: num(e.budgetUsd) || null } : {}), ...(e.perTradeUsd !== undefined ? { perTradeUsd: num(e.perTradeUsd) || null } : {}) };
+    const { mimicTop } = await import("../copy/directory");
+    const r = await mimicTop(userId, bulk);
+    result = { crypto: r.crypto?.done ?? 0, stocks: r.stocks?.done ?? 0, merodCrypto: r.merodCrypto?.done ?? 0, note: r.crypto?.note ?? r.stocks?.note ?? null, count: bulk.count, budgetUsd: bulk.budgetUsd ?? null };
   } else if (card.type === "confirm_action") {
     result = card.action === "cancel_all_orders" ? { cancelled: (await cancelAll(userId)).length } : { resumed: await resumeAllBots(userId) };
   } else if (card.type === "app_action") {

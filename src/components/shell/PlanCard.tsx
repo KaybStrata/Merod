@@ -106,9 +106,9 @@ export function PlanCard({ message, onDone, onChip }: { message: any; onDone?: (
         {actionable ? (
           <div className="mt-2 flex gap-2">
             <Button size="sm" variant="primary" loading={busy === "approve"} onClick={applyAll}>Approve</Button>
-            <Button size="sm" variant="ghost" loading={busy === "dismiss"} onClick={dismiss}>Dismiss</Button>
+            <Button size="sm" variant="ghost" loading={busy === "dismiss"} onClick={dismiss}>Decline</Button>
           </div>
-        ) : <div className="mt-2 text-xs text-muted">{status === "approved" ? "✓ Applied" : status === "dismissed" ? "Dismissed" : status}</div>}
+        ) : <div className="mt-2 text-xs text-muted">{status === "approved" ? "✓ Applied" : status === "dismissed" ? "Declined" : status}</div>}
       </div>
     );
   }
@@ -269,6 +269,16 @@ export function PlanCard({ message, onDone, onChip }: { message: any; onDone?: (
     );
   }
 
+  if (card.type === "confirm_action" && card.action === "mimic_top") return <MimicTopReview card={card} status={status} actionable={actionable} busy={busy} onDismiss={dismiss}
+    onApprove={async (edits: any) => {
+      setBusy("approve");
+      try {
+        const r = await api(`/api/ai/plans/${message.id}`, { method: "POST", json: { mimicTop: edits } });
+        setResult(r.result); setStatus("approved");
+        toast(`Mimicking ${r.result.crypto + r.result.stocks + r.result.merodCrypto} trader${r.result.crypto + r.result.stocks + r.result.merodCrypto === 1 ? "" : "s"}`, "up"); onDone?.();
+      } catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
+    }} />;
+
   if (card.type === "confirm_action")
     return (
       <div className="mt-2 rounded-xl border border-line bg-bg-2/70 p-3 text-sm">
@@ -316,13 +326,13 @@ function planSentence(c: any, assetLabel: string) {
 }
 function Actions({ status, actionable, busy, onApprove, onDismiss, label, danger, result }: any) {
   if (status === "approved") return <div className="mt-2 flex items-center gap-1 text-xs text-up"><CheckCircle2 className="size-3.5" /> Approved {result && <>· {result}</>}</div>;
-  if (status === "dismissed") return <div className="mt-2 text-xs text-faint">Dismissed</div>;
+  if (status === "dismissed") return <div className="mt-2 text-xs text-faint">Declined: nothing was done</div>;
   if (status === "rejected") return <div className="mt-2 text-xs text-down">Blocked by risk checks</div>;
   if (!actionable) return null;
   return (
     <div className="mt-3 flex gap-2">
       <Button size="sm" variant={danger ? "danger" : "primary"} loading={busy === "approve"} onClick={onApprove}>{label}</Button>
-      <Button size="sm" variant="ghost" loading={busy === "dismiss"} onClick={onDismiss}>Dismiss</Button>
+      <Button size="sm" variant="ghost" loading={busy === "dismiss"} onClick={onDismiss}>Decline</Button>
     </div>
   );
 }
@@ -454,6 +464,44 @@ function OrderEditor({ intent, onSave, onCancel }: { intent: any; onSave: (e: an
         }}>Use these values</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
+    </div>
+  );
+}
+
+/** Review card for "copy the top N wallets…": what will start, with Edit (count, budget per wallet, size per buy). */
+function MimicTopReview({ card, status, actionable, busy, onApprove, onDismiss }: any) {
+  const p = card.payload ?? {};
+  const [editing, setEditing] = useState(false);
+  const [v, setV] = useState<{ count: string; budgetUsd: string; perTradeUsd: string }>({ count: String(p.count ?? 5), budgetUsd: p.budgetUsd ? String(p.budgetUsd) : "", perTradeUsd: p.perTradeUsd ? String(p.perTradeUsd) : "" });
+  const budget = Number(v.budgetUsd) || 0, per = Number(v.perTradeUsd) || (budget ? +(budget / 4).toFixed(2) : 0);
+  return (
+    <div className="mt-2 rounded-xl border border-accent/30 bg-bg-2/70 p-3 text-sm">
+      <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-accent-2"><ShieldCheck className="size-3.5" /> Review before it starts</div>
+      {!editing ? (
+        <div className="grid gap-1 text-xs sm:grid-cols-2">
+          <Field k="Mimic" v={`top ${v.count} ${p.crypto && !p.stocks ? "crypto wallets" : p.stocks && !p.crypto ? "stock traders" : "traders"}`} />
+          <Field k="Window" v={p.period === "7d" ? "this week" : p.period === "today" ? "today" : "last 24h"} />
+          <Field k="Budget per wallet" v={budget ? `$${budget}` : "none"} tip="The most of your money in play with each wallet at once" />
+          <Field k="Each copied buy" v={per ? `up to $${per}` : "same size as the trader"} />
+          <Field k="Account" v={p.live ? "real money" : "paper"} />
+          <Field k="Sells" v="copied (only what each copy bought)" />
+        </div>
+      ) : (
+        <div className="grid gap-2 text-xs sm:grid-cols-3">
+          {([["count", "How many wallets"], ["budgetUsd", "Budget per wallet ($)"], ["perTradeUsd", "Each copied buy ($)"]] as const).map(([k, label]) => (
+            <label key={k} className="flex flex-col gap-1"><span className="text-faint">{label}</span>
+              <input value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal" placeholder={k === "perTradeUsd" ? "auto" : k === "budgetUsd" ? "none" : ""}
+                className="rounded-md border border-line bg-bg px-2 py-1 text-text outline-none focus:border-accent/60" /></label>
+          ))}
+        </div>
+      )}
+      {actionable ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" variant="primary" loading={busy === "approve"} onClick={() => onApprove({ count: v.count, budgetUsd: v.budgetUsd, perTradeUsd: v.perTradeUsd })}>Approve</Button>
+          <Button size="sm" variant="ghost" onClick={() => setEditing((e) => !e)}>{editing ? "Done editing" : "Edit"}</Button>
+          <Button size="sm" variant="ghost" loading={busy === "dismiss"} onClick={onDismiss}>Decline</Button>
+        </div>
+      ) : status === "approved" ? <div className="mt-2 text-xs text-up">✓ Started</div> : status === "dismissed" ? <div className="mt-2 text-xs text-faint">Declined: nothing was started</div> : null}
     </div>
   );
 }
