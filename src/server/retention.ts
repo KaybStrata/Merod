@@ -17,7 +17,11 @@ const RULES: { name: string; sql: string }[] = [
   { name: "agent_events", sql: "DELETE FROM agent_events WHERE id IN (SELECT id FROM agent_events WHERE created_at < now() - interval '90 days' AND id NOT IN (SELECT event_id FROM agent_trade_feedback) LIMIT 20000)" },
   // Worker heartbeats, 5-minute bars after a month, skipped mimic events after two weeks, old read notifications.
   { name: "worker_heartbeats", sql: "DELETE FROM worker_heartbeats WHERE last_seen_at < now() - interval '1 day'" },
-  { name: "bars_5m", sql: "DELETE FROM price_bars WHERE ctid IN (SELECT ctid FROM price_bars WHERE timeframe='5m' AND ts < now() - interval '30 days' LIMIT 20000)" },
+  // Price candles are the biggest table by far (2 GB+ filled the disk once): 1-minute for a day, 5-minute for 10 days,
+  // hourly for 120 days. Price checks only look back 24 h (5m) and 15 days (1h).
+  { name: "bars_1m", sql: "DELETE FROM price_bars WHERE ctid IN (SELECT ctid FROM price_bars WHERE timeframe='1m' AND ts < now() - interval '1 day' LIMIT 50000)" },
+  { name: "bars_5m", sql: "DELETE FROM price_bars WHERE ctid IN (SELECT ctid FROM price_bars WHERE timeframe='5m' AND ts < now() - interval '10 days' LIMIT 50000)" },
+  { name: "bars_1h", sql: "DELETE FROM price_bars WHERE ctid IN (SELECT ctid FROM price_bars WHERE timeframe='1h' AND ts < now() - interval '120 days' LIMIT 50000)" },
   { name: "copy_skipped", sql: "DELETE FROM copy_trade_events WHERE id IN (SELECT id FROM copy_trade_events WHERE status IN ('skipped','watched') AND created_at < now() - interval '14 days' LIMIT 20000)" },
   { name: "advisor_tips", sql: "DELETE FROM advisor_tips WHERE id IN (SELECT id FROM advisor_tips WHERE created_at < now() - interval '14 days' LIMIT 20000)" },
   { name: "trade_updates", sql: "DELETE FROM trade_updates WHERE id IN (SELECT id FROM trade_updates WHERE created_at < now() - interval '60 days' LIMIT 20000)" },
