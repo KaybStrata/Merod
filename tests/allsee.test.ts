@@ -62,3 +62,35 @@ test("AllSee Top 20 loop: picks top meme coins + stocks, buys $100 each, sells a
     await q("UPDATE allsee_settings SET top20_active=false WHERE user_id=$1", [u]);
   }
 });
+
+test("AllSee buying controls: copycat names skipped, watch-only doesn't buy, Buy button buys, sells at $ profit or your price", async () => {
+  const { setAllSee, runAllSee, buyNow, setTargetPrice, isLookalike } = await import("@/server/allsee");
+  assert.ok(isLookalike("BITGOIN") && isLookalike("ETHEREM") && isLookalike("BITCOINU"));
+  assert.ok(!isLookalike("BTC") && !isLookalike("BONK") && !isLookalike("SOLANA"));
+  const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  const a = (await one<any>("SELECT id, symbol, last_price FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  try {
+    await setAllSee(u, { active: true, autoBuy: false, tradeUsd: 20, takeProfitPct: 50, takeProfitUsd: 1 });
+    await runAllSee(u);
+    assert.equal((await one<any>("SELECT count(*)::int AS n FROM allsee_trades WHERE user_id=$1", [u]))!.n, 0, "watch only: nothing bought");
+    assert.match(await buyNow(u, a.id), /Bought \$20\.00 of SOL \(paper\)/);
+    const t = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
+    // +10% on $20 = $2 profit ≥ the $1 target (the 50% target isn't reached): sells.
+    await q("UPDATE assets SET last_price=$2, price_updated_at=now() WHERE id=$1", [a.id, Number(t.entry_px) * 1.1]);
+    const r: any = await runAllSee(u);
+    assert.match(r.notes.join(" "), /Sold SOL/, JSON.stringify(r));
+    assert.match((await one<any>("SELECT close_reason FROM allsee_trades WHERE id=$1", [t.id]))!.close_reason, /Profit reached \$/);
+    // Your price: set a sell price just above entry on a new holding.
+    await setAllSee(u, { takeProfitUsd: 0 });
+    await buyNow(u, a.id);
+    const t2 = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
+    assert.match(await setTargetPrice(u, t2.id, Number(t2.entry_px) * 1.02), /sells when it reaches/);
+    await q("UPDATE assets SET last_price=$2, price_updated_at=now() WHERE id=$1", [a.id, Number(t2.entry_px) * 1.03]);
+    await runAllSee(u);
+    assert.match((await one<any>("SELECT close_reason FROM allsee_trades WHERE id=$1", [t2.id]))!.close_reason ?? "", /Reached your sell price/);
+  } finally {
+    await q("UPDATE assets SET last_price=$2 WHERE id=$1", [a.id, a.last_price]);
+    await q("UPDATE allsee_settings SET active=false WHERE user_id=$1", [u]);
+  }
+});

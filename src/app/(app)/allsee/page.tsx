@@ -30,6 +30,11 @@ export default function AllSeePage() {
     try { const r: any = await api("/api/allsee", { method: "POST" }); setData(r.view); toast(r.run?.notes?.length ? r.run.notes.join(" · ") : r.run?.skipped === "off" ? "Turn AllSee on first" : `Scanned ${r.run?.seen ?? 0} coins/stocks: nothing strong enough to buy this round`, "up"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
   }
+  async function buyOne(assetId: string, symbol: string) {
+    setBusy(`buy:${assetId}`);
+    try { const r: any = await api("/api/allsee", { method: "POST", json: { assetId } }); setData(r.view); toast(r.line, /Couldn't/.test(r.line) ? "down" : "up"); }
+    catch (e: any) { toast(`${symbol}: ${e.message}`, "down"); } finally { setBusy(null); }
+  }
   const field = (k: string, label: string, v: any, suffix = "") => (
     <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">{label}</span>
       <span className="flex items-center gap-1"><input value={edit[k] ?? String(v ?? "")} onChange={(e) => setEdit({ ...edit, [k]: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal"
@@ -61,6 +66,7 @@ export default function AllSeePage() {
         ))}
       </div>
 
+      <Buying s={s} busy={!!busy} onPatch={patch} />
       <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} />
 
       <div className="rounded-xl border border-line bg-panel p-3">
@@ -70,6 +76,7 @@ export default function AllSeePage() {
           {field("tradeUsd", "Each buy", s.trade_usd, "$")}
           {field("maxOpen", "Max open trades", s.max_open)}
           {field("takeProfitPct", "Take profit", s.take_profit_pct, "%")}
+          {field("takeProfitUsd", "Or sell at $ profit (0 = off)", s.take_profit_usd, "$")}
           {field("stopLossPct", "Stop-loss (0 = none)", s.stop_loss_pct, "%")}
           {field("minScore", "Min score to buy", s.min_score)}
           {Object.keys(edit).length > 0 && <button onClick={() => patch(Object.fromEntries(Object.entries(edit).map(([k, v]) => [k, Number(v)])), "Saved")} disabled={!!busy} className="rounded-lg bg-grad px-3 py-1.5 text-[12.5px] font-semibold text-bg">Save</button>}
@@ -78,7 +85,7 @@ export default function AllSeePage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-line bg-panel p-3">
-          <div className="mb-2 text-[13px] font-semibold">What AllSee sees now <span className="text-[11px] font-normal text-faint">best setups first · buys at score ≥ {Number(s.min_score)} with 2+ signals</span></div>
+          <div className="mb-2 text-[13px] font-semibold">What AllSee sees now <span className="text-[11px] font-normal text-faint">candidates it&apos;s watching (not holdings) · {s.auto_buy === false ? "auto-buy is off: use Buy" : `auto-buys at score ≥ ${Number(s.min_score)} with 2+ signals`}</span></div>
           {!(scan.top ?? []).length ? <div className="text-[12px] text-faint">Press “Scan now” to see what it finds.</div> : (
             <ol className="divide-y divide-line/60 text-[12px]">
               {scan.top.map((c: any) => (
@@ -86,7 +93,13 @@ export default function AllSeePage() {
                   <div className="flex items-center gap-2"><span className="font-semibold">{c.symbol}</span><span className="text-faint">{c.assetClass}</span><span className="text-faint">{px(c.price)}</span>
                     {c.change24h != null && <span className={c.change24h >= 0 ? "text-up" : "text-down"}>{c.change24h >= 0 ? "+" : ""}{Number(c.change24h).toFixed(1)}%</span>}
                     <span className={cx("ml-auto num rounded px-1.5 font-semibold", c.score >= Number(s.min_score) && c.signals.length >= 2 ? "bg-up/15 text-up" : "bg-panel-2 text-muted")}>score {Number(c.score).toFixed(2)}</span></div>
-                  <div className="mt-0.5 flex flex-wrap gap-1">{c.signals.map((g: any) => <span key={g.key} title={g.note} className="rounded bg-accent-soft px-1.5 text-[10.5px] text-accent-2">{data.labels[g.key] ?? g.key}</span>)}</div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1">{c.signals.map((g: any) => <span key={g.key} title={g.note} className="rounded bg-accent-soft px-1.5 text-[10.5px] text-accent-2">{data.labels[g.key] ?? g.key}</span>)}
+                    {data.open.some((t: any) => t.asset_id === c.assetId)
+                      ? <span className="ml-auto rounded bg-up/15 px-1.5 text-[10.5px] font-semibold text-up">Holding</span>
+                      : <><span className="ml-auto text-[10.5px] text-faint">Watching</span>
+                        <button onClick={() => buyOne(c.assetId, c.symbol)} disabled={!!busy} title={`Buy $${Number(s.trade_usd)} of ${c.symbol} now (${s.real_money ? "real money" : "paper"})`}
+                          className="rounded-md border border-accent/50 px-1.5 py-0.5 text-[10.5px] font-semibold text-accent-2 hover:bg-accent/10">{busy === `buy:${c.assetId}` ? "…" : `Buy $${Number(s.trade_usd)}`}</button></>}
+                  </div>
                 </li>
               ))}
             </ol>
@@ -97,7 +110,8 @@ export default function AllSeePage() {
             <div className="mb-2 text-[13px] font-semibold">Open trades from the scan ({data.open.filter((t: any) => t.kind !== "top20").length})</div>
             {!data.open.filter((t: any) => t.kind !== "top20").length ? <div className="text-[12px] text-faint">None yet.</div> : data.open.filter((t: any) => t.kind !== "top20").map((t: any) => {
               const g = Number(t.entry_px) > 0 ? ((Number(t.last_price) - Number(t.entry_px)) / Number(t.entry_px)) * 100 : 0;
-              return <div key={t.id} className="flex items-center gap-2 border-b border-line/50 py-1 text-[12px] last:border-0"><span className="font-semibold">{t.symbol}</span><span className="text-faint">in {px(t.entry_px)} → {px(t.last_price)}</span><span className={cx("ml-auto num", g >= 0 ? "text-up" : "text-down")}>{g >= 0 ? "+" : ""}{g.toFixed(2)}%</span></div>;
+              return <div key={t.id} className="flex flex-wrap items-center gap-2 border-b border-line/50 py-1 text-[12px] last:border-0"><span className="font-semibold">{t.symbol}</span><span className="text-faint">in {px(t.entry_px)} → {px(t.last_price)}</span><span className={cx("num", g >= 0 ? "text-up" : "text-down")}>{g >= 0 ? "+" : ""}{g.toFixed(2)}%</span>
+                <SellAt trade={t} onSaved={(view) => setData(view)} /></div>;
             })}
           </div>
           <div className="rounded-xl border border-line bg-panel p-3">
@@ -173,5 +187,46 @@ function Top20({ s, open, busy, onPatch }: { s: any; open: any[]; busy: boolean;
       )}
       <p className="mt-2 text-[10.5px] text-faint">Paper money. Your profit-only rule still applies: +{Number(s.top20_tp_pct)}% is smaller than trading fees, so each sale waits until the price covers fees and it&apos;s truly in profit.</p>
     </div>
+  );
+}
+
+const SCAN_EVERY: [number, string][] = [[15, "15 sec"], [30, "30 sec"], [60, "1 min"], [300, "5 min"], [900, "15 min"], [1800, "30 min"], [3600, "1 hour"], [14400, "4 hours"]];
+/** Buying: auto-buy or watch only, paper or real money, loop, which markets, how much, and how often it scans. */
+function Buying({ s, busy, onPatch }: { s: any; busy: boolean; onPatch: (b: any, msg?: string) => void }) {
+  const seg = (on: boolean, label: string, onClick: () => void, tone = "accent") => (
+    <button onClick={onClick} disabled={busy} className={cx("rounded-md px-2.5 py-1 text-[12px] font-semibold", on ? (tone === "real" ? "bg-down/20 text-down" : "bg-accent/20 text-accent-2") : "text-muted hover:text-text")}>{label}</button>
+  );
+  const box = (title: string, children: any) => <div className="flex flex-col gap-1"><span className="text-[11px] text-faint">{title}</span><div className="flex rounded-lg border border-line p-0.5">{children}</div></div>;
+  return (
+    <div className="rounded-xl border border-line bg-panel p-3">
+      <div className="mb-2 text-[13px] font-semibold">Buying</div>
+      <div className="flex flex-wrap items-end gap-3">
+        {box("Purchasing", <>{seg(s.auto_buy !== false, "Auto-buy", () => onPatch({ autoBuy: true }, "AllSee buys the best setups on its own"))}{seg(s.auto_buy === false, "Watch only", () => onPatch({ autoBuy: false }, "Watch only: AllSee scans but doesn't buy (use Buy on a candidate)"))}</>)}
+        {box("Money", <>{seg(!s.real_money, "Paper", () => onPatch({ realMoney: false }, "Paper money"))}{seg(!!s.real_money, "Real", () => { if (confirm("Use REAL money for AllSee? It buys from your live account for each coin/stock. The Real money switch, 2FA and your limits still apply, and orders may wait for your approval.")) onPatch({ realMoney: true }, "Real money: AllSee buys from your live accounts (switch + 2FA still apply)"); }, "real")}</>)}
+        {box("Loop", <>{seg(s.loop !== false, "On", () => onPatch({ loop: true }, "Loop on: after a sale it can buy the same coin again"))}{seg(s.loop === false, "Off", () => onPatch({ loop: false }, "Loop off: each coin/stock is traded once a day at most"))}</>)}
+        {box("Markets", <>{seg(s.markets === "both" || !s.markets, "Both", () => onPatch({ markets: "both" }))}{seg(s.markets === "crypto", "Coins", () => onPatch({ markets: "crypto" }))}{seg(s.markets === "stocks", "Stocks", () => onPatch({ markets: "stocks" }))}</>)}
+        <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">Scan every</span>
+          <select value={Number(s.every_sec)} onChange={(e) => onPatch({ everySec: Number(e.target.value) }, "Scan interval saved")} disabled={busy}
+            className="rounded-lg border border-line bg-bg px-2 py-1.5 text-[12.5px] text-text">{SCAN_EVERY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      </div>
+      <p className="mt-2 text-[11px] text-faint">How much: “Each buy” ($ per coin/stock), “Max open trades” (how many coins/stocks at once) and “Most money in play” (total) are in Settings below.{s.real_money ? " Real money: the Real money switch, 2FA and your limits apply; some orders may wait for your approval." : ""}</p>
+    </div>
+  );
+}
+
+/** "Sell at $X" on one holding. */
+function SellAt({ trade, onSaved }: { trade: any; onSaved: (view: any) => void }) {
+  const toast = useToast();
+  const [v, setV] = useState(trade.target_price ? String(Number(trade.target_price)) : "");
+  async function save() {
+    try { const r: any = await api("/api/allsee", { method: "POST", json: { tradeId: trade.id, targetPrice: v === "" ? null : Number(v) } }); onSaved(r.view); toast(r.line, "up"); }
+    catch (e: any) { toast(e.message, "down"); }
+  }
+  return (
+    <span className="ml-auto flex items-center gap-1 text-[11px] text-faint">sell at $
+      <input value={v} onChange={(e) => setV(e.target.value.replace(/[^\d.]/g, ""))} onKeyDown={(e) => { if (e.key === "Enter") save(); }} placeholder="price" inputMode="decimal"
+        className="w-20 rounded border border-line bg-bg px-1.5 py-0.5 text-[11.5px] text-text outline-none focus:border-accent/60" />
+      {v !== (trade.target_price ? String(Number(trade.target_price)) : "") && <button onClick={save} className="rounded bg-grad px-1.5 py-0.5 text-[10.5px] font-semibold text-bg">Set</button>}
+    </span>
   );
 }
