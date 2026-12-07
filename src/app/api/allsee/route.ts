@@ -1,0 +1,16 @@
+import { z } from "zod";
+import { requireUser } from "@/server/auth";
+import { ok, parse, route } from "@/server/http";
+import { allSeeView, setAllSee, runAllSee } from "@/server/allsee";
+
+/** GET → AllSee's settings, what it sees, its trades, P&L and what it learned. PATCH → change settings / switch on-off. POST → run a round now. */
+export const GET = route(async () => ok(await allSeeView((await requireUser()).id)));
+export const PATCH = route(async (req) => {
+  const u = await requireUser();
+  const b = await parse(req, z.object({ active: z.boolean().optional(), budgetUsd: z.number().min(10).max(1e9).optional(), tradeUsd: z.number().min(1).max(1e8).optional(),
+    maxOpen: z.number().int().min(1).max(100).optional(), takeProfitPct: z.number().min(0.01).max(1000).optional(), stopLossPct: z.number().min(0).max(100).optional(), minScore: z.number().min(0.2).max(10).optional() }));
+  await setAllSee(u.id, b);
+  return ok(await allSeeView(u.id));
+});
+export const POST = route(async () => { const u = await requireUser(); return ok({ run: await runAllSee(u.id), view: await allSeeView(u.id) }); });
+export const maxDuration = 60;

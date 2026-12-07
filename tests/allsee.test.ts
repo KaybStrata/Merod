@@ -1,0 +1,41 @@
+import "./helpers";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { newUser, freshPrices } from "./helpers";
+import { one, q } from "@/server/db";
+
+test("AllSee: scans signals, buys what 2+ agree on, sells at take-profit and learns which signals paid", async () => {
+  const { setAllSee, runAllSee, scan, allSeeView } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  // A liquid mover (momentum) that another Merod trader just bought (merod_buying): two signals agree.
+  const a = (await one<any>("SELECT id, symbol, last_price FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  const prev = await one<any>("SELECT change_24h, volume_24h, last_price FROM assets WHERE id=$1", [a.id]);
+  await q("UPDATE assets SET change_24h=199.9, volume_24h=5e8, price_updated_at=now() WHERE id=$1", [a.id]);
+  const other = await newUser();
+  const oacct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [other]))!;
+  const o = (await one<any>(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price)
+     VALUES ($1,$2,$3,'paper',$4,'manual','buy','market',1,true,'filled',1,$5) RETURNING id`, [other, oacct.id, a.id, randomUUID(), a.last_price]))!;
+  await q("INSERT INTO executions (order_id, provider_fill_id, quantity, price, fee_usd) VALUES ($1,$2,1,$3,0)", [o.id, randomUUID(), a.last_price]);
+  try {
+    const c = (await scan(u)).find((x) => x.assetId === a.id)!;
+    assert.ok(c, "SOL is seen");
+    assert.deepEqual(c.signals.map((s) => s.key).sort(), ["merod_buying", "momentum"]);
+    await setAllSee(u, { active: true, tradeUsd: 25, takeProfitPct: 5, minScore: 0.5 });
+    const r1: any = await runAllSee(u);
+    assert.match(r1.notes.join(" "), /Bought \$25\.00 of SOL/, JSON.stringify(r1));
+    const t = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
+    assert.equal(t.symbol, "SOL");
+    // Price rises 10%: take-profit sells and the two signals learn from the win.
+    await q("UPDATE assets SET last_price=$2, price_updated_at=now() WHERE id=$1", [a.id, Number(t.entry_px) * 1.1]);
+    const r2: any = await runAllSee(u);
+    assert.match(r2.notes.join(" "), /Sold SOL \+\$/, JSON.stringify(r2));
+    const v: any = await allSeeView(u);
+    assert.equal(v.frames[2].wins, 1);
+    assert.deepEqual(v.weights.map((w: any) => [w.signal, w.trades, w.wins]).sort(), [["merod_buying", 1, 1], ["momentum", 1, 1]]);
+  } finally {
+    await q("UPDATE assets SET change_24h=$2, volume_24h=$3, last_price=$4 WHERE id=$1", [a.id, prev.change_24h, prev.volume_24h, prev.last_price]);
+    await q("UPDATE allsee_settings SET active=false WHERE user_id=$1", [u]);
+  }
+});

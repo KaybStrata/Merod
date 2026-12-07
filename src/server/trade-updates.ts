@@ -22,7 +22,7 @@ type ActorStats = { key: string; kind: string; id: string | null; name: string; 
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const avg = (a: number[]) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
-const SOURCE_NAME: Record<string, string> = { manual: "Your manual trades", prompt: "Trades from prompts", shortcut: "Shortcuts", copy: "Mimic / copy trades", auto: "Auto trading", conditional: "Conditional orders", system: "System", signal: "Signal bots" };
+const SOURCE_NAME: Record<string, string> = { manual: "Your manual trades", prompt: "Trades from prompts", shortcut: "Shortcuts", copy: "Mimic / copy trades", auto: "Auto trading", conditional: "Conditional orders", system: "System", signal: "Signal bots", allsee: "AllSee" };
 
 export async function analyze(userId: string, hours = 24) {
   const h = Math.min(24 * 90, Math.max(1, hours));

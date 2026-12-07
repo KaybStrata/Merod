@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, Cpu, ChevronDown, LayoutGrid } from "lucide-react";
+import { Sparkles, Cpu, ChevronDown, LayoutGrid, Eye } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useShell, TALK_FLAG, type UiMode } from "@/components/shell/context";
 import { cx } from "@/components/ui";
 
@@ -12,6 +13,7 @@ const OPTIONS: { m: UiMode; label: string }[] = [{ m: "classic", label: "Classic
  */
 export function ModeSwitch({ callout = false, force = false }: { callout?: boolean; force?: boolean }) {
   const { mode, setMode, talk } = useShell();
+  const router = useRouter();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const [showCallout, setShowCallout] = useState(false);
   const [open, setOpen] = useState(false);
@@ -35,7 +37,7 @@ export function ModeSwitch({ callout = false, force = false }: { callout?: boole
     <div className="relative hidden items-center gap-1.5 sm:flex">
       {/* One compact button shows the mode you're in; it folds open to show Classic, Talk and Auton underneath. */}
       <div className="relative" onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
-        <button onClick={() => setOpen((v) => !v)} aria-haspopup="true" aria-expanded={open} title="Interface mode: Classic, Talk or Auton"
+        <button onClick={() => setOpen((v) => !v)} aria-haspopup="true" aria-expanded={open} title="Interface mode: Classic, Talk or Auton — plus AllSee"
           className={cx("flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium", open ? "border-accent/60 text-text" : "border-line bg-panel/70 text-text hover:border-accent/50")}>
           {Icon(cur.m)}{cur.label}<ChevronDown className={cx("size-3.5 text-muted transition-transform", open && "rotate-180")} />
         </button>
@@ -53,6 +55,9 @@ export function ModeSwitch({ callout = false, force = false }: { callout?: boole
                   </button>
                 );
               })}
+              {/* AllSee: the bot that scans everything (its own page). */}
+              <button onClick={() => { setOpen(false); router.push("/allsee"); }} title="AllSee: scans your trading, mimicked & top wallets, other traders and the whole market; trades the best and learns"
+                className="mt-0.5 flex h-8 items-center gap-1.5 rounded-md border-t border-line px-2.5 text-left text-[12.5px] font-medium text-accent-2 hover:bg-panel-2"><Eye className="size-3" />AllSee</button>
             </div>
           </>
         )}

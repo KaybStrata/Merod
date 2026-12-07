@@ -1,0 +1,126 @@
+"use client";
+import { useState } from "react";
+import { Eye, Loader2, Play, Power } from "lucide-react";
+import { api, useApi } from "@/lib/api";
+import { useRealtime, usePageTitle } from "@/components/shell/context";
+import { cx, useToast } from "@/components/ui";
+import { ago } from "@/lib/format";
+
+const money = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const px = (n: any) => (Number(n) >= 1 ? `$${Number(n).toFixed(2)}` : `$${Number(n).toPrecision(4)}`);
+
+/** AllSee: one bot that scans everything, trades what the most signals agree on, and learns which signals pay. */
+export default function AllSeePage() {
+  usePageTitle({ section: "Automate · AllSee", title: "Sees everything, trades the best", accent: "best" });
+  const toast = useToast();
+  const { data, refresh, setData } = useApi<any>("/api/allsee", { refreshMs: 10_000 });
+  useRealtime((e) => { if (e.type === "allsee" || e.type === "fill") refresh(); });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  const s = data?.settings;
+  const scan = s?.last_scan ?? {};
+
+  async function patch(body: any, msg?: string) {
+    setBusy("save");
+    try { const r = await api("/api/allsee", { method: "PATCH", json: body }); setData(r); setEdit({}); if (msg) toast(msg, "up"); }
+    catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
+  }
+  async function runNow() {
+    setBusy("run");
+    try { const r: any = await api("/api/allsee", { method: "POST" }); setData(r.view); toast(r.run?.notes?.length ? r.run.notes.join(" · ") : r.run?.skipped === "off" ? "Turn AllSee on first" : `Scanned ${r.run?.seen ?? 0} coins/stocks: nothing strong enough to buy this round`, "up"); }
+    catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
+  }
+  const field = (k: string, label: string, v: any, suffix = "") => (
+    <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">{label}</span>
+      <span className="flex items-center gap-1"><input value={edit[k] ?? String(v ?? "")} onChange={(e) => setEdit({ ...edit, [k]: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal"
+        className="w-24 rounded-md border border-line bg-bg px-2 py-1 text-[12.5px] text-text outline-none focus:border-accent/60" />{suffix && <span className="text-faint">{suffix}</span>}</span></label>
+  );
+
+  if (!data) return <div className="p-6 text-sm text-muted">Loading…</div>;
+  return (
+    <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2 text-xl font-semibold"><Eye className="size-5 text-accent-2" /> AllSee</div>
+        <span className={cx("rounded-full border px-2 py-0.5 text-[11px] font-semibold", s.active ? "border-up/40 text-up" : "border-line text-muted")}>{s.active ? "● Running" : "Off"}</span>
+        <span className="text-[12px] text-faint">{s.last_run_at ? `last scan ${ago(s.last_run_at)} · ${scan.seen ?? 0} coins & stocks seen` : "hasn't scanned yet"}</span>
+        <div className="ml-auto flex gap-2">
+          <button onClick={runNow} disabled={!!busy} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[12.5px] text-muted hover:text-text">{busy === "run" ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}Scan now</button>
+          <button onClick={() => patch({ active: !s.active }, s.active ? "AllSee is off. Open trades stay as they are." : "AllSee is on: it scans every minute and trades on paper.")} disabled={!!busy}
+            className={cx("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold", s.active ? "border border-down/50 text-down" : "bg-grad text-bg")}><Power className="size-3.5" />{s.active ? "Turn off" : "Turn on"}</button>
+        </div>
+      </div>
+      <p className="text-[12.5px] text-muted">AllSee scans everything at once: what made <b>you</b> money, what the wallets you mimic and the top public wallets are trading, what other Merod traders are buying, the strongest movers in crypto and stocks, and what Tomo learned. It buys what the most signals agree on, sells at its take-profit (or stop-loss), and after every closed trade gives the signals that really made money more say. Paper money; your skills and profit-only rule still apply.</p>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        {data.frames.map((f: any) => (
+          <div key={f.label} className="rounded-xl border border-line bg-panel p-3">
+            <div className="text-[11px] text-faint">Profit (sold) · {f.label === "all" ? "all time" : `last ${f.label}`}</div>
+            <div className={cx("num text-xl font-semibold", f.profit > 0 ? "text-up" : f.profit < 0 ? "text-down" : "text-text")}>{money(f.profit)}</div>
+            <div className="text-[11px] text-muted">{f.wins}/{f.closed} trades won</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-line bg-panel p-3">
+        <div className="mb-2 text-[13px] font-semibold">Settings</div>
+        <div className="flex flex-wrap items-end gap-3">
+          {field("budgetUsd", "Most money in play", s.budget_usd, "$")}
+          {field("tradeUsd", "Each buy", s.trade_usd, "$")}
+          {field("maxOpen", "Max open trades", s.max_open)}
+          {field("takeProfitPct", "Take profit", s.take_profit_pct, "%")}
+          {field("stopLossPct", "Stop-loss (0 = none)", s.stop_loss_pct, "%")}
+          {field("minScore", "Min score to buy", s.min_score)}
+          {Object.keys(edit).length > 0 && <button onClick={() => patch(Object.fromEntries(Object.entries(edit).map(([k, v]) => [k, Number(v)])), "Saved")} disabled={!!busy} className="rounded-lg bg-grad px-3 py-1.5 text-[12.5px] font-semibold text-bg">Save</button>}
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-xl border border-line bg-panel p-3">
+          <div className="mb-2 text-[13px] font-semibold">What AllSee sees now <span className="text-[11px] font-normal text-faint">best setups first · buys at score ≥ {Number(s.min_score)} with 2+ signals</span></div>
+          {!(scan.top ?? []).length ? <div className="text-[12px] text-faint">Press “Scan now” to see what it finds.</div> : (
+            <ol className="divide-y divide-line/60 text-[12px]">
+              {scan.top.map((c: any) => (
+                <li key={c.assetId} className="py-1.5">
+                  <div className="flex items-center gap-2"><span className="font-semibold">{c.symbol}</span><span className="text-faint">{c.assetClass}</span><span className="text-faint">{px(c.price)}</span>
+                    {c.change24h != null && <span className={c.change24h >= 0 ? "text-up" : "text-down"}>{c.change24h >= 0 ? "+" : ""}{Number(c.change24h).toFixed(1)}%</span>}
+                    <span className={cx("ml-auto num rounded px-1.5 font-semibold", c.score >= Number(s.min_score) && c.signals.length >= 2 ? "bg-up/15 text-up" : "bg-panel-2 text-muted")}>score {Number(c.score).toFixed(2)}</span></div>
+                  <div className="mt-0.5 flex flex-wrap gap-1">{c.signals.map((g: any) => <span key={g.key} title={g.note} className="rounded bg-accent-soft px-1.5 text-[10.5px] text-accent-2">{data.labels[g.key] ?? g.key}</span>)}</div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-line bg-panel p-3">
+            <div className="mb-2 text-[13px] font-semibold">Open trades ({data.open.length})</div>
+            {!data.open.length ? <div className="text-[12px] text-faint">None yet.</div> : data.open.map((t: any) => {
+              const g = Number(t.entry_px) > 0 ? ((Number(t.last_price) - Number(t.entry_px)) / Number(t.entry_px)) * 100 : 0;
+              return <div key={t.id} className="flex items-center gap-2 border-b border-line/50 py-1 text-[12px] last:border-0"><span className="font-semibold">{t.symbol}</span><span className="text-faint">in {px(t.entry_px)} → {px(t.last_price)}</span><span className={cx("ml-auto num", g >= 0 ? "text-up" : "text-down")}>{g >= 0 ? "+" : ""}{g.toFixed(2)}%</span></div>;
+            })}
+          </div>
+          <div className="rounded-xl border border-line bg-panel p-3">
+            <div className="mb-2 text-[13px] font-semibold">What AllSee learned <span className="text-[11px] font-normal text-faint">weight = how much say each signal gets (starts at 1.0)</span></div>
+            {!data.weights.length ? <div className="text-[12px] text-faint">It learns after its first closed trades.</div> : data.weights.map((w: any) => (
+              <div key={w.signal} className="flex items-center gap-2 py-0.5 text-[12px]"><span className="min-w-0 flex-1 truncate">{w.label}</span><span className="text-faint">{w.wins}/{w.trades} won · avg {(Number(w.sum_ret) / Math.max(1, Number(w.trades))).toFixed(2)}%</span>
+                <span className={cx("num w-12 text-right font-semibold", Number(w.weight) > 1 ? "text-up" : Number(w.weight) < 1 ? "text-down" : "text-muted")}>{Number(w.weight).toFixed(2)}×</span></div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-line bg-panel p-3">
+        <div className="mb-2 text-[13px] font-semibold">Closed trades</div>
+        {!data.closed.length ? <div className="text-[12px] text-faint">None yet.</div> : (
+          <div className="overflow-x-auto"><table className="w-full text-[12px]"><thead className="text-left text-[11px] text-faint"><tr><th className="py-1 pr-2 font-medium">When</th><th className="pr-2 font-medium">Coin/stock</th><th className="pr-2 font-medium">In → out</th><th className="pr-2 font-medium">Profit</th><th className="pr-2 font-medium">Why bought</th><th className="font-medium">Result</th></tr></thead>
+            <tbody className="divide-y divide-line/60">{data.closed.map((t: any) => (
+              <tr key={t.id}><td className="py-1 pr-2 text-faint">{ago(t.closed_at ?? t.opened_at)}</td><td className="pr-2 font-semibold">{t.symbol}</td>
+                <td className="num pr-2 text-muted">{t.entry_px ? px(t.entry_px) : "—"} → {t.exit_px ? px(t.exit_px) : "—"}</td>
+                <td className={cx("num pr-2", Number(t.pnl) > 0 ? "text-up" : Number(t.pnl) < 0 ? "text-down" : "text-muted")}>{t.status === "closed" ? money(Number(t.pnl ?? 0)) : "—"}</td>
+                <td className="pr-2 text-muted">{(t.signals ?? []).map((g: any) => data.labels[g.key] ?? g.key).join(", ")}</td>
+                <td className={t.status === "failed" ? "text-down" : "text-muted"}>{t.status === "failed" ? `Not bought: ${t.close_reason ?? ""}` : t.close_reason}</td></tr>
+            ))}</tbody></table></div>
+        )}
+      </div>
+    </div>
+  );
+}
