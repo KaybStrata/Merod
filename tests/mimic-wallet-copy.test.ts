@@ -98,3 +98,50 @@ test("mimic budget (“put $100 in each”) caps money in play per wallet; a cop
     await cleanupTestCoins();
   }
 });
+
+test("mimic reads wallet swaps from Birdeye (no Helius needed) and copies them", async () => {
+  const u = await newUser();
+  await q("UPDATE users SET role='super_admin' WHERE id=$1", [u]);
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  const wallet = "5WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWB";
+  const mint = `Mint${randomUUID().replace(/-/g, "").slice(0, 36)}`.slice(0, 44);
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const f = (await one<any>(`INSERT INTO copy_follows (follower_id, kind, wallet_network, wallet_address, label, account_id, sizing, percent, fixed_usd, max_trade_usd, max_daily_usd, copy_sells, include_external, include_paper, created_at)
+           VALUES ($1,'wallet','solana',$2,'Birdeye test',$3,'fixed',100,25,0,0,true,false,false, now() - interval '1 hour') RETURNING id`, [u, wallet, acct.id]))!;
+  const prevCfg = await one<any>("SELECT * FROM provider_configs WHERE provider_id='birdeye' AND environment='production'");
+  await q(`INSERT INTO provider_configs (provider_id, environment, status, enabled) VALUES ('birdeye','production','production_connected',true)
+           ON CONFLICT (provider_id, environment) DO UPDATE SET status='production_connected', enabled=true`);
+  const prevB = process.env.BIRDEYE_API_KEY, prevH = process.env.HELIUS_API_KEY;
+  process.env.BIRDEYE_API_KEY = "test-birdeye"; delete process.env.HELIUS_API_KEY;
+  let heliusCalled = false;
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: any) => {
+    const s = String(url);
+    if (s.includes("api.helius.xyz")) { heliusCalled = true; return new Response("{}", { status: 429 }); }
+    if (s.includes("public-api.birdeye.so/trader/txs/seek_by_time")) return new Response(JSON.stringify({ success: true, data: { items: [{
+      tx_hash: `bird${randomUUID()}`, block_unix_time: Math.floor(Date.now() / 1000) - 60,
+      quote: { symbol: "SOL", address: "So11111111111111111111111111111111111111112", ui_change_amount: -1, price: 150 },
+      base: { symbol: "NEWT", address: mint, ui_change_amount: 15000, price: 0.01 },
+    }] } }), { status: 200 });
+    if (s.includes("api.dexscreener.com/tokens/v1/solana/")) return new Response(JSON.stringify([{ baseToken: { address: mint, symbol: "NEWT", name: "New Token" }, priceUsd: "0.01", liquidity: { usd: 250000 }, volume: { h24: 1e6 }, priceChange: { h24: 1 }, dexId: "raydium", pairCreatedAt: Date.now() - 86_400_000 }]), { status: 200 });
+    return new Response("{}", { status: 503 });
+  }) as any;
+  try {
+    const { processCopyTrading } = await import("@/server/copy/service");
+    await processCopyTrading();
+    const ev = await one<any>("SELECT status, reason, side, copy_notional FROM copy_trade_events WHERE follow_id=$1 ORDER BY id DESC LIMIT 1", [f.id]);
+    assert.ok(ev, `an event was recorded (last_error: ${(await one<any>("SELECT last_error FROM copy_follows WHERE id=$1", [f.id]))?.last_error})`);
+    assert.equal(ev.status, "copied", `${ev.status}: ${ev.reason}`);
+    assert.equal(ev.side, "buy");
+    assert.equal(Number(ev.copy_notional), 25);
+    assert.equal(heliusCalled, false, "Helius isn't used when Birdeye answers");
+  } finally {
+    globalThis.fetch = real;
+    if (prevB === undefined) delete process.env.BIRDEYE_API_KEY; else process.env.BIRDEYE_API_KEY = prevB;
+    if (prevH !== undefined) process.env.HELIUS_API_KEY = prevH;
+    if (prevCfg) await q("UPDATE provider_configs SET status=$1, enabled=$2 WHERE provider_id='birdeye' AND environment='production'", [prevCfg.status, prevCfg.enabled]);
+    else await q("DELETE FROM provider_configs WHERE provider_id='birdeye' AND environment='production'");
+    await q("UPDATE users SET role='user' WHERE id=$1", [u]);
+    await cleanupTestCoins();
+  }
+});

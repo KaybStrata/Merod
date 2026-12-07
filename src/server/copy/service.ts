@@ -175,8 +175,58 @@ async function brokerTrades(f: Follow, since: Date): Promise<LeaderTrade[]> {
 }
 
 const QUOTE_MINTS = new Set(["So11111111111111111111111111111111111111112", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"]);
-/** A public Solana wallet's swaps via Helius' documented Enhanced Transactions API. */
+/**
+ * A public Solana wallet's swaps. Birdeye first (its trader-transactions feed lists every swap with both sides),
+ * Helius as the backup when Birdeye isn't connected or fails. The error names every source that failed.
+ */
 async function walletTrades(f: Follow, since: Date): Promise<LeaderTrade[]> {
+  const errs: string[] = [];
+  try {
+    const b = await birdeyeWalletTrades(f, since);
+    if (b) return b;
+  } catch (e: any) { errs.push(`birdeye: ${String(e?.message ?? e).slice(0, 120)}`); }
+  try { return await heliusWalletTrades(f, since); }
+  catch (e: any) {
+    errs.push(String(e?.message ?? e).slice(0, 120));
+    throw new Error(errs.join(" · "));
+  }
+}
+
+/** Birdeye: the wallet's swaps since `since` (null when Birdeye isn't connected, so Helius is tried). */
+async function birdeyeWalletTrades(f: Follow, since: Date): Promise<LeaderTrade[] | null> {
+  const own = await one("SELECT 1 FROM user_provider_secrets WHERE user_id=$1 AND provider_id='birdeye' AND environment='production' AND status='connected'", [f.follower_id]);
+  const { providerUsable } = await import("../providers/integrations");
+  if (!own && !(await providerUsable("birdeye", "production"))) return null;
+  const key = await getCredential("birdeye", "production", "BIRDEYE_API_KEY", own ? f.follower_id : undefined);
+  if (!key) return null;
+  const ctx = contextFor("birdeye", "production", own ? { userId: f.follower_id, userOnly: true } : {});
+  const after = Math.floor(since.getTime() / 1000);
+  const j: any = await readJson(await ctx.fetch(`https://public-api.birdeye.so/trader/txs/seek_by_time?address=${f.wallet_address}&offset=0&limit=50&tx_type=swap&after_time=${after}`,
+    { headers: { "X-API-KEY": key, "x-chain": "solana", accept: "application/json" } }), "birdeye");
+  const items: any[] = j?.data?.items ?? (Array.isArray(j?.data) ? j.data : []);
+  const out: LeaderTrade[] = [];
+  for (const it of items) {
+    const hash = it.tx_hash ?? it.txHash;
+    const ts = Number(it.block_unix_time ?? it.blockUnixTime ?? 0);
+    if (!hash || !ts) continue;
+    const at = new Date(ts * 1000);
+    if (at <= since || await one("SELECT 1 FROM copy_trade_events WHERE follow_id=$1 AND leader_ref LIKE $2", [f.id, `sol:${hash}%`])) continue;
+    for (const leg of [it.base, it.quote, it.from, it.to].filter(Boolean)) {
+      const mint = leg.address ?? leg.mint;
+      if (!mint || QUOTE_MINTS.has(mint)) continue;
+      // Signed change in the wallet: + received (a buy), − sent (a sell). Older shape: type_swap "to" = received.
+      let amt = Number(leg.ui_change_amount ?? leg.uiChangeAmount ?? NaN);
+      if (!Number.isFinite(amt)) { const ui = Math.abs(Number(leg.ui_amount ?? leg.uiAmount ?? 0)); amt = (leg.type_swap ?? leg.typeSwap) === "to" ? ui : -ui; }
+      if (!amt) continue;
+      const px = Number(leg.price ?? leg.nearest_price ?? NaN);
+      out.push({ ref: `sol:${hash}:${mint}`, origin: "onchain", venue: "Solana wallet", side: amt > 0 ? "buy" : "sell", mint, symbol: leg.symbol ?? undefined, qty: Math.abs(amt), price: Number.isFinite(px) && px > 0 ? px : null, at });
+    }
+  }
+  return out.sort((a, b) => +a.at - +b.at);
+}
+
+/** A public Solana wallet's swaps via Helius' documented Enhanced Transactions API (backup source). */
+async function heliusWalletTrades(f: Follow, since: Date): Promise<LeaderTrade[]> {
   // The follower's own pasted Helius key first (Broker & AI Keys), else the platform key.
   const key = await getCredential("helius", "production", "HELIUS_API_KEY", f.follower_id);
   if (!key) throw new Error("Paste a Helius API key on Broker & AI Keys (or connect it in Admin → Integrations) to follow Solana wallets");
@@ -318,7 +368,12 @@ export function assetInScope(a: { symbol: string; asset_class: string; venue: st
 export async function processCopyTrading() {
   const follows = await q<Follow>(
     `SELECT f.* FROM copy_follows f LEFT JOIN user_profiles p ON p.user_id=f.leader_user_id JOIN users fu ON fu.id=f.follower_id AND fu.role='super_admin'
-      WHERE f.status='active' AND (f.kind='wallet' OR p.allow_copy_trading) AND (f.last_checked_at IS NULL OR f.last_checked_at < now() - interval '8 seconds')
+      WHERE f.status='active' AND (f.kind='wallet' OR p.allow_copy_trading)
+        AND (f.last_checked_at IS NULL OR f.last_checked_at < now() - CASE
+              WHEN f.kind <> 'wallet' THEN interval '8 seconds'
+              WHEN f.last_error IS NOT NULL THEN interval '5 minutes'   -- a failing source: back off instead of burning requests
+              WHEN EXISTS (SELECT 1 FROM copy_trade_events e WHERE e.follow_id=f.id AND e.leader_at > now() - interval '6 hours') THEN interval '15 seconds'
+              ELSE interval '2 minutes' END)
       ORDER BY f.last_checked_at NULLS FIRST LIMIT 20`);
   let copied = 0;
   for (const f of follows) {

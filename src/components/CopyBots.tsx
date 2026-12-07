@@ -293,7 +293,7 @@ export function HeliusFixBanner({ follows }: { follows: any[] }) {
   return (
     <div className="mb-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-[12px]">
       <div className="font-semibold text-warn">⚠ {hit.length} mimic{hit.length === 1 ? "" : "s"} can't read their wallet{hit.length === 1 ? "" : "s"}: {limit ? "Helius is out of requests (HTTP 429: max usage reached)" : "Helius isn't answering"}</div>
-      <p className="mt-1 text-muted">Helius is the service Merod uses to see each Solana wallet's trades. Until it works again, nothing new gets copied. To fix it:</p>
+      <p className="mt-1 text-muted">Merod reads each wallet&apos;s trades from Birdeye first and Helius as the backup; right now neither answered for these wallets, so nothing new gets copied. Check Birdeye in Admin → Integrations first (it&apos;s the main source). To fix Helius:</p>
       <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-muted">
         <li><a href="https://dashboard.helius.dev/" target="_blank" rel="noreferrer" className="font-semibold text-accent-2 hover:underline">Open your Helius dashboard ↗</a> and check your plan&apos;s credits.</li>
         <li>{limit ? "Out of credits: " : ""}<a href="https://www.helius.dev/pricing" target="_blank" rel="noreferrer" className="font-semibold text-accent-2 hover:underline">upgrade the plan ↗</a>, or wait for the monthly reset, or create a new API key in the dashboard (<a href="https://dashboard.helius.dev/api-keys" target="_blank" rel="noreferrer" className="text-accent-2 hover:underline">API keys ↗</a>).</li>
