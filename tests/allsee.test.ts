@@ -45,7 +45,7 @@ test("AllSee Top 20 loop: picks top meme coins + stocks, buys $100 each, sells a
   const u = await newUser(); await freshPrices();
   await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
   const meme = (await one<any>("SELECT id, symbol, change_24h, volume_24h, categories, price_updated_at, last_price FROM assets WHERE venue='solana' AND 'meme' = ANY(categories) AND last_price > 0 AND NOT ('demo_data'=ANY(risk_flags)) LIMIT 1"))!;
-  await q("UPDATE assets SET change_24h=299, volume_24h=9e9, price_updated_at=now() WHERE id=$1", [meme.id]);
+  await q("UPDATE assets SET change_24h=99.9, volume_24h=9e9, price_updated_at=now() WHERE id=$1", [meme.id]);
   try {
     await setAllSee(u, { top20Active: true, top20Usd: 100, top20TpPct: 0.02 });
     const r1: any = await runAllSee(u);

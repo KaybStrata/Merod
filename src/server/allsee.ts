@@ -137,9 +137,9 @@ async function learn(userId: string, signals: Sig[], retPct: number) {
   }
 }
 
-/** The top 10 Solana meme coins and top 10 stocks right now: biggest 24h gainers with real volume (wild 300%+ pumps skipped). */
+/** The top 10 Solana meme coins and top 10 stocks right now: biggest 24h gainers with real volume (wild 100%+ pumps skipped: they usually fall back). */
 export async function pickTop20() {
-  const base = "a.last_price > 0 AND a.price_updated_at > now() - interval '30 minutes' AND NOT ('demo_data' = ANY(a.risk_flags)) AND a.change_24h IS NOT NULL AND a.change_24h > 0 AND a.change_24h < 300";
+  const base = "a.last_price > 0 AND a.price_updated_at > now() - interval '30 minutes' AND NOT ('demo_data' = ANY(a.risk_flags)) AND a.change_24h IS NOT NULL AND a.change_24h > 0 AND a.change_24h < 100";
   const memes = await q<any>(`SELECT a.id, a.symbol, a.asset_class, a.change_24h FROM assets a WHERE ${base} AND a.venue='solana' AND 'meme' = ANY(a.categories) AND COALESCE(a.volume_24h,0) >= 100000
       ORDER BY a.change_24h DESC LIMIT 10`).catch(() => []);
   const stocks = await q<any>(`SELECT a.id, a.symbol, a.asset_class, a.change_24h FROM assets a WHERE ${base} AND a.asset_class IN ('stock','etf') AND COALESCE(a.volume_24h,0) >= 1000000

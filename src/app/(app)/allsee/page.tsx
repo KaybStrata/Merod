@@ -164,7 +164,7 @@ function Top20({ s, open, busy, onPatch }: { s: any; open: any[]; busy: boolean;
         </button>
       </div>
       <div className="mt-2 flex flex-wrap items-end gap-3">
-        {inp("top20EveryHours", "Refresh every", s.top20_every_hours, "hours")}
+        <RefreshEvery hours={Number(s.top20_every_hours)} busy={busy} onSave={(h) => onPatch({ top20EveryHours: h }, `Top 20 refreshes every ${fmtHours(h)}`)} />
         {inp("top20Usd", "Each buy", s.top20_usd, "$")}
         {inp("top20TpPct", "Sell at", s.top20_tp_pct, "%")}
         {Object.keys(v).length > 0 && <button onClick={() => { onPatch(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Number(x)])), "Saved"); setV({}); }} disabled={busy} className="rounded-lg bg-grad px-3 py-1.5 text-[12.5px] font-semibold text-bg">Save</button>}
@@ -274,5 +274,30 @@ function AllSeeBox({ onView }: { onView: (v: any) => void }) {
         </div>
       )}
     </div>
+  );
+}
+
+const fmtHours = (h: number) => (h < 1 ? `${+(h * 60).toFixed(2)} min` : h >= 24 && h % 24 === 0 ? `${h / 24} day${h === 24 ? "" : "s"}` : `${+h.toFixed(2)} h`);
+/** "Refresh every" any length: a number + minutes / hours / days. */
+function RefreshEvery({ hours, busy, onSave }: { hours: number; busy: boolean; onSave: (h: number) => void }) {
+  const initUnit = hours < 1 ? "min" : hours >= 24 && hours % 24 === 0 ? "days" : "hours";
+  const toUnit = (h: number, u: string) => String(+(u === "min" ? h * 60 : u === "days" ? h / 24 : h).toFixed(4));
+  const [unit, setUnit] = useState(initUnit);
+  const [val, setVal] = useState(toUnit(hours, initUnit));
+  const h = (Number(val) || 0) * (unit === "min" ? 1 / 60 : unit === "days" ? 24 : 1);
+  const changed = Math.abs(h - hours) > 1e-9;
+  const ok = h >= 0.25 && h <= 168;
+  return (
+    <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">Refresh every</span>
+      <span className="flex items-center gap-1">
+        <input value={val} onChange={(e) => setVal(e.target.value.replace(/[^\d.]/g, ""))} onKeyDown={(e) => { if (e.key === "Enter" && changed && ok) onSave(h); }} inputMode="decimal" placeholder="4"
+          className="w-16 rounded-md border border-line bg-bg px-2 py-1 text-[12.5px] text-text outline-none focus:border-accent/60" />
+        <select value={unit} onChange={(e) => { setUnit(e.target.value); }} className="rounded-md border border-line bg-bg px-1.5 py-1 text-[12px] text-text">
+          <option value="min">minutes</option><option value="hours">hours</option><option value="days">days</option>
+        </select>
+        {changed && <button onClick={() => ok && onSave(h)} disabled={busy || !ok} title={ok ? "" : "From 15 minutes to 7 days"} className="rounded-md bg-grad px-2 py-1 text-[11.5px] font-semibold text-bg disabled:opacity-50">Save</button>}
+      </span>
+      {changed && !ok && <span className="text-down">From 15 minutes to 7 days</span>}
+    </label>
   );
 }
