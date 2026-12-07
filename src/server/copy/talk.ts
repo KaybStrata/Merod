@@ -69,7 +69,9 @@ export async function mimicTalk(userId: string, text: string): Promise<string | 
   }
 
   // Budget per wallet.
-  const b = t.match(/\bbudget\b[^$\d]*(?:\$\s?(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s?\$)/) ?? t.match(/(?:\$\s?(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s?\$)\s*budget/);
+  // The dollar amount ("$150" or "150$"), wherever it is ("set mimic budget for 9936 to $150").
+  const amts = [...t.matchAll(/\$\s?(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s?\$/g)];
+  const b = amts.length ? amts[amts.length - 1] : null;
   if (b && /\bbudget\b/.test(t)) {
     const amount = Number(b[1] ?? b[2]);
     const named = pick(list, t.replace(/\$?\s?\d+(\.\d+)?\s?\$?/g, " "));

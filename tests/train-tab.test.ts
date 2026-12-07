@@ -67,3 +67,22 @@ test("Tomo → Learned: each link shows what it teaches, who it was taught to, a
   const ap = (await one<any>("SELECT applied_to FROM training_materials WHERE id=$1", [id]))!.applied_to;
   assert.equal(ap.bots, 1, "what it was taught to is recorded");
 });
+
+test("Learned → Use it in: switch a learned source on/off for bots, Auton, a skill, Tomo's tips and every AI", async () => {
+  const { applyLearned } = await import("@/server/tomo-apply");
+  const { tomoLibrary } = await import("@/server/tomo-library");
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  await one<any>(`INSERT INTO trading_bots (user_id, name, strategy_id, account_id, status, is_paper, params) VALUES ($1,'UseIn bot','dip_rebound_loop',$2,'running',true,'{"amount_usd":100}') RETURNING id`, [u, acct.id]);
+  const id = await addText(u, "UseIn SOL notes", "Strategy for SOL: buy after a 3% dip, take profit at 6%, always use a 4% stop loss.");
+  await linkCommand(u, "tips only", { materialIds: [id], momo: true });
+  const use = async () => (await tomoLibrary(u)).find((x: any) => x.id === id)!.useIn;
+  assert.equal((await use()).bots, false);
+  await applyLearned(u, id, "bots", true); assert.equal((await use()).bots, true);
+  await applyLearned(u, id, "auton", true); assert.equal((await use()).auton, true);
+  await applyLearned(u, id, "skill", true); assert.equal((await use()).skill, true);
+  await applyLearned(u, id, "bots", false); assert.equal((await use()).bots, false);
+  await applyLearned(u, id, "auton", false); assert.equal((await use()).auton, false);
+  await applyLearned(u, id, "tomo", false); assert.equal((await use()).tomo, false);
+  await applyLearned(u, id, "ai", false); assert.equal((await use()).ai, false);
+});

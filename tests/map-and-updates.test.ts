@@ -100,3 +100,22 @@ test("Update: everything profitable up to now — profit by bot/coin/way, honest
   await applyDecision(u, row.id, i, false);
   assert.equal((await one<any>("SELECT status FROM trading_bots WHERE id=$1", [pausedWinner]))!.status, "running");
 });
+
+test("Tomo profit tips: the winning bot settings and the most profitable coin come with one-click commands", async () => {
+  const { runAdvisor } = await import("@/server/advisor");
+  const u = await newUser();
+  const win = await bot(u, "Winner A", { amount_usd: 20, take_profit_pct: 5, dip_pct: 3, stop_loss_pct: 4 });
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const sol = await assetId("SOL");
+  let k = 0;
+  for (const p of [5, 6, 4, 3, -1]) await q(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, source_ref, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl)
+     VALUES ($1,$2,$3,'paper',$4,'bot',$5,'sell','market',1,true,'filled',1,$6,$7)`, [u, acct.id, sol, `pt-${u}-${k++}`, win, 100 + p, p]);
+  await q("INSERT INTO advisor_settings (user_id, active) VALUES ($1, true) ON CONFLICT (user_id) DO UPDATE SET active=true", [u]).catch(() => {});
+  const tips: any[] = await runAdvisor(u);
+  const setup = tips.find((t) => /most profitable bot settings/.test(t.title));
+  assert.ok(setup, tips.map((t) => t.title).join(" | "));
+  assert.match(setup.action.text, /^update all bots: dip 3%, take profit 5%, stop loss 4%$/);
+  const coin = tips.find((t) => /SOL is your most profitable coin/.test(t.title));
+  assert.ok(coin, tips.map((t) => t.title).join(" | "));
+  assert.match(coin.action.text, /make a bot that buys \$50 of SOL after a 3% dip and sells at a 5% increase/);
+});

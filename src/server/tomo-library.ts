@@ -28,7 +28,7 @@ export async function tomoLibrary(userId: string, opts: { limit?: number } = {})
     const title = String(m.title ?? "");
     const skill = ap.skill ?? skills.find((s: any) => String(s.name).slice(9).trim() && title.startsWith(String(s.name).slice(9).trim().replace(/…$/, "")))?.name ?? null;
     const toAuton = !!ap.auton || (title.length > 8 && goals.includes(title.slice(0, 60)));
-    const toTomo = (m.tags ?? []).includes("momo") || (m.tags ?? []).includes("tomo") || !!ap.tomo;
+    const toTomo = (m.tags ?? []).includes("momo") || (m.tags ?? []).includes("tomo");
     const usable = m.active && m.status !== "error" && rules.length > 0;
 
     const taughtTo: { label: string; detail?: string }[] = [];
@@ -57,6 +57,8 @@ export async function tomoLibrary(userId: string, opts: { limit?: number } = {})
     }
     return {
       id: m.id, kind: m.kind, title, url: m.source_url, status: m.status, active: m.active, usable,
+      // Where it's in use right now (the Learned tab's "Use it in" switches).
+      useIn: { bots: !!t, auton: toAuton, skill: !!skill, tomo: toTomo, ai: !!m.active && m.status !== "error" },
       by: m.learned_by?.startsWith("anthropic:") ? "Claude" : m.learned_by?.startsWith("openai:") ? "ChatGPT" : m.learned_by ? "Merod's free reader" : null,
       at: m.processed_at ?? m.created_at, summary: m.summary ?? null,
       teaches: lessons.slice(0, 12).map((l) => ({ title: String(l.title ?? ""), rule: String(l.rule ?? ""), kind: String(l.kind ?? "general"), confidence: l.confidence ?? null })),

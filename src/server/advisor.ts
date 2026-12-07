@@ -131,6 +131,67 @@ async function promptTips(userId: string): Promise<Tip[]> {
   return out;
 }
 
+/**
+ * Profit tips: built from what has REALLY made money (sold trades), each with a one-click command:
+ *   copy the winning bot settings to every bot · a loop bot on your most profitable coin with those settings ·
+ *   pause the mimic wallets that keep losing · more budget for the ones that win · when your profit happens.
+ */
+async function profitTips(userId: string): Promise<Tip[]> {
+  const { analyzeProfitable } = await import("./trade-updates");
+  const { stats: s } = await analyzeProfitable(userId);
+  const out: Tip[] = [];
+  if (!s.wins) return out;
+  const num = (label: string, re: RegExp) => { const m = label.match(re); return m ? Number(m[1]) : null; };
+  // 1) The bot settings that made the most money → every bot.
+  const best = (s.setups ?? []).find((x: any) => x.wins >= 3 && (x.winRate ?? 0) >= 55 && x.net > 0);
+  if (best) {
+    const dip = num(best.name, /buy −([\d.]+)% dip/), tp = num(best.name, /sell \+([\d.]+)%/), sl = num(best.name, /stop −([\d.]+)%/);
+    const parts = [dip ? `dip ${dip}%` : null, tp ? `take profit ${tp}%` : null, sl ? `stop loss ${sl}%` : null].filter(Boolean);
+    if (parts.length) out.push({ topic: "trades", priority: 1, key: `profit:setup:${best.name}:${day()}`,
+      title: `Your most profitable bot settings: ${best.name}`,
+      body: `Bots with these settings won ${best.winRate}% of ${best.closed} sales and made ${money(best.won)} (${money(best.net)} after their losses). “Do it” gives every bot the same settings.`,
+      action: { type: "prompt", text: `update all bots: ${parts.join(", ")}` } });
+  }
+  // 2) The coin that made the most money → a loop bot on it with the winning settings.
+  const coin = (s.coins ?? []).find((c: any) => c.wins >= 3 && (c.winRate ?? 0) >= 60 && c.net > 0 && /^[A-Za-z0-9]{2,12}$/.test(String(c.name)));
+  if (coin) {
+    const dip = best ? num(best.name, /buy −([\d.]+)% dip/) ?? 3 : 3, tp = best ? num(best.name, /sell \+([\d.]+)%/) ?? 5 : 5;
+    out.push({ topic: "trades", priority: 1, key: `profit:coin:${coin.name}:${day()}`,
+      title: `${coin.name} is your most profitable coin: ${money(coin.won)} from ${coin.wins} winning sales`,
+      body: `It won ${coin.winRate}% of the time (${money(coin.net)} after losses). “Do it” makes a loop bot on ${coin.name}: buy after a ${dip}% dip, sell at +${tp}%, repeat, $50 per trade (you review it before it starts).`,
+      action: { type: "prompt", text: `make a bot that buys $50 of ${coin.name} after a ${dip}% dip and sells at a ${tp}% increase, then repeat` } });
+  }
+  // 3) Ways of trading that lose while others win.
+  const ways = s.ways ?? [];
+  const mimic = ways.find((w: any) => /mimic|copy/i.test(w.name)), bots = ways.find((w: any) => w.name === "Bots");
+  if (mimic && mimic.net < -100 && (!bots || bots.net > mimic.net)) out.push({ topic: "trades", priority: 1, key: `profit:mimic-losing:${day()}`,
+    title: `Mimic has lost ${money(mimic.net)} overall${bots && bots.net > 0 ? ` while your bots made ${money(bots.net)}` : ""}`,
+    body: `Copied wallets won ${mimic.winRate}% of ${mimic.closed} sales. Pausing the losing ones keeps the money for what works. “Do it” shows each wallet's results; then say “pause mimic <name>” or “pause mimic all”.`,
+    action: { type: "prompt", text: "how are my mimics doing?" } });
+  // 4) Mimic wallets: pause steady losers, give winners more.
+  const f = await q<any>(`SELECT f.label, f.budget_usd,
+      COALESCE(SUM(o.realized_pnl) FILTER (WHERE o.side='sell'),0) AS net, COUNT(*) FILTER (WHERE o.side='sell')::int AS sales, COUNT(*) FILTER (WHERE o.side='sell' AND o.realized_pnl > 0)::int AS wins
+      FROM copy_follows f JOIN orders o ON o.source='copy' AND o.source_ref=f.id::text AND o.status IN ('filled','partially_filled')
+     WHERE f.follower_id=$1 AND f.status='active' GROUP BY f.id, f.label, f.budget_usd`, [userId]).catch(() => []);
+  const short = (label: string) => String(label).replace(/^Solana\s+/, "").slice(0, 4);
+  for (const w of f.filter((x: any) => x.sales >= 3 && Number(x.net) < -25).sort((a: any, b: any) => Number(a.net) - Number(b.net)).slice(0, 2))
+    out.push({ topic: "trades", priority: 1, key: `profit:mimic-pause:${w.label}:${day()}`, title: `Pause mimic ${w.label}: ${money(Number(w.net))} lost`,
+      body: `Only ${w.wins} of ${w.sales} copied sales made money. “Do it” pauses it (coins already bought stay).`, action: { type: "prompt", text: `pause mimic ${short(w.label)}` } });
+  const winner = f.filter((x: any) => x.sales >= 3 && Number(x.net) > 25 && x.wins / x.sales >= 0.6).sort((a: any, b: any) => Number(b.net) - Number(a.net))[0];
+  if (winner) {
+    const budget = Math.max(100, Math.round((Number(winner.budget_usd) || 100) * 1.5));
+    out.push({ topic: "trades", priority: 2, key: `profit:mimic-grow:${winner.label}:${day()}`, title: `${winner.label} is your best copied wallet: +${money(Number(winner.net))}`,
+      body: `${winner.wins} of ${winner.sales} copied sales made money. “Do it” raises its budget to ${money(budget)} (more adds risk).`, action: { type: "prompt", text: `set mimic budget for ${short(winner.label)} to $${budget}` } });
+  }
+  // 5) When the profit happens.
+  if ((s.hoursOfDay ?? []).length >= 3) {
+    const top = s.hoursOfDay.slice(0, 3);
+    out.push({ topic: "trades", priority: 3, key: `profit:hours:${day()}`, title: `Most of your profit comes around ${top.map((h: any) => h.name.replace(" UTC", "")).join(", ")} UTC`,
+      body: `Those hours made ${money(top.reduce((a: number, h: any) => a + h.won, 0))} of your ${money(s.won)} in winning sales. Ask “schedule my bots to run 13:00–17:00 UTC” to focus on them.` });
+  }
+  return out;
+}
+
 /** Tomo's study notes: tips from links it was trained on (YouTube, news, strategy pages). */
 async function momoTips(userId: string): Promise<Tip[]> {
   const mats = await q<any>(`SELECT id, title, lessons, symbols FROM training_materials WHERE user_id=$1 AND active AND status='learned' AND 'momo' = ANY(tags)
@@ -157,6 +218,7 @@ export async function runAdvisor(userId: string) {
   const tips: Tip[] = [];
   const safe = async (f: () => Promise<Tip[]>) => { try { tips.push(...(await f())); } catch (e: any) { console.error("[advisor]", e?.message); } };
   if (topics.market) await safe(() => marketTips(userId));
+  if (topics.trades) await safe(() => profitTips(userId));
   if (topics.trades || topics.bots || topics.agents) await safe(() => tradingTips(userId, topics));
   if (topics.prompts) await safe(() => promptTips(userId));
   await safe(() => momoTips(userId));

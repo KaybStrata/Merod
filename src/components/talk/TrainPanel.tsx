@@ -27,6 +27,8 @@ type TomoTab = "train" | "activity" | "tips" | "learned" | "autopilot";
 export function TrainPanel() {
   const [tab, setTab] = useState<TomoTab>(() => { try { const v = localStorage.getItem("merod-tomo-tab"); return v === "activity" || v === "tips" || v === "learned" || v === "autopilot" ? v : "train"; } catch { return "train"; } });
   const pick = (t: TomoTab) => { setTab(t); try { localStorage.setItem("merod-tomo-tab", t); } catch { /* ignore */ } };
+  // "Learning" in the bottom-left bar opens this window on the Learned tab.
+  useEffect(() => { const on = (e: any) => { if (e?.detail) setTab(e.detail as TomoTab); }; window.addEventListener("merod-tomo-tab", on); return () => window.removeEventListener("merod-tomo-tab", on); }, []);
   const feed = useTomoFeed();
   const latest = feed.items[0];
   const TABS: [TomoTab, string, any][] = [["train", "Train", GraduationCap], ["activity", "Activity", Activity], ["tips", "Tips", Lightbulb], ["learned", "Learned", Library], ["autopilot", "Autopilot", Bot]];
@@ -305,6 +307,7 @@ function TomoLearned() {
                 <span className="text-[10.5px] font-semibold uppercase tracking-wide text-faint">Taught to</span>
                 {i.taughtTo.length ? i.taughtTo.map((t: any) => <span key={t.label} title={t.detail} className="rounded-md bg-accent-soft px-1.5 text-[10.5px] text-accent-2">{t.label}</span>) : <span className="text-[10.5px] text-faint">nothing yet</span>}
               </div>
+              <UseIn item={i} onChanged={refresh} />
               {!isOpen && i.forward[0] && <div className="mt-1 truncate text-[11px] text-muted">→ {i.forward[0]}</div>}
               {isOpen && (
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -329,6 +332,38 @@ function TomoLearned() {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+const USE_IN: [string, string, string][] = [
+  ["bots", "Bots", "Every bot learns it: its numbers (stop-loss, take-profit, dip, $ per trade) change their settings, and new bots start out knowing it"],
+  ["auton", "Auton", "Auton takes it as a goal and a lesson when it picks coins and opens bots"],
+  ["skill", "Skill", "A skill is made from its rules, and Merod enforces them on every bot, AI and trade"],
+  ["tomo", "Tomo's tips", "Tomo turns it into tips (Tips tab), with a “Do it” button when it has numbers"],
+  ["ai", "Every AI", "Claude, ChatGPT, Tomo and Auton read it when they answer you and plan trades"],
+];
+/** "Use it in": switch one learned link/file on or off for each part of Merod. */
+function UseIn({ item, onChanged }: { item: any; onChanged: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  async function flip(target: string, on: boolean) {
+    setBusy(target);
+    try { const r: any = await api("/api/tomo/library/apply", { method: "POST", json: { id: item.id, target, on } }); toast(r.line, "up"); onChanged(); }
+    catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
+  }
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+      <span className="text-[10.5px] font-semibold uppercase tracking-wide text-faint">Use it in</span>
+      {USE_IN.map(([k, label, hint]) => {
+        const on = !!item.useIn?.[k];
+        return (
+          <button key={k} onClick={() => flip(k, !on)} disabled={!!busy} title={`${hint}. Click to ${on ? "stop using it there" : "use it there"}.`}
+            className={cx("inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px]", on ? "border-up/40 bg-up/10 text-up" : "border-line text-muted hover:border-accent/40 hover:text-text")}>
+            {busy === k ? <Loader2 className="size-3 animate-spin" /> : <span className={cx("size-1.5 rounded-full", on ? "bg-up" : "bg-line-2")} />}{label}
+          </button>
+        );
+      })}
     </div>
   );
 }

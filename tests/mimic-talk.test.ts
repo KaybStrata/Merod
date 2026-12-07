@@ -25,5 +25,6 @@ test("Mimic in Talk: status, trades, pause/resume and budget work from the promp
     assert.match(await mimicTalk(u, "resume mimic all") ?? "", /Resumed all 1 mimics/);
     assert.match(await mimicTalk(u, "set mimic budget to $100") ?? "", /Budget set to \$100\.00/);
     assert.equal(Number((await one<any>("SELECT budget_usd FROM copy_follows WHERE id=$1", [f.id]))!.budget_usd), 100);
+    assert.match(await mimicTalk(u, "set mimic budget for 9936 to $150") ?? "", /Budget set to \$150\.00/, "the wallet number isn't read as the amount");
   } finally { await q("UPDATE users SET role='user' WHERE id=$1", [u]); }
 });
