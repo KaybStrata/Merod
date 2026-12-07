@@ -282,27 +282,27 @@ function AllSeeBox({ onView }: { onView: (v: any) => void }) {
   );
 }
 
-const fmtHours = (h: number) => (h < 1 ? `${+(h * 60).toFixed(2)} min` : h >= 24 && h % 24 === 0 ? `${h / 24} day${h === 24 ? "" : "s"}` : `${+h.toFixed(2)} h`);
+const fmtHours = (h: number) => (h < 1 / 60 ? `${+(h * 3600).toFixed(0)} sec` : h < 1 ? `${+(h * 60).toFixed(2)} min` : h >= 24 && h % 24 === 0 ? `${h / 24} day${h === 24 ? "" : "s"}` : `${+h.toFixed(2)} h`);
 /** "Refresh every" any length: a number + minutes / hours / days. */
 function RefreshEvery({ hours, busy, onSave }: { hours: number; busy: boolean; onSave: (h: number) => void }) {
-  const initUnit = hours < 1 ? "min" : hours >= 24 && hours % 24 === 0 ? "days" : "hours";
-  const toUnit = (h: number, u: string) => String(+(u === "min" ? h * 60 : u === "days" ? h / 24 : h).toFixed(4));
+  const initUnit = hours < 1 / 60 ? "sec" : hours < 1 ? "min" : hours >= 24 && hours % 24 === 0 ? "days" : "hours";
+  const toUnit = (h: number, u: string) => String(+(u === "sec" ? h * 3600 : u === "min" ? h * 60 : u === "days" ? h / 24 : h).toFixed(4));
   const [unit, setUnit] = useState(initUnit);
   const [val, setVal] = useState(toUnit(hours, initUnit));
-  const h = (Number(val) || 0) * (unit === "min" ? 1 / 60 : unit === "days" ? 24 : 1);
+  const h = (Number(val) || 0) * (unit === "sec" ? 1 / 3600 : unit === "min" ? 1 / 60 : unit === "days" ? 24 : 1);
   const changed = Math.abs(h - hours) > 1e-9;
-  const ok = h >= 0.25 && h <= 168;
+  const ok = h >= 15 / 3600 - 1e-9 && h <= 168;
   return (
     <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">Refresh every</span>
       <span className="flex items-center gap-1">
         <input value={val} onChange={(e) => setVal(e.target.value.replace(/[^\d.]/g, ""))} onKeyDown={(e) => { if (e.key === "Enter" && changed && ok) onSave(h); }} inputMode="decimal" placeholder="4"
           className="w-16 rounded-md border border-line bg-bg px-2 py-1 text-[12.5px] text-text outline-none focus:border-accent/60" />
         <select value={unit} onChange={(e) => { setUnit(e.target.value); }} className="rounded-md border border-line bg-bg px-1.5 py-1 text-[12px] text-text">
-          <option value="min">minutes</option><option value="hours">hours</option><option value="days">days</option>
+          <option value="sec">seconds</option><option value="min">minutes</option><option value="hours">hours</option><option value="days">days</option>
         </select>
-        {changed && <button onClick={() => ok && onSave(h)} disabled={busy || !ok} title={ok ? "" : "From 15 minutes to 7 days"} className="rounded-md bg-grad px-2 py-1 text-[11.5px] font-semibold text-bg disabled:opacity-50">Save</button>}
+        {changed && <button onClick={() => ok && onSave(h)} disabled={busy || !ok} title={ok ? "" : "From 15 seconds to 7 days"} className="rounded-md bg-grad px-2 py-1 text-[11.5px] font-semibold text-bg disabled:opacity-50">Save</button>}
       </span>
-      {changed && !ok && <span className="text-down">From 15 minutes to 7 days</span>}
+      {changed && !ok && <span className="text-down">From 15 seconds to 7 days</span>}
     </label>
   );
 }

@@ -160,3 +160,13 @@ test("AllSee Buy with options: position size, sell at $ profit, loop buys again 
     await q("UPDATE allsee_settings SET active=false WHERE user_id=$1", [u]);
   }
 });
+
+test("AllSee Top 20 refresh can be seconds (fastest 15)", async () => {
+  const { allSeeCommand } = await import("@/server/allsee-command");
+  const { getAllSee } = await import("@/server/allsee");
+  const u = await newUser();
+  await allSeeCommand(u, "top 20 every 30 sec");
+  assert.ok(Math.abs(Number((await getAllSee(u)).top20_every_hours) - 30 / 3600) < 1e-9);
+  await allSeeCommand(u, "top 20 every 5 sec");
+  assert.ok(Math.abs(Number((await getAllSee(u)).top20_every_hours) - 15 / 3600) < 1e-9, "never faster than 15 seconds");
+});

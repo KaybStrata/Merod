@@ -50,7 +50,7 @@ export async function setAllSee(userId: string, p: Partial<{ active: boolean; bu
     max: Math.max(1, Math.min(100, Math.round(p.maxOpen ?? Number(c.max_open)))), tp: Math.max(0.01, p.takeProfitPct ?? Number(c.take_profit_pct)),
     sl: Math.max(0, p.stopLossPct ?? Number(c.stop_loss_pct)), min: Math.max(0.2, p.minScore ?? Number(c.min_score)),
   };
-  const t20 = { on: p.top20Active ?? !!c.top20_active, every: Math.max(0.25, p.top20EveryHours ?? Number(c.top20_every_hours ?? 4)), usd: Math.max(1, p.top20Usd ?? Number(c.top20_usd ?? 100)), tp: Math.max(0.001, p.top20TpPct ?? Number(c.top20_tp_pct ?? 0.02)) };
+  const t20 = { on: p.top20Active ?? !!c.top20_active, every: Math.max(15 / 3600, p.top20EveryHours ?? Number(c.top20_every_hours ?? 4)), usd: Math.max(1, p.top20Usd ?? Number(c.top20_usd ?? 100)), tp: Math.max(0.001, p.top20TpPct ?? Number(c.top20_tp_pct ?? 0.02)) };
   const turningOn = t20.on && !c.top20_active;
   return one<any>(`INSERT INTO allsee_settings (user_id, active, budget_usd, trade_usd, max_open, take_profit_pct, stop_loss_pct, min_score, top20_active, top20_every_hours, top20_usd, top20_tp_pct, next_run_at)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
@@ -335,7 +335,9 @@ export async function runAllSee(userId: string) {
 
 /** Worker: every active AllSee that's due. */
 export async function runDueAllSee() {
-  const due = await q<any>("UPDATE allsee_settings SET next_run_at = now() + make_interval(secs => every_sec) WHERE (active OR top20_active) AND next_run_at <= now() RETURNING user_id").catch(() => []);
+  // A Top 20 refresh shorter than the scan interval runs AllSee that often too.
+  const due = await q<any>(`UPDATE allsee_settings SET next_run_at = now() + make_interval(secs => CASE WHEN top20_active THEN LEAST(every_sec, GREATEST(15, top20_every_hours * 3600))::int ELSE every_sec END)
+      WHERE (active OR top20_active) AND next_run_at <= now() RETURNING user_id`).catch(() => []);
   for (const d of due) await runAllSee(d.user_id).catch((e) => console.error("[allsee]", d.user_id, e?.message));
   return due.length;
 }

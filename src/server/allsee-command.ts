@@ -98,8 +98,8 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
   if (/\b(top ?20|top twenty)\b/.test(t)) {
     if (/\b(on|start|enable|turn on)\b/.test(t) && !/\boff\b/.test(t)) { changes.top20Active = true; done.push("Top 20 loop on"); }
     if (/\b(off|stop|disable|turn off|pause)\b/.test(t)) { changes.top20Active = false; done.push("Top 20 loop off"); }
-    const ev = t.match(/every\s+(\d+(?:\.\d+)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?)\b/);
-    if (ev) { const h = /^m/.test(ev[2]) ? num(ev[1]) / 60 : num(ev[1]); changes.top20EveryHours = h; done.push(`Top 20 refreshes every ${ev[1]} ${/^m/.test(ev[2]) ? "min" : "h"}`); }
+    const ev = t.match(/every\s+(\d+(?:\.\d+)?)\s*(s|sec|secs|seconds?|h|hr|hrs|hours?|m|min|mins|minutes?|d|days?)\b/);
+    if (ev) { const n = num(ev[1]), u = ev[2]; const h = /^s/.test(u) ? Math.max(15, n) / 3600 : /^m/.test(u) ? n / 60 : /^d/.test(u) ? n * 24 : n; changes.top20EveryHours = h; done.push(`Top 20 refreshes every ${/^s/.test(u) ? `${Math.max(15, n)} sec` : `${ev[1]} ${/^m/.test(u) ? "min" : /^d/.test(u) ? "days" : "h"}`}`); }
     const each = t.match(/\$\s?(\d[\d,]*(?:\.\d+)?)\s*(?:each|per)/) ?? t.match(/(\d[\d,]*(?:\.\d+)?)\s?\$\s*(?:each|per)/);
     if (each) { changes.top20Usd = num(each[1]); done.push(`Top 20 buys $${each[1]} each`); }
     const tp = t.match(/sell(?:s)?\s+(?:each\s+)?at\s+\+?(\d*\.?\d+)\s*%/);
