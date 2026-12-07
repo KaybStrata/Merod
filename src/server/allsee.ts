@@ -29,17 +29,21 @@ export async function getAllSee(userId: string) {
   return (await one<any>("SELECT * FROM allsee_settings WHERE user_id=$1", [userId])) ?? { user_id: userId, ...DEFAULTS, last_run_at: null };
 }
 
-export async function setAllSee(userId: string, p: Partial<{ active: boolean; budgetUsd: number; tradeUsd: number; maxOpen: number; takeProfitPct: number; stopLossPct: number; minScore: number }>) {
+export async function setAllSee(userId: string, p: Partial<{ active: boolean; budgetUsd: number; tradeUsd: number; maxOpen: number; takeProfitPct: number; stopLossPct: number; minScore: number;
+  top20Active: boolean; top20EveryHours: number; top20Usd: number; top20TpPct: number }>) {
   const c = await getAllSee(userId);
   const n = {
     active: p.active ?? c.active, budget: Math.max(10, p.budgetUsd ?? Number(c.budget_usd)), trade: Math.max(1, p.tradeUsd ?? Number(c.trade_usd)),
     max: Math.max(1, Math.min(100, Math.round(p.maxOpen ?? Number(c.max_open)))), tp: Math.max(0.01, p.takeProfitPct ?? Number(c.take_profit_pct)),
     sl: Math.max(0, p.stopLossPct ?? Number(c.stop_loss_pct)), min: Math.max(0.2, p.minScore ?? Number(c.min_score)),
   };
-  return one<any>(`INSERT INTO allsee_settings (user_id, active, budget_usd, trade_usd, max_open, take_profit_pct, stop_loss_pct, min_score, next_run_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())
-      ON CONFLICT (user_id) DO UPDATE SET active=$2, budget_usd=$3, trade_usd=$4, max_open=$5, take_profit_pct=$6, stop_loss_pct=$7, min_score=$8, next_run_at=now(), updated_at=now() RETURNING *`,
-    [userId, n.active, n.budget, n.trade, n.max, n.tp, n.sl, n.min]);
+  const t20 = { on: p.top20Active ?? !!c.top20_active, every: Math.max(0.25, p.top20EveryHours ?? Number(c.top20_every_hours ?? 4)), usd: Math.max(1, p.top20Usd ?? Number(c.top20_usd ?? 100)), tp: Math.max(0.001, p.top20TpPct ?? Number(c.top20_tp_pct ?? 0.02)) };
+  const turningOn = t20.on && !c.top20_active;
+  return one<any>(`INSERT INTO allsee_settings (user_id, active, budget_usd, trade_usd, max_open, take_profit_pct, stop_loss_pct, min_score, top20_active, top20_every_hours, top20_usd, top20_tp_pct, next_run_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
+      ON CONFLICT (user_id) DO UPDATE SET active=$2, budget_usd=$3, trade_usd=$4, max_open=$5, take_profit_pct=$6, stop_loss_pct=$7, min_score=$8,
+        top20_active=$9, top20_every_hours=$10, top20_usd=$11, top20_tp_pct=$12, top20_refreshed_at = CASE WHEN $13 THEN NULL ELSE allsee_settings.top20_refreshed_at END, next_run_at=now(), updated_at=now() RETURNING *`,
+    [userId, n.active, n.budget, n.trade, n.max, n.tp, n.sl, n.min, t20.on, t20.every, t20.usd, t20.tp, turningOn]);
 }
 
 async function weights(userId: string): Promise<Record<string, number>> {
@@ -113,6 +117,59 @@ async function learn(userId: string, signals: Sig[], retPct: number) {
   }
 }
 
+/** The top 10 Solana meme coins and top 10 stocks right now: biggest 24h gainers with real volume (wild 300%+ pumps skipped). */
+export async function pickTop20() {
+  const base = "a.last_price > 0 AND a.price_updated_at > now() - interval '30 minutes' AND NOT ('demo_data' = ANY(a.risk_flags)) AND a.change_24h IS NOT NULL AND a.change_24h > 0 AND a.change_24h < 300";
+  const memes = await q<any>(`SELECT a.id, a.symbol, a.asset_class, a.change_24h FROM assets a WHERE ${base} AND a.venue='solana' AND 'meme' = ANY(a.categories) AND COALESCE(a.volume_24h,0) >= 100000
+      ORDER BY a.change_24h DESC LIMIT 10`).catch(() => []);
+  const stocks = await q<any>(`SELECT a.id, a.symbol, a.asset_class, a.change_24h FROM assets a WHERE ${base} AND a.asset_class IN ('stock','etf') AND COALESCE(a.volume_24h,0) >= 1000000
+      ORDER BY a.change_24h DESC LIMIT 10`).catch(() => []);
+  return [...memes.map((a) => ({ assetId: a.id, symbol: a.symbol, group: "meme", change24h: Number(a.change_24h) })), ...stocks.map((a) => ({ assetId: a.id, symbol: a.symbol, group: "stock", change24h: Number(a.change_24h) }))];
+}
+
+/** Top 20 loop: refresh the list every N hours; each coin/stock: buy $X → sell at +Y% → buy again. */
+async function runTop20(userId: string, s: any, acct: any, place: any, notes: string[]) {
+  const ctx = (ref: string, key: string) => ({ userId, source: "allsee" as const, sourceRef: ref, idempotencyKey: key, actor: { type: "system" as const, id: "allsee" }, userConfirmed: true });
+  let basket: any[] = Array.isArray(s.top20_basket) ? s.top20_basket : [];
+  const due = !s.top20_refreshed_at || Date.now() - new Date(s.top20_refreshed_at).getTime() >= Number(s.top20_every_hours) * 3600_000;
+  if (due) {
+    basket = await pickTop20();
+    await q("UPDATE allsee_settings SET top20_basket=$2, top20_refreshed_at=now() WHERE user_id=$1", [userId, JSON.stringify(basket)]);
+    notes.push(`Top 20 refreshed: ${basket.filter((b) => b.group === "meme").map((b) => b.symbol).join(", ") || "no meme coins"} | ${basket.filter((b) => b.group === "stock").map((b) => b.symbol).join(", ") || "no stocks"}`);
+  }
+  const tpPct = Number(s.top20_tp_pct), usd = Number(s.top20_usd);
+  const open = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' AND t.kind='top20'", [userId]);
+  // Sell every open lot at +Y% (also coins that left the list: they finish their last cycle).
+  for (const t of open) {
+    const px = Number(t.last_price), entry = Number(t.entry_px);
+    if (!(px > 0 && entry > 0) || ((px - entry) / entry) * 100 < tpPct) continue;
+    const pos = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2", [acct.id, t.asset_id]);
+    const qty = Math.min(Number(t.qty ?? 0), Number(pos?.quantity ?? 0));
+    if (!(qty > 0)) { await q("UPDATE allsee_trades SET status='closed', closed_at=now(), close_reason='Already sold elsewhere', pnl=0, pnl_pct=0 WHERE id=$1", [t.id]); continue; }
+    const { order } = await place({ asset: { assetId: t.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: acct.id } as any, ctx(String(t.id), `allsee:${t.id}:sell`));
+    if (["filled", "partially_filled"].includes(order.status)) {
+      const pnl = Number(order.realized_pnl ?? 0), exit = Number(order.avg_fill_price);
+      await q("UPDATE allsee_trades SET status='closed', sell_order_id=$2, exit_px=$3, pnl=$4, pnl_pct=$5, closed_at=now(), close_reason=$6 WHERE id=$1",
+        [t.id, order.id, exit, pnl, ((exit - entry) / entry) * 100, `Top 20 loop: sold at +${(((exit - entry) / entry) * 100).toFixed(3)}%`]);
+      notes.push(`Top 20: sold ${t.symbol} ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`);
+    }
+  }
+  // Buy every coin on the list that has no open lot (the loop: after each sale it buys again).
+  const holding = new Set((await q<any>("SELECT asset_id FROM allsee_trades WHERE user_id=$1 AND status='open' AND kind='top20'", [userId])).map((r) => r.asset_id));
+  for (const b of basket) {
+    if (holding.has(b.assetId)) continue;
+    const t = await one<any>("INSERT INTO allsee_trades (user_id, asset_id, symbol, kind, score, signals) VALUES ($1,$2,$3,'top20',0,$4) RETURNING id",
+      [userId, b.assetId, b.symbol, JSON.stringify([{ key: "momentum", strength: 1, note: `Top 10 ${b.group === "meme" ? "Solana meme coin" : "stock"} (+${b.change24h.toFixed(1)}% in 24h)` }])]);
+    try {
+      const { order } = await place({ asset: { assetId: b.assetId }, side: "buy", orderType: "market", notionalUsd: usd, timeInForce: "gtc", accountId: acct.id } as any, ctx(String(t!.id), `allsee:${t!.id}:buy`));
+      if (["filled", "partially_filled"].includes(order.status)) {
+        await q("UPDATE allsee_trades SET buy_order_id=$2, entry_px=$3, qty=$4 WHERE id=$1", [t!.id, order.id, Number(order.avg_fill_price), Number(order.filled_quantity)]);
+        notes.push(`Top 20: bought $${usd} of ${b.symbol}`);
+      } else await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [t!.id, String(order.status_reason ?? order.status).slice(0, 200)]);
+    } catch (e: any) { await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [t!.id, String(e?.message ?? e).slice(0, 200)]); }
+  }
+}
+
 async function accountFor(userId: string) {
   return one<any>("SELECT id, kind FROM trading_accounts WHERE user_id=$1 AND kind='paper' ORDER BY created_at LIMIT 1", [userId]);
 }
@@ -120,15 +177,23 @@ async function accountFor(userId: string) {
 /** One AllSee round: manage open trades (take-profit / stop-loss), learn from closed ones, then buy the best new setups. */
 export async function runAllSee(userId: string) {
   const s = await getAllSee(userId);
-  if (!s.active) return { skipped: "off" };
+  if (!s.active && !s.top20_active) return { skipped: "off" };
   const acct = await accountFor(userId);
   if (!acct) return { skipped: "no account" };
   const { place } = await import("./engine/engine");
+  const t20notes: string[] = [];
+  if (s.top20_active) await runTop20(userId, s, acct, place, t20notes).catch((e) => t20notes.push(`Top 20 loop error: ${e?.message ?? e}`));
+  if (!s.active) {
+    if (t20notes.length) { const { publish } = await import("./realtime"); await publish(`user:${userId}`, "allsee", { notes: t20notes }).catch(() => {}); }
+    await q("UPDATE allsee_settings SET last_run_at=now() WHERE user_id=$1", [userId]);
+    return { notes: t20notes, seen: 0 };
+  }
   const ctx = (ref: string, key: string) => ({ userId, source: "allsee" as const, sourceRef: ref, idempotencyKey: key, actor: { type: "system" as const, id: "allsee" }, userConfirmed: true });
   const notes: string[] = [];
 
   // Open trades.
-  const open = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open'", [userId]);
+  const notes2 = t20notes; notes.push(...notes2);
+  const open = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' AND t.kind='scan'", [userId]);
   for (const t of open) {
     const px = Number(t.last_price), entry = Number(t.entry_px);
     if (!(px > 0 && entry > 0)) continue;
@@ -151,7 +216,7 @@ export async function runAllSee(userId: string) {
 
   // New setups.
   const cands = await scan(userId);
-  const stillOpen = await q<any>("SELECT asset_id, entry_px, qty FROM allsee_trades WHERE user_id=$1 AND status='open'", [userId]);
+  const stillOpen = await q<any>("SELECT asset_id, entry_px, qty FROM allsee_trades WHERE user_id=$1 AND status='open' AND kind='scan'", [userId]);
   const inPlay = stillOpen.reduce((a, t) => a + Number(t.entry_px ?? 0) * Number(t.qty ?? 0), 0);
   let slots = Number(s.max_open) - stillOpen.length, room = Number(s.budget_usd) - inPlay;
   const held = new Set(stillOpen.map((t) => t.asset_id));
@@ -181,7 +246,7 @@ export async function runAllSee(userId: string) {
 
 /** Worker: every active AllSee that's due. */
 export async function runDueAllSee() {
-  const due = await q<any>("UPDATE allsee_settings SET next_run_at = now() + make_interval(secs => every_sec) WHERE active AND next_run_at <= now() RETURNING user_id").catch(() => []);
+  const due = await q<any>("UPDATE allsee_settings SET next_run_at = now() + make_interval(secs => every_sec) WHERE (active OR top20_active) AND next_run_at <= now() RETURNING user_id").catch(() => []);
   for (const d of due) await runAllSee(d.user_id).catch((e) => console.error("[allsee]", d.user_id, e?.message));
   return due.length;
 }

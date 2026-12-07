@@ -61,6 +61,8 @@ export default function AllSeePage() {
         ))}
       </div>
 
+      <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} />
+
       <div className="rounded-xl border border-line bg-panel p-3">
         <div className="mb-2 text-[13px] font-semibold">Settings</div>
         <div className="flex flex-wrap items-end gap-3">
@@ -92,8 +94,8 @@ export default function AllSeePage() {
         </div>
         <div className="space-y-4">
           <div className="rounded-xl border border-line bg-panel p-3">
-            <div className="mb-2 text-[13px] font-semibold">Open trades ({data.open.length})</div>
-            {!data.open.length ? <div className="text-[12px] text-faint">None yet.</div> : data.open.map((t: any) => {
+            <div className="mb-2 text-[13px] font-semibold">Open trades from the scan ({data.open.filter((t: any) => t.kind !== "top20").length})</div>
+            {!data.open.filter((t: any) => t.kind !== "top20").length ? <div className="text-[12px] text-faint">None yet.</div> : data.open.filter((t: any) => t.kind !== "top20").map((t: any) => {
               const g = Number(t.entry_px) > 0 ? ((Number(t.last_price) - Number(t.entry_px)) / Number(t.entry_px)) * 100 : 0;
               return <div key={t.id} className="flex items-center gap-2 border-b border-line/50 py-1 text-[12px] last:border-0"><span className="font-semibold">{t.symbol}</span><span className="text-faint">in {px(t.entry_px)} → {px(t.last_price)}</span><span className={cx("ml-auto num", g >= 0 ? "text-up" : "text-down")}>{g >= 0 ? "+" : ""}{g.toFixed(2)}%</span></div>;
             })}
@@ -121,6 +123,55 @@ export default function AllSeePage() {
             ))}</tbody></table></div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Top 20 loop: every N hours the top 10 Solana meme coins + top 10 stocks; $X each, sold at +Y%, bought again. */
+function Top20({ s, open, busy, onPatch }: { s: any; open: any[]; busy: boolean; onPatch: (b: any, msg?: string) => void }) {
+  const [v, setV] = useState<Record<string, string>>({});
+  const basket: any[] = Array.isArray(s.top20_basket) ? s.top20_basket : [];
+  const next = s.top20_refreshed_at ? new Date(new Date(s.top20_refreshed_at).getTime() + Number(s.top20_every_hours) * 3600_000) : null;
+  const inp = (k: string, label: string, val: any, suffix: string) => (
+    <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">{label}</span>
+      <span className="flex items-center gap-1"><input value={v[k] ?? String(val ?? "")} onChange={(e) => setV({ ...v, [k]: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal"
+        className="w-20 rounded-md border border-line bg-bg px-2 py-1 text-[12.5px] text-text outline-none focus:border-accent/60" /><span className="text-faint">{suffix}</span></span></label>
+  );
+  return (
+    <div className="rounded-xl border border-accent/30 bg-panel p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="text-[13px] font-semibold">Top 20 loop</div>
+        <span className="text-[11.5px] text-muted">every {Number(s.top20_every_hours)}h: top 10 Solana meme coins + top 10 stocks · ${Number(s.top20_usd)} each · sell each at +{Number(s.top20_tp_pct)}% · buy again</span>
+        <button onClick={() => onPatch({ top20Active: !s.top20_active }, s.top20_active ? "Top 20 loop is off. Open lots still sell at their target." : "Top 20 loop is on: it picks the 20 now and loops them.")} disabled={busy}
+          role="switch" aria-checked={!!s.top20_active}
+          className={cx("ml-auto relative h-6 w-11 rounded-full border transition-colors", s.top20_active ? "border-up/50 bg-up/30" : "border-line bg-panel-2")}>
+          <span className={cx("absolute top-0.5 size-4.5 rounded-full bg-text transition-all", s.top20_active ? "left-[22px]" : "left-0.5")} style={{ width: 18, height: 18 }} />
+        </button>
+      </div>
+      <div className="mt-2 flex flex-wrap items-end gap-3">
+        {inp("top20EveryHours", "Refresh every", s.top20_every_hours, "hours")}
+        {inp("top20Usd", "Each buy", s.top20_usd, "$")}
+        {inp("top20TpPct", "Sell at", s.top20_tp_pct, "%")}
+        {Object.keys(v).length > 0 && <button onClick={() => { onPatch(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Number(x)])), "Saved"); setV({}); }} disabled={busy} className="rounded-lg bg-grad px-3 py-1.5 text-[12.5px] font-semibold text-bg">Save</button>}
+        <span className="text-[11px] text-faint">{s.top20_refreshed_at ? `picked ${ago(s.top20_refreshed_at)}${next ? ` · next pick ${next.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}` : "not picked yet"}</span>
+      </div>
+      {basket.length > 0 && (
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {(["meme", "stock"] as const).map((g) => (
+            <div key={g} className="rounded-lg border border-line p-2 text-[11.5px]">
+              <div className="mb-1 font-semibold text-faint">{g === "meme" ? "Top 10 Solana meme coins" : "Top 10 stocks"}</div>
+              {basket.filter((b) => b.group === g).map((b) => {
+                const lot = open.find((t) => t.asset_id === b.assetId);
+                const gp = lot && Number(lot.entry_px) > 0 ? ((Number(lot.last_price) - Number(lot.entry_px)) / Number(lot.entry_px)) * 100 : null;
+                return <div key={b.assetId} className="flex gap-2"><span className="w-20 truncate font-semibold">{b.symbol}</span><span className="text-faint">+{Number(b.change24h).toFixed(1)}% 24h</span>
+                  <span className={cx("ml-auto num", gp == null ? "text-faint" : gp >= 0 ? "text-up" : "text-down")}>{gp == null ? "buying…" : `holding ${gp >= 0 ? "+" : ""}${gp.toFixed(3)}%`}</span></div>;
+              })}
+              {!basket.filter((b) => b.group === g).length && <div className="text-faint">{g === "stock" ? "No stock qualifies right now (market closed or no gainers with volume)." : "No meme coin qualifies right now."}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="mt-2 text-[10.5px] text-faint">Paper money. Your profit-only rule still applies: +{Number(s.top20_tp_pct)}% is smaller than trading fees, so each sale waits until the price covers fees and it&apos;s truly in profit.</p>
     </div>
   );
 }

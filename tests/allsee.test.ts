@@ -39,3 +39,26 @@ test("AllSee: scans signals, buys what 2+ agree on, sells at take-profit and lea
     await q("UPDATE allsee_settings SET active=false WHERE user_id=$1", [u]);
   }
 });
+
+test("AllSee Top 20 loop: picks top meme coins + stocks, buys $100 each, sells at the target and buys again", async () => {
+  const { setAllSee, runAllSee } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  const meme = (await one<any>("SELECT id, symbol, change_24h, volume_24h, categories, price_updated_at, last_price FROM assets WHERE venue='solana' AND 'meme' = ANY(categories) AND last_price > 0 AND NOT ('demo_data'=ANY(risk_flags)) LIMIT 1"))!;
+  await q("UPDATE assets SET change_24h=299, volume_24h=9e9, price_updated_at=now() WHERE id=$1", [meme.id]);
+  try {
+    await setAllSee(u, { top20Active: true, top20Usd: 100, top20TpPct: 0.02 });
+    const r1: any = await runAllSee(u);
+    assert.match(r1.notes.join(" "), /Top 20 refreshed/, JSON.stringify(r1));
+    assert.match(r1.notes.join(" "), new RegExp(`Top 20: bought \\$100 of ${meme.symbol}`), JSON.stringify(r1));
+    const lot = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND kind='top20' AND asset_id=$2 AND status='open'", [u, meme.id]))!;
+    // +1% (well above +0.02% plus fees): it sells, then buys again on the next round.
+    await q("UPDATE assets SET last_price=$2, price_updated_at=now() WHERE id=$1", [meme.id, Number(lot.entry_px) * 1.01]);
+    const r2: any = await runAllSee(u);
+    assert.match(r2.notes.join(" "), new RegExp(`Top 20: sold ${meme.symbol} \\+\\$`), JSON.stringify(r2));
+    assert.match(r2.notes.join(" "), new RegExp(`Top 20: bought \\$100 of ${meme.symbol}`), "loops: buys it again");
+  } finally {
+    await q("UPDATE assets SET change_24h=$2, volume_24h=$3, last_price=$4 WHERE id=$1", [meme.id, meme.change_24h, meme.volume_24h, meme.last_price]);
+    await q("UPDATE allsee_settings SET top20_active=false WHERE user_id=$1", [u]);
+  }
+});

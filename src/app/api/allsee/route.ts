@@ -8,7 +8,8 @@ export const GET = route(async () => ok(await allSeeView((await requireUser()).i
 export const PATCH = route(async (req) => {
   const u = await requireUser();
   const b = await parse(req, z.object({ active: z.boolean().optional(), budgetUsd: z.number().min(10).max(1e9).optional(), tradeUsd: z.number().min(1).max(1e8).optional(),
-    maxOpen: z.number().int().min(1).max(100).optional(), takeProfitPct: z.number().min(0.01).max(1000).optional(), stopLossPct: z.number().min(0).max(100).optional(), minScore: z.number().min(0.2).max(10).optional() }));
+    maxOpen: z.number().int().min(1).max(100).optional(), takeProfitPct: z.number().min(0.01).max(1000).optional(), stopLossPct: z.number().min(0).max(100).optional(), minScore: z.number().min(0.2).max(10).optional(),
+    top20Active: z.boolean().optional(), top20EveryHours: z.number().min(0.25).max(168).optional(), top20Usd: z.number().min(1).max(1e7).optional(), top20TpPct: z.number().min(0.001).max(100).optional() }));
   await setAllSee(u.id, b);
   return ok(await allSeeView(u.id));
 });
