@@ -51,7 +51,7 @@ test("the prompt box answers a coin question with live + historical data", async
   await q("UPDATE trading_permissions SET allow_ai_prompts=true WHERE user_id=$1", [me]);
   await q("UPDATE user_profiles SET ai_provider='merod' WHERE user_id=$1", [me]);
   const realFetch = globalThis.fetch;
-  const start = Date.UTC(2025, 10, 24);
+  const start = Date.now() - 365 * DAY * 1000; // a year of history ending today
   globalThis.fetch = (async (url: any) => {
     const u = String(url);
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
