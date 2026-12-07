@@ -172,7 +172,7 @@ export function CopyBotsPanel({ compact = false, variant = "mimic" }: { compact?
                   <span>{f.kind === "user" ? [f.include_external && "incl. outside-Merod trades", f.include_paper && "incl. paper", f.copy_sells ? "copies sells" : "buys only"].filter(Boolean).join(" · ") : f.copy_sells ? "copies sells" : "buys only"}</span>
                   {f.last_checked_at && <span>checked {ago(f.last_checked_at)}</span>}
                 </div>
-                {f.last_error && <p className="mt-1 text-[11px] text-warn">{f.last_error}</p>}
+                {f.last_error && <MimicErrorFix error={String(f.last_error)} />}
               </div>
             ))}
           </div>
@@ -256,5 +256,28 @@ export function MimicToggle({ wallet, follow, onChange, label = true }: { wallet
       <span className={cx("relative h-3.5 w-6 rounded-full transition-colors", on ? "bg-up" : "bg-panel-2 ring-1 ring-line")}><span className={cx("absolute top-0.5 size-2.5 rounded-full bg-white transition-all", on ? "left-[12px]" : "left-0.5")} /></span>
       {label && "Mimic"}
     </button>
+  );
+}
+
+/** A Mimic warning with a link straight to where it's fixed (the provider's dashboard, and where its key goes in Merod). */
+function MimicErrorFix({ error }: { error: string }) {
+  const e = error.toLowerCase();
+  const fix = e.includes("helius")
+    ? { why: /429|max usage|limit|credits/.test(e) ? "Helius has used up its plan's requests for now, so Merod can't read this wallet's trades." : "Merod can't read this wallet's trades from Helius.",
+        provider: "Open Helius: upgrade the plan or create a new API key", href: "https://dashboard.helius.dev/" }
+    : e.includes("birdeye")
+    ? { why: "Birdeye (top wallets and token traders) didn't answer.", provider: "Open Birdeye: check the plan or API key", href: "https://bds.birdeye.so/" }
+    : null;
+  return (
+    <div className="mt-1 text-[11px] text-warn">
+      <span>⚠ {error}</span>
+      {fix && (
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+          <span className="text-muted">{fix.why}</span>
+          <a href={fix.href} target="_blank" rel="noreferrer" className="font-semibold text-accent-2 underline-offset-2 hover:underline">{fix.provider} ↗</a>
+          <a href="/admin/integrations" className="font-semibold text-accent-2 underline-offset-2 hover:underline">Paste the new key in Admin → Integrations →</a>
+        </div>
+      )}
+    </div>
   );
 }
