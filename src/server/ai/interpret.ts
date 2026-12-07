@@ -210,6 +210,12 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       { type: "app_action", title: "Review setting", steps: [{ op: "settings", section: "risk", values: { review_first: on }, label: `Review before anything runs: ${on ? "ON" : "OFF"}` }] } as any, "needs_approval", null);
   }
   const reviewFirst = !!(await one<any>("SELECT review_first FROM risk_settings WHERE user_id=$1", [userId]).catch(() => null))?.review_first;
+  // "What coins/stocks were my profits for the past hour?" → profit per coin/stock for that window (sold only).
+  if (!input.part) {
+    const { profitByCoin } = await import("./profit-answers");
+    const pa = await profitByCoin(userId, text).catch((e: any) => `Couldn't read your sales: ${e.message}`);
+    if (pa) return early(pa, null, "info", null);
+  }
   // Mimic in Talk: "how are my mimics doing", "pause mimic 9936", "set mimic budget to $100".
   if (!input.part) {
     const { mimicTalk } = await import("../copy/talk");
