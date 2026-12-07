@@ -244,6 +244,7 @@ function SellAt({ trade, onSaved }: { trade: any; onSaved: (view: any) => void }
       {box("price", "or $", "", "price")}
       <button onClick={() => opt({ loop: !trade.loop })} title="Loop: when it sells, buy it again with the same settings"
         className={cx("rounded border px-1.5 py-0.5 text-[10.5px] font-semibold", trade.loop ? "border-up/50 bg-up/10 text-up" : "border-line text-muted hover:text-text")}>Loop {trade.loop ? "on" : "off"}</button>
+      {trade.loop && <HoldingLoopFor trade={trade} onSave={(m) => opt({ loopMinutes: m })} />}
     </span>
   );
 }
@@ -328,10 +329,12 @@ function BuyPanel({ c, s, onDone }: { c: any; s: any; onDone: (view: any) => voi
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [v, setV] = useState({ usd: String(Number(s.trade_usd)), pct: String(Number(s.take_profit_pct)), profit: Number(s.take_profit_usd) > 0 ? String(Number(s.take_profit_usd)) : "", loop: s.loop !== false });
+  const [dur, setDur] = useState<{ n: string; unit: string }>({ n: "", unit: "forever" });
+  const loopMinutes = dur.unit === "forever" || !(Number(dur.n) > 0) ? null : Number(dur.n) * (dur.unit === "sec" ? 1 / 60 : dur.unit === "min" ? 1 : dur.unit === "hours" ? 60 : 1440);
   async function buy() {
     setBusy(true);
     try {
-      const r: any = await api("/api/allsee", { method: "POST", json: { assetId: c.assetId, usd: Number(v.usd) || undefined, targetPct: v.pct === "" ? null : Number(v.pct), targetUsd: v.profit === "" ? null : Number(v.profit), loop: v.loop } });
+      const r: any = await api("/api/allsee", { method: "POST", json: { assetId: c.assetId, usd: Number(v.usd) || undefined, targetPct: v.pct === "" ? null : Number(v.pct), targetUsd: v.profit === "" ? null : Number(v.profit), loop: v.loop, loopMinutes } });
       onDone(r.view); toast(r.line, /Couldn't/.test(r.line) ? "down" : "up"); setOpen(false);
     } catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
@@ -347,6 +350,7 @@ function BuyPanel({ c, s, onDone }: { c: any; s: any; onDone: (view: any) => voi
       {inp("profit", "and/or $", "profit", "$")}
       <button onClick={() => setV({ ...v, loop: !v.loop })} title="Loop: when it sells, buy it again with the same settings"
         className={cx("rounded border px-1.5 py-0.5 font-semibold", v.loop ? "border-up/50 bg-up/10 text-up" : "border-line text-muted")}>Loop {v.loop ? "on" : "off"}</button>
+      {v.loop && <LoopFor dur={dur} setDur={setDur} />}
       <span className="ml-auto flex gap-1">
         <button onClick={buy} disabled={busy} className="rounded-md bg-grad px-2 py-0.5 font-semibold text-bg disabled:opacity-60">{busy ? "…" : `Buy ${c.symbol}${s.real_money ? " (real)" : ""}`}</button>
         <button onClick={() => setOpen(false)} className="rounded-md px-1.5 py-0.5 text-muted hover:text-text">Cancel</button>
@@ -385,5 +389,29 @@ function MasterSwitches({ s, open, onDone }: { s: any; open: any[]; onDone: (v: 
       {big("automate", automated, "Automate", "AllSee scans and buys on its own and the Top 20 loop runs, all with the settings above.")}
       {big("loop", looping, "Loop", "Every coin/stock buys again after it sells: the scan, every open holding, and the Top 20.")}
     </div>
+  );
+}
+
+/** "for __ seconds/minutes/hours/days" or forever: how long a loop keeps buying again. */
+function LoopFor({ dur, setDur }: { dur: { n: string; unit: string }; setDur: (d: { n: string; unit: string }) => void }) {
+  return (
+    <span className="flex items-center gap-1">for
+      {dur.unit !== "forever" && <input value={dur.n} onChange={(e) => setDur({ ...dur, n: e.target.value.replace(/[^\d.]/g, "") })} placeholder="2" inputMode="decimal"
+        className="w-12 rounded border border-line bg-bg px-1.5 py-0.5 text-[11.5px] text-text outline-none focus:border-accent/60" />}
+      <select value={dur.unit} onChange={(e) => setDur({ ...dur, unit: e.target.value })} className="rounded border border-line bg-bg px-1 py-0.5 text-[11px] text-text">
+        <option value="forever">forever</option><option value="sec">seconds</option><option value="min">minutes</option><option value="hours">hours</option><option value="days">days</option>
+      </select>
+    </span>
+  );
+}
+/** On a holding: how long its loop runs (shows the end time; change it). */
+function HoldingLoopFor({ trade, onSave }: { trade: any; onSave: (minutes: number | null) => void }) {
+  const [dur, setDur] = useState<{ n: string; unit: string }>({ n: "", unit: trade.loop_until ? "hours" : "forever" });
+  const [edit, setEdit] = useState(false);
+  const m = dur.unit === "forever" || !(Number(dur.n) > 0) ? null : Number(dur.n) * (dur.unit === "sec" ? 1 / 60 : dur.unit === "min" ? 1 : dur.unit === "hours" ? 60 : 1440);
+  if (!edit) return <button onClick={() => setEdit(true)} className="text-[10.5px] text-muted underline-offset-2 hover:underline">{trade.loop_until ? `until ${new Date(trade.loop_until).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "forever"}</button>;
+  return (
+    <span className="flex items-center gap-1"><LoopFor dur={dur} setDur={setDur} />
+      <button onClick={() => { onSave(m); setEdit(false); }} className="rounded bg-grad px-1.5 py-0.5 text-[10.5px] font-semibold text-bg">Set</button></span>
   );
 }

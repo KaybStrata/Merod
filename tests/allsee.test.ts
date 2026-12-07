@@ -188,3 +188,24 @@ test("AllSee master switches: Automate turns everything on/off; Loop loops the s
   s = await getAllSee(u);
   assert.deepEqual([s.active, s.top20_active], [false, false]);
 });
+
+test("AllSee loop for a set time: buys again while time is left, stops after it runs out", async () => {
+  const { setAllSee, runAllSee, buyNow } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  const a = (await one<any>("SELECT id, last_price FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  try {
+    await setAllSee(u, { active: true, autoBuy: false });
+    assert.match(await buyNow(u, a.id, { usd: 30, targetPct: 1, loop: true, loopMinutes: 120 }), /loop until/);
+    const t = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
+    assert.ok(t.loop_until && new Date(t.loop_until).getTime() > Date.now() + 110 * 60_000);
+    await q("UPDATE allsee_trades SET loop_until = now() - interval '1 minute' WHERE id=$1", [t.id]); // time's up
+    await q("UPDATE assets SET last_price=$2, price_updated_at=now() WHERE id=$1", [a.id, Number(t.entry_px) * 1.05]);
+    const r: any = await runAllSee(u);
+    assert.match(r.notes.join(" "), /Loop for SOL ended/, JSON.stringify(r));
+    assert.equal((await one<any>("SELECT count(*)::int AS n FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!.n, 0, "not bought again");
+  } finally {
+    await q("UPDATE assets SET last_price=$2 WHERE id=$1", [a.id, a.last_price]);
+    await q("UPDATE allsee_settings SET active=false WHERE user_id=$1", [u]);
+  }
+});

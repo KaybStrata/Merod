@@ -227,7 +227,7 @@ export async function setTargetPrice(userId: string, tradeId: number, price: num
 }
 
 /** The Buy button on a candidate: buys it now at AllSee's "each buy" size (paper or real money, as set). */
-export type TradeOpts = { usd?: number | null; targetPct?: number | null; targetUsd?: number | null; loop?: boolean };
+export type TradeOpts = { usd?: number | null; targetPct?: number | null; targetUsd?: number | null; loop?: boolean; /** loop for this many minutes (null = forever) */ loopMinutes?: number | null; /** keep an existing deadline when re-buying */ loopUntil?: string | null };
 /** The Buy button: buy one coin/stock now, with its own size, sell-at % and/or $ profit, and loop (buy again after it sells). */
 export async function buyNow(userId: string, assetId: string, o: TradeOpts = {}) {
   const s = await getAllSee(userId);
@@ -237,10 +237,11 @@ export async function buyNow(userId: string, assetId: string, o: TradeOpts = {})
   const usd = Number(o.usd) > 0 ? Number(o.usd) : Number(s.trade_usd);
   const r = await buyFor(userId, s, { assetId, symbol: a.symbol, score: top?.score ?? 0, signals: top?.signals ?? [] }, usd);
   if (!r.ok) return `Couldn't buy ${a.symbol}: ${r.why}`;
-  await q("UPDATE allsee_trades SET size_usd=$2, target_pct=$3, target_usd=$4, loop=$5 WHERE id=$1",
-    [r.id, usd, Number(o.targetPct) > 0 ? Number(o.targetPct) : null, Number(o.targetUsd) > 0 ? Number(o.targetUsd) : null, !!o.loop]);
+  const until = o.loopUntil ?? (o.loop && Number(o.loopMinutes) > 0 ? new Date(Date.now() + Number(o.loopMinutes) * 60_000).toISOString() : null);
+  await q("UPDATE allsee_trades SET size_usd=$2, target_pct=$3, target_usd=$4, loop=$5, loop_until=$6 WHERE id=$1",
+    [r.id, usd, Number(o.targetPct) > 0 ? Number(o.targetPct) : null, Number(o.targetUsd) > 0 ? Number(o.targetUsd) : null, !!o.loop, o.loop ? until : null]);
   const sellAt = [Number(o.targetPct) > 0 ? `+${o.targetPct}%` : null, Number(o.targetUsd) > 0 ? `$${o.targetUsd} profit` : null].filter(Boolean).join(" or ") || `+${Number(s.take_profit_pct)}%`;
-  return `Bought $${usd.toFixed(2)} of ${a.symbol} (${s.real_money ? "real money" : "paper"}). Sells at ${sellAt}${o.loop ? ", then buys it again (loop)" : ""}.`;
+  return `Bought $${usd.toFixed(2)} of ${a.symbol} (${s.real_money ? "real money" : "paper"}). Sells at ${sellAt}${o.loop ? `, then buys it again (loop${until ? ` until ${new Date(until).toUTCString().slice(5, 22)} UTC` : ""})` : ""}.`;
 }
 
 /**
@@ -260,11 +261,14 @@ export async function masterSwitch(userId: string, which: "automate" | "loop", o
 }
 
 /** Change a holding's options: sell at $ profit, loop on/off. */
-export async function setTradeOptions(userId: string, tradeId: number, o: { targetUsd?: number | null; loop?: boolean }) {
-  const r = await one<any>(`UPDATE allsee_trades SET target_usd = CASE WHEN $3::boolean THEN $4 ELSE target_usd END, loop = COALESCE($5, loop)
-      WHERE id=$1 AND user_id=$2 AND status='open' RETURNING symbol, loop, target_usd`, [tradeId, userId, o.targetUsd !== undefined, o.targetUsd && o.targetUsd > 0 ? o.targetUsd : null, o.loop ?? null]);
+export async function setTradeOptions(userId: string, tradeId: number, o: { targetUsd?: number | null; loop?: boolean; loopMinutes?: number | null }) {
+  const until = o.loopMinutes === undefined ? undefined : Number(o.loopMinutes) > 0 ? new Date(Date.now() + Number(o.loopMinutes) * 60_000).toISOString() : null;
+  const r = await one<any>(`UPDATE allsee_trades SET target_usd = CASE WHEN $3::boolean THEN $4 ELSE target_usd END, loop = COALESCE($5, loop),
+        loop_until = CASE WHEN $6::boolean THEN $7::timestamptz ELSE loop_until END
+      WHERE id=$1 AND user_id=$2 AND status='open' RETURNING symbol, loop, target_usd, loop_until`,
+    [tradeId, userId, o.targetUsd !== undefined, o.targetUsd && o.targetUsd > 0 ? o.targetUsd : null, o.loop ?? null, until !== undefined, until ?? null]);
   if (!r) throw new Error("That holding isn't open any more");
-  return `${r.symbol}: ${r.target_usd ? `sells at $${Number(r.target_usd)} profit` : "no $ target"} · loop ${r.loop ? "on (buys again after it sells)" : "off"}`;
+  return `${r.symbol}: ${r.target_usd ? `sells at $${Number(r.target_usd)} profit` : "no $ target"} · loop ${r.loop ? `on${r.loop_until ? ` until ${new Date(r.loop_until).toUTCString().slice(5, 22)} UTC` : " (forever)"}` : "off"}`;
 }
 
 async function accountFor(userId: string) {
@@ -315,8 +319,9 @@ export async function runAllSee(userId: string) {
       await learn(userId, t.signals ?? [], ret);
       notes.push(`Sold ${t.symbol} ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`);
       // Loop: buy it again with the same size and sell targets.
-      if (t.loop) {
-        const again = await buyNow(userId, t.asset_id, { usd: Number(t.size_usd) || Number(s.trade_usd), targetPct: t.target_pct != null ? Number(t.target_pct) : null, targetUsd: t.target_usd != null ? Number(t.target_usd) : null, loop: true }).catch((e: any) => `Couldn't buy ${t.symbol} again: ${e.message}`);
+      if (t.loop && t.loop_until && new Date(t.loop_until).getTime() <= Date.now()) notes.push(`Loop for ${t.symbol} ended (its time ran out), so it isn't bought again`);
+      else if (t.loop) {
+        const again = await buyNow(userId, t.asset_id, { usd: Number(t.size_usd) || Number(s.trade_usd), targetPct: t.target_pct != null ? Number(t.target_pct) : null, targetUsd: t.target_usd != null ? Number(t.target_usd) : null, loop: true, loopUntil: t.loop_until ? new Date(t.loop_until).toISOString() : null }).catch((e: any) => `Couldn't buy ${t.symbol} again: ${e.message}`);
         notes.push(`Loop: ${again}`);
       }
     }
