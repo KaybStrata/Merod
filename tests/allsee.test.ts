@@ -139,3 +139,24 @@ test("Merod AI on the AllSee page: AllSee commands go to AllSee; a bot made ther
   assert.match(r2.message.plan.config.name, /^AllSee · /);
   assert.match(r2.message.content, /^For AllSee: .*runs next to AllSee/s);
 });
+
+test("AllSee Buy with options: position size, sell at $ profit, loop buys again with the same settings", async () => {
+  const { setAllSee, runAllSee, buyNow } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  const a = (await one<any>("SELECT id, symbol, last_price FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  try {
+    await setAllSee(u, { active: true, autoBuy: false });
+    assert.match(await buyNow(u, a.id, { usd: 40, targetPct: 90, targetUsd: 2, loop: true }), /Bought \$40\.00 of SOL .*Sells at \+90% or \$2 profit, then buys it again \(loop\)/);
+    const t = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
+    assert.deepEqual([Number(t.size_usd), Number(t.target_usd), t.loop], [40, 2, true]);
+    await q("UPDATE assets SET last_price=$2, price_updated_at=now() WHERE id=$1", [a.id, Number(t.entry_px) * 1.1]); // +10% on $40 = $4 ≥ $2
+    const r: any = await runAllSee(u);
+    assert.match(r.notes.join(" "), /Sold SOL.*Loop: Bought \$40\.00 of SOL/, JSON.stringify(r));
+    const t2 = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
+    assert.deepEqual([Number(t2.size_usd), Number(t2.target_usd), t2.loop], [40, 2, true], "the new lot keeps the same settings");
+  } finally {
+    await q("UPDATE assets SET last_price=$2 WHERE id=$1", [a.id, a.last_price]);
+    await q("UPDATE allsee_settings SET active=false WHERE user_id=$1", [u]);
+  }
+});

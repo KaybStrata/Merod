@@ -98,8 +98,7 @@ export default function AllSeePage() {
                     {data.open.some((t: any) => t.asset_id === c.assetId)
                       ? <span className="ml-auto rounded bg-up/15 px-1.5 text-[10.5px] font-semibold text-up">Holding</span>
                       : <><span className="ml-auto text-[10.5px] text-faint">Watching</span>
-                        <button onClick={() => buyOne(c.assetId, c.symbol)} disabled={!!busy} title={`Buy $${Number(s.trade_usd)} of ${c.symbol} now (${s.real_money ? "real money" : "paper"})`}
-                          className="rounded-md border border-accent/50 px-1.5 py-0.5 text-[10.5px] font-semibold text-accent-2 hover:bg-accent/10">{busy === `buy:${c.assetId}` ? "…" : `Buy $${Number(s.trade_usd)}`}</button></>}
+                        <BuyPanel c={c} s={s} onDone={(v) => setData(v)} /></>}
                   </div>
                 </li>
               ))}
@@ -233,10 +232,16 @@ function SellAt({ trade, onSaved }: { trade: any; onSaved: (view: any) => void }
       {v[k] !== cur[k] && <button onClick={() => save(k)} className="rounded bg-grad px-1.5 py-0.5 text-[10.5px] font-semibold text-bg">Set</button>}
     </span>
   );
+  async function opt(json: any) {
+    try { const r: any = await api("/api/allsee", { method: "POST", json: { tradeId: trade.id, ...json } }); onSaved(r.view); toast(r.line, "up"); } catch (e: any) { toast(e.message, "down"); }
+  }
   return (
     <span className="ml-auto flex flex-wrap items-center gap-2 text-[11px] text-faint">
       {box("pct", "sell at +", "%", "profit")}
+      <ProfitUsd value={trade.target_usd} onSave={(v) => opt({ targetUsd: v })} />
       {box("price", "or $", "", "price")}
+      <button onClick={() => opt({ loop: !trade.loop })} title="Loop: when it sells, buy it again with the same settings"
+        className={cx("rounded border px-1.5 py-0.5 text-[10.5px] font-semibold", trade.loop ? "border-up/50 bg-up/10 text-up" : "border-line text-muted hover:text-text")}>Loop {trade.loop ? "on" : "off"}</button>
     </span>
   );
 }
@@ -299,5 +304,52 @@ function RefreshEvery({ hours, busy, onSave }: { hours: number; busy: boolean; o
       </span>
       {changed && !ok && <span className="text-down">From 15 minutes to 7 days</span>}
     </label>
+  );
+}
+
+/** "or $X profit" on a holding. */
+function ProfitUsd({ value, onSave }: { value: any; onSave: (v: number | null) => void }) {
+  const cur = value ? String(Number(value)) : "";
+  const [v, setV] = useState(cur);
+  return (
+    <span className="flex items-center gap-1">or $
+      <input value={v} onChange={(e) => setV(e.target.value.replace(/[^\d.]/g, ""))} onKeyDown={(e) => { if (e.key === "Enter") onSave(v === "" ? null : Number(v)); }} placeholder="profit" inputMode="decimal"
+        className="w-16 rounded border border-line bg-bg px-1.5 py-0.5 text-[11.5px] text-text outline-none focus:border-accent/60" />profit
+      {v !== cur && <button onClick={() => onSave(v === "" ? null : Number(v))} className="rounded bg-grad px-1.5 py-0.5 text-[10.5px] font-semibold text-bg">Set</button>}
+    </span>
+  );
+}
+
+/** Buy a candidate with its own position size, sell at % and/or $ profit, and loop. */
+function BuyPanel({ c, s, onDone }: { c: any; s: any; onDone: (view: any) => void }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [v, setV] = useState({ usd: String(Number(s.trade_usd)), pct: String(Number(s.take_profit_pct)), profit: Number(s.take_profit_usd) > 0 ? String(Number(s.take_profit_usd)) : "", loop: s.loop !== false });
+  async function buy() {
+    setBusy(true);
+    try {
+      const r: any = await api("/api/allsee", { method: "POST", json: { assetId: c.assetId, usd: Number(v.usd) || undefined, targetPct: v.pct === "" ? null : Number(v.pct), targetUsd: v.profit === "" ? null : Number(v.profit), loop: v.loop } });
+      onDone(r.view); toast(r.line, /Couldn't/.test(r.line) ? "down" : "up"); setOpen(false);
+    } catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
+  }
+  const inp = (k: "usd" | "pct" | "profit", pre: string, post: string, ph: string) => (
+    <label className="flex items-center gap-1">{pre}<input value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value.replace(/[^\d.]/g, "") })} placeholder={ph} inputMode="decimal"
+      className="w-16 rounded border border-line bg-bg px-1.5 py-0.5 text-[11.5px] text-text outline-none focus:border-accent/60" />{post}</label>
+  );
+  if (!open) return <button onClick={() => setOpen(true)} className="rounded-md border border-accent/50 px-1.5 py-0.5 text-[10.5px] font-semibold text-accent-2 hover:bg-accent/10">Buy…</button>;
+  return (
+    <div className="mt-1 flex w-full flex-wrap items-center gap-2 rounded-lg border border-accent/30 bg-bg-2/70 p-2 text-[11px] text-faint">
+      {inp("usd", "Position $", "", "50")}
+      {inp("pct", "sell at +", "%", "%")}
+      {inp("profit", "and/or $", "profit", "$")}
+      <button onClick={() => setV({ ...v, loop: !v.loop })} title="Loop: when it sells, buy it again with the same settings"
+        className={cx("rounded border px-1.5 py-0.5 font-semibold", v.loop ? "border-up/50 bg-up/10 text-up" : "border-line text-muted")}>Loop {v.loop ? "on" : "off"}</button>
+      <span className="ml-auto flex gap-1">
+        <button onClick={buy} disabled={busy} className="rounded-md bg-grad px-2 py-0.5 font-semibold text-bg disabled:opacity-60">{busy ? "…" : `Buy ${c.symbol}${s.real_money ? " (real)" : ""}`}</button>
+        <button onClick={() => setOpen(false)} className="rounded-md px-1.5 py-0.5 text-muted hover:text-text">Cancel</button>
+      </span>
+      <span className="w-full text-[10px]">Sells at whichever comes first: +% or $ profit (leave one empty to use only the other). Your profit-only rule still applies.</span>
+    </div>
   );
 }
