@@ -210,6 +210,11 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       { type: "app_action", title: "Review setting", steps: [{ op: "settings", section: "risk", values: { review_first: on }, label: `Review before anything runs: ${on ? "ON" : "OFF"}` }] } as any, "needs_approval", null);
   }
   const reviewFirst = !!(await one<any>("SELECT review_first FROM risk_settings WHERE user_id=$1", [userId]).catch(() => null))?.review_first;
+  // "allsee: …" (AllSee's prompt box, and its schedules) → AllSee's own commands.
+  if (/^allsee[:,]\s*\S/i.test(text)) {
+    const { allSeeCommand } = await import("../allsee-command");
+    return early(await allSeeCommand(userId, text).catch((e: any) => `AllSee: ${e.message}`), null, "info", null);
+  }
   // "What coins/stocks were my profits for the past hour?" → profit per coin/stock for that window (sold only).
   if (!input.part) {
     const { profitByCoin } = await import("./profit-answers");

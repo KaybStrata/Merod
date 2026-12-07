@@ -212,6 +212,13 @@ export async function buyFor(userId: string, s: any, c: { assetId: string; symbo
   }
 }
 
+/** "Sell at +X%" on one holding (its own take-profit; 0 / empty = AllSee's normal take-profit). */
+export async function setTargetPct(userId: string, tradeId: number, pct: number | null) {
+  const r = await one<any>("UPDATE allsee_trades SET target_pct=$3 WHERE id=$1 AND user_id=$2 AND status='open' RETURNING symbol", [tradeId, userId, pct && pct > 0 ? pct : null]);
+  if (!r) throw new Error("That holding isn't open any more");
+  return pct && pct > 0 ? `${r.symbol} sells at +${pct}%` : `${r.symbol}: uses AllSee's normal take-profit again`;
+}
+
 /** "Sell at $X" on one holding (0 / empty clears it). */
 export async function setTargetPrice(userId: string, tradeId: number, price: number | null) {
   const r = await one<any>("UPDATE allsee_trades SET target_price=$3 WHERE id=$1 AND user_id=$2 AND status='open' RETURNING symbol", [tradeId, userId, price && price > 0 ? price : null]);
@@ -259,9 +266,10 @@ export async function runAllSee(userId: string) {
     const g = ((px - entry) / entry) * 100;
     const usdGain = (px - entry) * Number(t.qty ?? 0);
     const hitPct = g >= Number(s.take_profit_pct), hitUsd = Number(s.take_profit_usd ?? 0) > 0 && usdGain >= Number(s.take_profit_usd), hitPrice = Number(t.target_price ?? 0) > 0 && px >= Number(t.target_price);
-    const tp = hitPct || hitUsd || hitPrice, sl = Number(s.stop_loss_pct) > 0 && g <= -Number(s.stop_loss_pct);
+    const hitMyPct = t.target_pct != null && Number(t.target_pct) > 0 && g >= Number(t.target_pct);
+    const tp = (t.target_pct != null && Number(t.target_pct) > 0 ? hitMyPct : hitPct) || hitUsd || hitPrice, sl = Number(s.stop_loss_pct) > 0 && g <= -Number(s.stop_loss_pct);
     if (!tp && !sl) continue;
-    const why = hitPrice ? `Reached your sell price $${Number(t.target_price)}` : hitUsd ? `Profit reached $${usdGain.toFixed(2)} (target $${Number(s.take_profit_usd)})` : hitPct ? `Take-profit (+${g.toFixed(2)}%)` : `Stop-loss (${g.toFixed(2)}%)`;
+    const why = hitPrice ? `Reached your sell price $${Number(t.target_price)}` : hitMyPct ? `Reached your +${Number(t.target_pct)}% for this holding` : hitUsd ? `Profit reached $${usdGain.toFixed(2)} (target $${Number(s.take_profit_usd)})` : hitPct ? `Take-profit (+${g.toFixed(2)}%)` : `Stop-loss (${g.toFixed(2)}%)`;
     const tAcct = (await one<any>("SELECT account_id FROM orders WHERE id=$1", [t.buy_order_id]))?.account_id ?? acct.id;
     const pos = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2", [tAcct, t.asset_id]);
     const qty = Math.min(Number(t.qty ?? 0), Number(pos?.quantity ?? 0));

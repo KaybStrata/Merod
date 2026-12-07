@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { requireUser } from "@/server/auth";
 import { ok, parse, route } from "@/server/http";
-import { allSeeView, setAllSee, runAllSee, buyNow, setTargetPrice } from "@/server/allsee";
+import { allSeeView, setAllSee, runAllSee, buyNow, setTargetPrice, setTargetPct } from "@/server/allsee";
 
 /** GET → AllSee's settings, what it sees, its trades, P&L and what it learned. PATCH → settings / switches. POST → scan now, or { assetId } = Buy this one now. */
 export const GET = route(async () => ok(await allSeeView((await requireUser()).id)));
@@ -18,6 +18,8 @@ export const POST = route(async (req) => {
   const u = await requireUser();
   let body: any = {};
   try { body = await req.json(); } catch { body = {}; }
+  if (body?.tradeId && body.targetPct !== undefined) { const line = await setTargetPct(u.id, Number(body.tradeId), body.targetPct === null || body.targetPct === "" ? null : Number(body.targetPct)); return ok({ line, view: await allSeeView(u.id) }); }
+  if (body?.command) { const { allSeeCommand } = await import("@/server/allsee-command"); const reply = await allSeeCommand(u.id, String(body.command).slice(0, 500)); return ok({ reply, view: await allSeeView(u.id) }); }
   if (body?.tradeId) { const line = await setTargetPrice(u.id, Number(body.tradeId), body.targetPrice == null || body.targetPrice === "" ? null : Number(body.targetPrice)); return ok({ line, view: await allSeeView(u.id) }); }
   if (body?.assetId) { const line = await buyNow(u.id, String(body.assetId)); return ok({ line, view: await allSeeView(u.id) }); }
   return ok({ run: await runAllSee(u.id), view: await allSeeView(u.id) });

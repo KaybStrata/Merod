@@ -66,6 +66,7 @@ export default function AllSeePage() {
         ))}
       </div>
 
+      <AllSeeBox onView={(v) => setData(v)} />
       <Buying s={s} busy={!!busy} onPatch={patch} />
       <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} />
 
@@ -214,19 +215,64 @@ function Buying({ s, busy, onPatch }: { s: any; busy: boolean; onPatch: (b: any,
   );
 }
 
-/** "Sell at $X" on one holding. */
+/** "Sell at $X" and "sell at +X%" on one holding. */
 function SellAt({ trade, onSaved }: { trade: any; onSaved: (view: any) => void }) {
   const toast = useToast();
-  const [v, setV] = useState(trade.target_price ? String(Number(trade.target_price)) : "");
-  async function save() {
-    try { const r: any = await api("/api/allsee", { method: "POST", json: { tradeId: trade.id, targetPrice: v === "" ? null : Number(v) } }); onSaved(r.view); toast(r.line, "up"); }
-    catch (e: any) { toast(e.message, "down"); }
+  const cur = { price: trade.target_price ? String(Number(trade.target_price)) : "", pct: trade.target_pct ? String(Number(trade.target_pct)) : "" };
+  const [v, setV] = useState(cur);
+  async function save(k: "price" | "pct") {
+    try {
+      const json = k === "price" ? { tradeId: trade.id, targetPrice: v.price === "" ? null : Number(v.price) } : { tradeId: trade.id, targetPct: v.pct === "" ? null : Number(v.pct) };
+      const r: any = await api("/api/allsee", { method: "POST", json }); onSaved(r.view); toast(r.line, "up");
+    } catch (e: any) { toast(e.message, "down"); }
+  }
+  const box = (k: "price" | "pct", pre: string, post: string, ph: string) => (
+    <span className="flex items-center gap-1">{pre}
+      <input value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value.replace(/[^\d.]/g, "") })} onKeyDown={(e) => { if (e.key === "Enter") save(k); }} placeholder={ph} inputMode="decimal"
+        className="w-16 rounded border border-line bg-bg px-1.5 py-0.5 text-[11.5px] text-text outline-none focus:border-accent/60" />{post}
+      {v[k] !== cur[k] && <button onClick={() => save(k)} className="rounded bg-grad px-1.5 py-0.5 text-[10.5px] font-semibold text-bg">Set</button>}
+    </span>
+  );
+  return (
+    <span className="ml-auto flex flex-wrap items-center gap-2 text-[11px] text-faint">
+      {box("pct", "sell at +", "%", "profit")}
+      {box("price", "or $", "", "price")}
+    </span>
+  );
+}
+
+const EXAMPLES = ["how is AllSee doing?", "$100 each, sell at 3%, stop loss 4%", "only stocks, scan every 5 min", "top 20 every 2 hours $50 each sell at 0.5%", "sell everything at 2%", "every day at 9:30am turn on"];
+/** AllSee's own prompt box: change anything it does, buy/sell, schedule actions, or ask how it's doing. */
+function AllSeeBox({ onView }: { onView: (v: any) => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [log, setLog] = useState<{ q: string; a: string }[]>([]);
+  async function send(t = text) {
+    const qy = t.trim(); if (!qy) return;
+    setBusy(true); setText("");
+    try { const r: any = await api("/api/allsee", { method: "POST", json: { command: qy } }); onView(r.view); setLog((l) => [{ q: qy, a: r.reply }, ...l].slice(0, 6)); }
+    catch (e: any) { setLog((l) => [{ q: qy, a: `Error: ${e.message}` }, ...l].slice(0, 6)); } finally { setBusy(false); }
   }
   return (
-    <span className="ml-auto flex items-center gap-1 text-[11px] text-faint">sell at $
-      <input value={v} onChange={(e) => setV(e.target.value.replace(/[^\d.]/g, ""))} onKeyDown={(e) => { if (e.key === "Enter") save(); }} placeholder="price" inputMode="decimal"
-        className="w-20 rounded border border-line bg-bg px-1.5 py-0.5 text-[11.5px] text-text outline-none focus:border-accent/60" />
-      {v !== (trade.target_price ? String(Number(trade.target_price)) : "") && <button onClick={save} className="rounded bg-grad px-1.5 py-0.5 text-[10.5px] font-semibold text-bg">Set</button>}
-    </span>
+    <div className="rounded-xl border border-accent/30 bg-panel p-3">
+      <div className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold"><Eye className="size-4 text-accent-2" />Tell AllSee what to do</div>
+      <div className="flex gap-2">
+        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") send(); }} disabled={busy}
+          placeholder="e.g. “$100 each, sell at 3%, only coins”, “buy SOL”, “sell SOL at $150”, “every 4 hours buy BONK $50”, “how is AllSee doing?”"
+          className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none focus:border-accent/60" />
+        <button onClick={() => send()} disabled={busy || !text.trim()} className="rounded-lg bg-grad px-3 py-2 text-[12.5px] font-semibold text-bg disabled:opacity-60">{busy ? <Loader2 className="size-4 animate-spin" /> : "Send"}</button>
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-1">{EXAMPLES.map((e) => <button key={e} onClick={() => send(e)} disabled={busy} className="rounded-md border border-line px-2 py-0.5 text-[11px] text-muted hover:border-accent/40 hover:text-text">{e}</button>)}</div>
+      {log.length > 0 && (
+        <div className="mt-2 space-y-2">
+          {log.map((m, i) => (
+            <div key={i} className="rounded-lg bg-bg-2/60 p-2 text-[12px]">
+              <div className="text-faint">› {m.q}</div>
+              <div className="mt-0.5 whitespace-pre-wrap text-text">{m.a}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

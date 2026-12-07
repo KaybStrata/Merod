@@ -1,0 +1,184 @@
+import "@/lib/server-only-shim";
+import { one, q } from "./db";
+import { getAllSee, setAllSee, allSeeView, buyNow, setTargetPct, setTargetPrice, runAllSee, SIGNAL_LABEL } from "./allsee";
+
+/**
+ * AllSee's own prompt box. Customizes everything AllSee does, in plain words:
+ *   switches   – "turn on/off", "top 20 on/off", "watch only" / "auto buy", "loop on/off", "only stocks/coins/both"
+ *   amounts    – "$100 each", "budget $5000", "max 20 at once", "min score 1.5"
+ *   selling    – "sell at 3%", "sell at $5 profit", "stop loss 4%" / "no stop loss",
+ *                "sell SOL at 2%", "sell SOL at $150", "sell everything at 2%", "sell SOL now", "sell all now"
+ *   buying     – "buy SOL", "buy $250 of BONK"
+ *   top 20     – "top 20 every 2 hours", "top 20 $50 each", "top 20 sell at 0.5%"
+ *   scheduling – "scan every 5 min", and timed actions: "every day at 9:30am turn on", "at 4pm turn off",
+ *                "every 4 hours buy SOL $50" (saved as schedules you can see / edit in Schedules)
+ *   questions  – "how is AllSee doing?", "what do you see?", "what did you learn?", "show my holdings"
+ * Switching to REAL money is never done from text: it's the Money button (it asks you to confirm).
+ */
+const num = (s: string) => Number(String(s).replace(/,/g, ""));
+const money = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+async function findOpen(userId: string, sym: string) {
+  return q<any>(`SELECT t.id, t.symbol FROM allsee_trades t WHERE t.user_id=$1 AND t.status='open' AND upper(t.symbol)=upper($2)`, [userId, sym]);
+}
+async function assetBySymbol(sym: string) {
+  return one<any>(`SELECT id, symbol FROM assets WHERE upper(symbol)=upper($1) AND last_price > 0 AND NOT ('demo_data'=ANY(risk_flags)) ORDER BY volume_24h DESC NULLS LAST LIMIT 1`, [sym]);
+}
+
+export async function allSeeCommand(userId: string, raw: string): Promise<string> {
+  const text = raw.trim().replace(/^allsee[:,]?\s*/i, "");
+  const t = text.toLowerCase();
+  if (!t) return help();
+
+  // Scheduling a timed action ("every day at 9:30am turn on", "at 4pm turn off", "every 4 hours buy SOL $50").
+  if (/^(every|at|on|daily|weekdays?|tomorrow|tonight|in \d)\b/.test(t) && !/^every\s+\d+\s*(s|sec|min|m|h|hours?|hr)\b.*\bscan\b/.test(t) && !/^(scan|check)/.test(t)) {
+    const { parseSchedule, createSchedule, describe } = await import("./schedules");
+    const tz = (await one<any>("SELECT timezone FROM user_profiles WHERE user_id=$1", [userId]).catch(() => null))?.timezone ?? "UTC";
+    const ps = parseSchedule(text, tz);
+    if (ps && ps.prompt.trim()) {
+      const inner = ps.prompt.trim().replace(/^allsee[:,]?\s*/i, "");
+      await createSchedule(userId, `allsee: ${inner}`, ps.spec);
+      return `Scheduled: ${describe(ps.spec)}, AllSee will “${inner}”. See or change it in Schedules (prompt box → Skills → Schedules).`;
+    }
+  }
+
+  const changes: Record<string, any> = {};
+  const done: string[] = [];
+  const s = await getAllSee(userId);
+
+  // Questions.
+  if (/\b(how (is|are|did)|doing|status|performance|profit|p&l|pnl|results?)\b/.test(t) && !/\b(sell|set|at)\b/.test(t)) return statusText(userId);
+  if (/\bwhat (do you|does it|are you) (see|watching)\b|\bwatch ?list\b|\bcandidates?\b|\bsees?\b/.test(t)) return seesText(s);
+  if (/\b(learn|learned|weights?|signals?)\b/.test(t) && /\b(what|show|how)\b/.test(t)) return learnedText(userId);
+  if (/\b(holdings?|holding|positions?|open trades?)\b/.test(t) && /\b(show|what|list|my)\b/.test(t)) return holdingsText(userId);
+
+  // Real money: only the button.
+  if (/\breal money\b|\buse real\b|\blive money\b/.test(t)) return "Switching AllSee to REAL money is done with the Money → Real button above (it asks you to confirm, and the Real money switch + 2FA apply). Paper is unchanged.";
+
+  // Sell now.
+  const sellNow = t.match(/^sell\s+(all|everything|[a-z0-9$]{2,12})\s+(now|immediately|right now)\b/) ?? t.match(/^sell\s+(all|everything)$/);
+  if (sellNow) {
+    const all = /^(all|everything)$/.test(sellNow[1]);
+    const rows = all ? await q<any>("SELECT id, symbol FROM allsee_trades WHERE user_id=$1 AND status='open'", [userId]) : await findOpen(userId, sellNow[1].replace(/^\$/, ""));
+    if (!rows.length) return all ? "AllSee has no open holdings." : `AllSee isn't holding ${sellNow[1].toUpperCase()}.`;
+    // Selling now = a target of +0.0001% (sells on the next round when not at a loss; your profit-only rule still applies).
+    for (const r of rows) await setTargetPct(userId, r.id, 0.0001);
+    await runAllSee(userId).catch(() => null);
+    return `Selling ${all ? `all ${rows.length} holdings` : rows[0].symbol} now (on this round; anything at a loss waits for profit because of your profit-only rule).`;
+  }
+  // Per-holding targets: "sell SOL at 2%", "sell SOL at $150", "sell everything at 2%".
+  const perPct = t.match(/^sell\s+(all|everything|[a-z0-9$]{2,12})\s+(?:at|when(?: it's)? up)\s+\+?(\d+(?:\.\d+)?)\s*%/);
+  if (perPct && !/^(at|profit)$/.test(perPct[1])) {
+    const all = /^(all|everything)$/.test(perPct[1]);
+    const rows = all ? await q<any>("SELECT id, symbol FROM allsee_trades WHERE user_id=$1 AND status='open'", [userId]) : await findOpen(userId, perPct[1].replace(/^\$/, ""));
+    if (!rows.length) return all ? "AllSee has no open holdings to set." : `AllSee isn't holding ${perPct[1].toUpperCase()}. (To change the take-profit for all future trades, say “sell at ${perPct[2]}%”.)`;
+    for (const r of rows) await setTargetPct(userId, r.id, num(perPct[2]));
+    return `${all ? `All ${rows.length} holdings` : rows[0].symbol} sell at +${perPct[2]}%.`;
+  }
+  const perPrice = t.match(/^sell\s+([a-z0-9$]{2,12})\s+(?:at|when(?: it (?:hits|reaches))?)\s+\$\s?(\d+(?:\.\d+)?)(?!\s*profit)/);
+  if (perPrice && !/^(at|all|everything)$/.test(perPrice[1])) {
+    const rows = await findOpen(userId, perPrice[1].replace(/^\$/, ""));
+    if (!rows.length) return `AllSee isn't holding ${perPrice[1].toUpperCase()}.`;
+    for (const r of rows) await setTargetPrice(userId, r.id, num(perPrice[2]));
+    return `${rows[0].symbol} sells when it reaches $${perPrice[2]}.`;
+  }
+  // Buy now: "buy SOL", "buy $250 of BONK", "buy BONK $250".
+  const buy = t.match(/^buy\s+(?:\$\s?(\d[\d,]*(?:\.\d+)?)\s+(?:of\s+)?)?([a-z0-9]{2,12})(?:\s+\$\s?(\d[\d,]*(?:\.\d+)?))?$/);
+  if (buy && !/^(top|the|every|all)$/.test(buy[2])) {
+    const a = await assetBySymbol(buy[2]);
+    if (!a) return `Couldn't find ${buy[2].toUpperCase()} with a live price.`;
+    const amt = buy[1] ?? buy[3];
+    if (amt) await setAllSee(userId, { tradeUsd: num(amt) });
+    const line = await buyNow(userId, a.id);
+    if (amt) await setAllSee(userId, { tradeUsd: Number(s.trade_usd) }); // a one-off amount doesn't change "each buy"
+    return line;
+  }
+
+  // Switches.
+  if (/\b(top ?20|top twenty)\b/.test(t)) {
+    if (/\b(on|start|enable|turn on)\b/.test(t) && !/\boff\b/.test(t)) { changes.top20Active = true; done.push("Top 20 loop on"); }
+    if (/\b(off|stop|disable|turn off|pause)\b/.test(t)) { changes.top20Active = false; done.push("Top 20 loop off"); }
+    const ev = t.match(/every\s+(\d+(?:\.\d+)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?)\b/);
+    if (ev) { const h = /^m/.test(ev[2]) ? num(ev[1]) / 60 : num(ev[1]); changes.top20EveryHours = h; done.push(`Top 20 refreshes every ${ev[1]} ${/^m/.test(ev[2]) ? "min" : "h"}`); }
+    const each = t.match(/\$\s?(\d[\d,]*(?:\.\d+)?)\s*(?:each|per)/) ?? t.match(/(\d[\d,]*(?:\.\d+)?)\s?\$\s*(?:each|per)/);
+    if (each) { changes.top20Usd = num(each[1]); done.push(`Top 20 buys $${each[1]} each`); }
+    const tp = t.match(/sell(?:s)?\s+(?:each\s+)?at\s+\+?(\d*\.?\d+)\s*%/);
+    if (tp) { changes.top20TpPct = num(tp[1]); done.push(`Top 20 sells at +${tp[1]}%`); }
+  } else {
+    if (/^(turn on|start|enable|on|go|run|activate)\b|\b(turn|switch) (allsee )?on\b/.test(t)) { changes.active = true; done.push("AllSee on"); }
+    if (/^(turn off|stop|disable|off|pause|deactivate)\b|\b(turn|switch) (allsee )?off\b/.test(t) && !/\bloop\b/.test(t) && !/stop[- ]?loss/.test(t)) { changes.active = false; done.push("AllSee off"); }
+    if (/\bwatch( only)?\b|\bdon'?t buy\b|\bstop buying\b|\bauto ?buy off\b/.test(t)) { changes.autoBuy = false; done.push("watch only (no auto-buy)"); }
+    if (/\bauto ?buy( on)?\b|\bstart buying\b|\bbuy on (its|it's) own\b/.test(t) && !/\boff\b/.test(t)) { changes.autoBuy = true; done.push("auto-buy on"); }
+    if (/\bloop\b/.test(t)) { const off = /\b(off|no|stop|disable|don'?t)\b/.test(t); changes.loop = !off; done.push(`loop ${off ? "off (each coin once a day)" : "on"}`); }
+    if (/\b(only|just)\s+(stocks?|equities)\b|\bstocks only\b/.test(t)) { changes.markets = "stocks"; done.push("stocks only"); }
+    else if (/\b(only|just)\s+(coins?|crypto|tokens?)\b|\b(coins?|crypto) only\b/.test(t)) { changes.markets = "crypto"; done.push("coins only"); }
+    else if (/\b(both|stocks and (coins|crypto)|(coins|crypto) and stocks|all markets)\b/.test(t)) { changes.markets = "both"; done.push("coins and stocks"); }
+  }
+  // Scan interval.
+  const sc = t.match(/(?:scan|check|look)\w*\s+every\s+(\d+(?:\.\d+)?)\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)\b/) ?? t.match(/every\s+(\d+(?:\.\d+)?)\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)\s+(?:scan|check)/);
+  if (sc) { const n = num(sc[1]), sec = /^s/.test(sc[2]) ? n : /^m/.test(sc[2]) ? n * 60 : n * 3600; changes.everySec = Math.max(15, Math.round(sec)); done.push(`scans every ${sc[1]} ${/^s/.test(sc[2]) ? "sec" : /^m/.test(sc[2]) ? "min" : "h"}${sec < 15 ? " (15 sec is the fastest)" : ""}`); }
+  if (!/\btop ?20\b/.test(t)) {
+    // Amounts.
+    const each = t.match(/\$\s?(\d[\d,]*(?:\.\d+)?)\s*(?:each|per (?:buy|trade|coin|stock))/) ?? t.match(/(?:each buy|per trade|per buy)\s*(?:of|to|=)?\s*\$\s?(\d[\d,]*(?:\.\d+)?)/) ?? t.match(/(\d[\d,]*(?:\.\d+)?)\s?\$\s*(?:each|per)/);
+    if (each) { changes.tradeUsd = num(each[1]); done.push(`$${each[1]} per buy`); }
+    const bud = t.match(/budget\s*(?:of|to|=)?\s*\$\s?(\d[\d,]*(?:\.\d+)?)/) ?? t.match(/\$\s?(\d[\d,]*(?:\.\d+)?)\s*(?:budget|total|in play|max in play)/);
+    if (bud) { changes.budgetUsd = num(bud[1]); done.push(`budget $${bud[1]}`); }
+    const mx = t.match(/(?:max|up to|at most)\s+(\d+)\s*(?:at once|open|trades?|coins?|stocks?|holdings?|positions?)?/) ?? t.match(/(\d+)\s+(?:at once|open trades?)/);
+    if (mx) { changes.maxOpen = Math.max(1, Math.min(100, num(mx[1]))); done.push(`up to ${changes.maxOpen} at once`); }
+    const ms = t.match(/min(?:imum)?\s+score\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)/);
+    if (ms) { changes.minScore = num(ms[1]); done.push(`min score ${ms[1]}`); }
+    // Selling rules for all trades.
+    const tpPct = t.match(/(?:sell|take[- ]?profit|tp)\w*\s+(?:at|of|when(?: up)?)?\s*\+?(\d*\.?\d+)\s*%/);
+    if (tpPct && !/stop/.test(t.slice(Math.max(0, (tpPct.index ?? 0) - 8), tpPct.index))) { changes.takeProfitPct = num(tpPct[1]); done.push(`sells at +${tpPct[1]}%`); }
+    const tpUsd = t.match(/(?:sell|take[- ]?profit)\w*\s+(?:at|when)?\s*\$\s?(\d[\d,]*(?:\.\d+)?)\s*(?:of\s+)?(?:profit|gain|up)/) ?? t.match(/\$\s?(\d[\d,]*(?:\.\d+)?)\s*profit/);
+    if (tpUsd) { changes.takeProfitUsd = num(tpUsd[1]); done.push(`sells at $${tpUsd[1]} profit`); }
+    if (/\bno \$ profit\b|\bclear \$ profit\b/.test(t)) { changes.takeProfitUsd = 0; done.push("no $ profit target"); }
+    const sl = t.match(/stop[- ]?loss\s*(?:of|at|to|=)?\s*(\d*\.?\d+)\s*%/);
+    if (sl) { changes.stopLossPct = num(sl[1]); done.push(`stop-loss −${sl[1]}%`); }
+    if (/\bno stop[- ]?loss\b|\bremove (the )?stop[- ]?loss\b|\bstop[- ]?loss off\b/.test(t)) { changes.stopLossPct = 0; done.push("no stop-loss"); }
+  }
+
+  if (Object.keys(changes).length) {
+    await setAllSee(userId, changes);
+    return `Done: ${done.join(", ")}.`;
+  }
+  return help();
+}
+
+function help() {
+  return [
+    "I can change anything AllSee does. Try:",
+    "• “turn on” / “turn off” · “watch only” / “auto buy” · “loop off” · “only stocks” / “only coins” / “both”",
+    "• “$100 each” · “budget $5000” · “max 20 at once” · “min score 1.5” · “scan every 5 min”",
+    "• “sell at 3%” · “sell at $5 profit” · “stop loss 4%” / “no stop loss”",
+    "• “buy SOL” · “buy $250 of BONK” · “sell SOL at 2%” · “sell SOL at $150” · “sell everything at 2%” · “sell all now”",
+    "• “top 20 on” · “top 20 every 2 hours” · “top 20 $50 each” · “top 20 sell at 0.5%”",
+    "• Schedules: “every day at 9:30am turn on” · “every weekday at 4pm turn off” · “every 4 hours buy SOL $50”",
+    "• Questions: “how is AllSee doing?” · “what do you see?” · “what did you learn?” · “show my holdings”",
+    "Real money is the Money → Real button (it asks you to confirm).",
+  ].join("\n");
+}
+
+async function statusText(userId: string) {
+  const v: any = await allSeeView(userId);
+  const s = v.settings;
+  const f = (l: string) => v.frames.find((x: any) => x.label === l);
+  return [`AllSee is ${s.active ? "ON" : "off"}${s.top20_active ? " · Top 20 loop ON" : ""} · ${s.auto_buy === false ? "watch only" : "auto-buy"} · ${s.real_money ? "REAL money" : "paper"} · ${s.markets ?? "both"} · scans every ${Number(s.every_sec) >= 60 ? `${Number(s.every_sec) / 60} min` : `${s.every_sec} sec`}.`,
+    `Profit (sold): ${money(f("24h").profit)} last 24h (${f("24h").wins}/${f("24h").closed} won) · ${money(f("7d").profit)} 7 days · ${money(f("all").profit)} all time.`,
+    `Holding ${v.open.length} · $${Number(s.trade_usd)} per buy · up to ${s.max_open} at once · budget $${Number(s.budget_usd)} · sells at +${Number(s.take_profit_pct)}%${Number(s.take_profit_usd) > 0 ? ` or $${Number(s.take_profit_usd)} profit` : ""}${Number(s.stop_loss_pct) > 0 ? ` · stop −${Number(s.stop_loss_pct)}%` : ""}.`].join("\n");
+}
+function seesText(s: any) {
+  const top = (s.last_scan?.top ?? []).slice(0, 10);
+  if (!top.length) return "Nothing scanned yet: press Scan now (or say “turn on”).";
+  return [`Top of the last scan (${s.last_scan.seen} seen):`, ...top.map((c: any) => `• ${c.symbol} — score ${Number(c.score).toFixed(2)}: ${c.signals.map((g: any) => (SIGNAL_LABEL as any)[g.key] ?? g.key).join(", ")}`)].join("\n");
+}
+async function learnedText(userId: string) {
+  const w = await q<any>("SELECT * FROM allsee_weights WHERE user_id=$1 ORDER BY weight DESC", [userId]);
+  if (!w.length) return "Nothing learned yet: AllSee learns after its first closed trades.";
+  return ["What AllSee learned (how much say each signal gets):", ...w.map((x) => `• ${(SIGNAL_LABEL as any)[x.signal] ?? x.signal}: ${Number(x.weight).toFixed(2)}× (${x.wins}/${x.trades} won, avg ${(Number(x.sum_ret) / Math.max(1, Number(x.trades))).toFixed(2)}%)`)].join("\n");
+}
+async function holdingsText(userId: string) {
+  const o = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' ORDER BY t.opened_at DESC", [userId]);
+  if (!o.length) return "AllSee isn't holding anything right now.";
+  return [`AllSee holds ${o.length}:`, ...o.slice(0, 20).map((t) => { const g = Number(t.entry_px) > 0 ? ((Number(t.last_price) - Number(t.entry_px)) / Number(t.entry_px)) * 100 : 0; return `• ${t.symbol}${t.kind === "top20" ? " (Top 20)" : ""}: ${g >= 0 ? "+" : ""}${g.toFixed(2)}%${t.target_pct ? ` · sells at +${Number(t.target_pct)}%` : ""}${t.target_price ? ` · or $${Number(t.target_price)}` : ""}`; })].join("\n");
+}

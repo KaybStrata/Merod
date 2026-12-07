@@ -94,3 +94,33 @@ test("AllSee buying controls: copycat names skipped, watch-only doesn't buy, Buy
     await q("UPDATE allsee_settings SET active=false WHERE user_id=$1", [u]);
   }
 });
+
+test("AllSee prompt box customizes everything: amounts, selling, markets, loop, Top 20, scan interval, buying, per-holding targets, schedules, questions", async () => {
+  const { allSeeCommand } = await import("@/server/allsee-command");
+  const { getAllSee } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  assert.match(await allSeeCommand(u, "$100 each, budget $5000, max 20 at once, sell at 3%, stop loss 4%"), /Done:/);
+  let s = await getAllSee(u);
+  assert.deepEqual([Number(s.trade_usd), Number(s.budget_usd), s.max_open, Number(s.take_profit_pct), Number(s.stop_loss_pct)], [100, 5000, 20, 3, 4]);
+  await allSeeCommand(u, "only stocks, loop off, watch only, scan every 5 min");
+  s = await getAllSee(u);
+  assert.deepEqual([s.markets, s.loop, s.auto_buy, s.every_sec], ["stocks", false, false, 300]);
+  await allSeeCommand(u, "sell at $5 profit and no stop loss");
+  s = await getAllSee(u);
+  assert.deepEqual([Number(s.take_profit_usd), Number(s.stop_loss_pct)], [5, 0]);
+  await allSeeCommand(u, "top 20 on every 2 hours $50 each sell at 0.5%");
+  s = await getAllSee(u);
+  assert.deepEqual([s.top20_active, Number(s.top20_every_hours), Number(s.top20_usd), Number(s.top20_tp_pct)], [true, 2, 50, 0.5]);
+  await allSeeCommand(u, "top 20 off");
+  assert.match(await allSeeCommand(u, "buy $25 of SOL"), /Bought \$25\.00 of SOL/);
+  assert.equal(Number((await getAllSee(u)).trade_usd), 100, "a one-off amount doesn't change “each buy”");
+  assert.match(await allSeeCommand(u, "sell SOL at 2%"), /SOL sell at \+2%/);
+  assert.match(await allSeeCommand(u, "sell SOL at $999"), /SOL sells when it reaches \$999/);
+  assert.match(await allSeeCommand(u, "show my holdings"), /SOL: .*sells at \+2%.*\$999/);
+  assert.match(await allSeeCommand(u, "every day at 9:30am turn on"), /Scheduled: .*turn on/);
+  assert.equal((await one<any>("SELECT count(*)::int AS n FROM prompt_schedules WHERE user_id=$1 AND prompt LIKE 'allsee:%'", [u]))!.n, 1);
+  assert.match(await allSeeCommand(u, "how is AllSee doing?"), /AllSee is (ON|off)/);
+  assert.match(await allSeeCommand(u, "use real money"), /Money → Real button/, "real money is never switched from text");
+  assert.match(await allSeeCommand(u, "blah"), /I can change anything AllSee does/);
+});
