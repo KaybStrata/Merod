@@ -29,7 +29,7 @@ import { attachWidgets, type WidgetHint } from "../talk/attach";
  *  → 5 engine validation → 6 show price/fees/risks → 7 approval when required → 8 route → 9 confirm → 10 portfolio.
  * The AI never calls the engine directly; this module turns a validated instruction into engine intents.
  */
-export interface PromptInput { text: string; conversationId?: string; screenAssetId?: string | null; provider?: AIProvider; model?: string; /** "2/5" when this is one instruction of a multi-instruction prompt (server-internal) */ part?: string; /** paper or real money for trades/bots from this prompt */ book?: "paper" | "live"; /** files attached in the prompt box */ attachmentIds?: string[]; /** the browser's time zone, for schedules */ tz?: string; /** AI = Auton in the composer: Auton takes the prompt as a goal and acts on its own */ auton?: boolean; /** the prompt came from Momo's box: train Momo on its links */ momo?: boolean; /** All AIs: Tomo's rules + Claude + OpenAI together (and Auton thinks with all of them) */ combine?: boolean; /** server-internal: what the AI knows about the attachments */ attached?: { names: string[]; block: string; plain: string } | null }
+export interface PromptInput { text: string; conversationId?: string; screenAssetId?: string | null; provider?: AIProvider; model?: string; /** "2/5" when this is one instruction of a multi-instruction prompt (server-internal) */ part?: string; /** paper or real money for trades/bots from this prompt */ book?: "paper" | "live"; /** files attached in the prompt box */ attachmentIds?: string[]; /** the browser's time zone, for schedules */ tz?: string; /** AI = Auton in the composer: Auton takes the prompt as a goal and acts on its own */ auton?: boolean; /** the prompt came from Momo's box: train Momo on its links */ momo?: boolean; /** typed on the AllSee page: AllSee gets it first, and anything else made from it says so */ context?: "allsee"; /** All AIs: Tomo's rules + Claude + OpenAI together (and Auton thinks with all of them) */ combine?: boolean; /** server-internal: what the AI knows about the attachments */ attached?: { names: string[]; block: string; plain: string } | null }
 export type PlanCard =
   | { type: "order"; intent: OrderIntent; plan: any }
   | { type: "bot"; config: BotConfig; strategyName: string; assetLabel: string }
@@ -210,6 +210,12 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       { type: "app_action", title: "Review setting", steps: [{ op: "settings", section: "risk", values: { review_first: on }, label: `Review before anything runs: ${on ? "ON" : "OFF"}` }] } as any, "needs_approval", null);
   }
   const reviewFirst = !!(await one<any>("SELECT review_first FROM risk_settings WHERE user_id=$1", [userId]).catch(() => null))?.review_first;
+  // Typed in Merod AI on the AllSee page: AllSee's own commands first ("$100 each", "sell at 3%", "buy SOL", …).
+  if (input.context === "allsee" && !input.part && !/^allsee[:,]/i.test(text)) {
+    const { allSeeCommand } = await import("../allsee-command");
+    const a = await allSeeCommand(userId, text).catch(() => null);
+    if (a && !/^I can change anything AllSee does/.test(a)) return early(`AllSee: ${a}`, { type: "executed", detail: "AllSee" } as any, "info", null);
+  }
   // "allsee: …" (AllSee's prompt box, and its schedules) → AllSee's own commands.
   if (/^allsee[:,]\s*\S/i.test(text)) {
     const { allSeeCommand } = await import("../allsee-command");
@@ -569,6 +575,11 @@ export async function handlePrompt(userId: string, input: PromptInput) {
     return reply("AI prompt trading is disabled in your automation permissions (Settings → Automation).", { type: "clarify", question: "Enable AI prompt trading in Settings to continue.", suggestions: [] }, "info");
 
   async function reply(message: string, card: PlanCard | null, status: string, interp: Instruction | null = instruction, hint?: WidgetHint) {
+    // Made from the AllSee page: the bot / order says so (it runs next to AllSee, with its own settings).
+    if (input.context === "allsee" && card) {
+      if (card.type === "bot") card = { ...card, config: { ...card.config, name: String(card.config.name).startsWith("AllSee · ") ? card.config.name : `AllSee · ${card.config.name}`.slice(0, 80), description: `${card.config.description ?? ""} (made from AllSee)`.trim() } };
+      if (["bot", "order"].includes(card.type)) message = `For AllSee: ${message}\n\nThis ${card.type === "bot" ? "bot runs next to AllSee (it's named “AllSee · …” and has its own settings below; AllSee's own scan and Top 20 loop aren't changed)" : "order is placed from AllSee's page (AllSee's settings aren't changed)"}. To change AllSee itself, say things like “$100 each”, “sell at 3%” or “top 20 on”.`;
+    }
     // Every new bot asks: risk flagging on or off? Default follows your Risk setting; the card has the switch.
     if (card?.type === "bot" && status === "needs_approval" && card.config.allowRisky === undefined) {
       const off = (await one<{ b: boolean }>("SELECT block_risky_tokens AS b FROM risk_settings WHERE user_id=$1", [userId]))?.b === false;

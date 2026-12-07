@@ -124,3 +124,18 @@ test("AllSee prompt box customizes everything: amounts, selling, markets, loop, 
   assert.match(await allSeeCommand(u, "use real money"), /Money → Real button/, "real money is never switched from text");
   assert.match(await allSeeCommand(u, "blah"), /I can change anything AllSee does/);
 });
+
+test("Merod AI on the AllSee page: AllSee commands go to AllSee; a bot made there says it's from AllSee", async () => {
+  const { handlePrompt } = await import("@/server/ai/interpret");
+  const { getAllSee } = await import("@/server/allsee");
+  const u = await newUser({ mode: "auto_within_limits" }); await freshPrices();
+  await q("UPDATE trading_permissions SET allow_ai_prompts=true WHERE user_id=$1", [u]);
+  await q("UPDATE user_profiles SET ai_provider='merod' WHERE user_id=$1", [u]);
+  const r1: any = await handlePrompt(u, { text: "$75 each, sell at 4%", provider: "merod", context: "allsee" } as any);
+  assert.match(r1.message.content, /^AllSee: Done:/);
+  assert.equal(Number((await getAllSee(u)).trade_usd), 75);
+  const r2: any = await handlePrompt(u, { text: "make a bot that buys $50 of SOL after a 3% dip and sells at a 5% increase, then repeat", provider: "merod", context: "allsee" } as any);
+  assert.equal(r2.message.plan?.type, "bot", r2.message.content);
+  assert.match(r2.message.plan.config.name, /^AllSee · /);
+  assert.match(r2.message.content, /^For AllSee: .*runs next to AllSee/s);
+});

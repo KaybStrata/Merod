@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { MicButton } from "./MicButton";
 import Link from "next/link";
 import { Sparkles, ArrowUp, ChevronDown, ChevronUp, Maximize2, Minimize2, Loader2, X, ExternalLink } from "lucide-react";
@@ -16,6 +17,8 @@ import { droppedLinks } from "@/components/shell/AdvisorPanel";
 /** Floating natural-language prompt bar, present on every screen. Knows which asset is on screen. */
 export function PromptBar({ leftCollapsed = false, railOpen = true }: { leftCollapsed?: boolean; railOpen?: boolean }) {
   const { screenAsset, promptRequest } = useShell();
+  // On the AllSee page this box works for AllSee first (and says so).
+  const inAllSee = (usePathname() ?? "").startsWith("/allsee");
   const [text, setText] = useState("");
   /** open = normal panel above the box · min = collapsed to a slim bar · full = large centered panel */
   const [view, setView] = useState<"open" | "min" | "full">("open");
@@ -59,7 +62,7 @@ export function PromptBar({ leftCollapsed = false, railOpen = true }: { leftColl
     if (ids.length) att.clear();
     setMessages((m) => [...m, { id: `u${Date.now()}`, role: "user", content: `${value}${ids.length ? `${value ? "\n" : ""}📎 ${ids.length} file${ids.length > 1 ? "s" : ""} attached` : ""}` }]);
     try {
-      const r = await api("/api/ai/prompt", { method: "POST", json: { text: value, conversationId, screenAssetId: screenAsset?.id ?? null, attachmentIds: ids.length ? ids : undefined, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+      const r = await api("/api/ai/prompt", { method: "POST", json: { text: value, conversationId, screenAssetId: screenAsset?.id ?? null, context: inAllSee ? "allsee" : undefined, attachmentIds: ids.length ? ids : undefined, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
       setConversationId(r.conversationId);
       setNote(r.fallbackReason);
       setMessages((m) => [...m, ...(Array.isArray(r.messages) && r.messages.length ? r.messages : [r.message])]);
@@ -73,7 +76,7 @@ export function PromptBar({ leftCollapsed = false, railOpen = true }: { leftColl
       <div className="pointer-events-auto w-full max-w-[640px]">
         {hasChat && view === "min" && (
           <button onClick={() => setView("open")} className="fade-up mb-1.5 flex w-full items-center justify-between rounded-xl border border-line bg-panel/95 px-3 py-1.5 text-xs text-muted shadow-lg backdrop-blur hover:text-text">
-            <span className="flex items-center gap-1.5"><Sparkles className="size-3.5 text-accent-2" /> Merod AI · {messages.length} message{messages.length > 1 ? "s" : ""}{busy && " · thinking…"}</span>
+            <span className="flex items-center gap-1.5"><Sparkles className="size-3.5 text-accent-2" /> Merod AI{inAllSee ? " · In AllSee" : ""} · {messages.length} message{messages.length > 1 ? "s" : ""}{busy && " · thinking…"}</span>
             <span className="flex items-center gap-1"><ChevronUp className="size-4" /><span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); close(); }} className="rounded p-0.5 hover:text-down" title="Close"><X className="size-3.5" /></span></span>
           </button>
         )}
@@ -83,7 +86,7 @@ export function PromptBar({ leftCollapsed = false, railOpen = true }: { leftColl
           <div className={cx("fade-up flex flex-col overflow-hidden rounded-xl border border-line bg-panel/95 shadow-2xl backdrop-blur",
             view === "full" ? "fixed inset-x-3 bottom-24 top-16 z-50 mx-auto max-w-[900px] sm:inset-x-8" : "mb-2")}>
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-1.5 text-xs text-muted">
-              <span className="flex min-w-0 items-center gap-1.5"><Sparkles className="size-3.5 shrink-0 text-accent-2" /> <span className="shrink-0">Merod AI</span> {note && <span className="truncate text-warn">· {/429|credit/i.test(note) ? <>OpenAI is out of credits. <a href="https://platform.openai.com/settings/organization/billing/" target="_blank" rel="noreferrer noopener" className="underline">Add credits →</a></> : note}</span>}</span>
+              <span className="flex min-w-0 items-center gap-1.5"><Sparkles className="size-3.5 shrink-0 text-accent-2" /> <span className="shrink-0">Merod AI</span>{inAllSee && <span className="shrink-0 rounded-full border border-accent/50 px-1.5 text-[10px] font-semibold text-accent-2" title="On the AllSee page: what you type goes to AllSee first">In AllSee</span>} {note && <span className="truncate text-warn">· {/429|credit/i.test(note) ? <>OpenAI is out of credits. <a href="https://platform.openai.com/settings/organization/billing/" target="_blank" rel="noreferrer noopener" className="underline">Add credits →</a></> : note}</span>}</span>
               <span className="flex shrink-0 items-center gap-0.5">
                 <Link href={conversationId ? `/ai?c=${conversationId}` : "/ai"} className="rounded p-1 hover:text-text" title="Open full prompt history"><ExternalLink className="size-3.5" /></Link>
                 <button onClick={() => setView(view === "full" ? "open" : "full")} className="rounded p-1 hover:text-text" title={view === "full" ? "Exit full screen" : "Full screen"}>
@@ -122,7 +125,7 @@ export function PromptBar({ leftCollapsed = false, railOpen = true }: { leftColl
             <textarea ref={inputRef} rows={1} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => setTimeout(ahead.hide, 150)}
               onPaste={(e) => { const f = filesFrom(e.clipboardData); if (f.length) { e.preventDefault(); att.add(f); } }}
               onKeyDown={(e) => { if (ahead.onKeyDown(e)) return; if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
-              aria-label="Prompt" placeholder="What would you like to do today?"
+              aria-label="Prompt" placeholder={inAllSee ? "Tell AllSee what to do (e.g. “$100 each, sell at 3%”, “buy SOL”) or ask Merod anything…" : "What would you like to do today?"}
               className="relative block max-h-[150px] min-h-[36px] w-full resize-none bg-transparent px-2.5 py-2 text-[14px] leading-5 outline-none placeholder:text-faint" />
           </div>
           <MicButton value={text} onChange={(t) => { setText(t); setOpen?.(true); }} className="mb-0.5" />

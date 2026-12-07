@@ -18,6 +18,8 @@ const Body = z.object({
   attachmentIds: z.array(z.string().uuid()).max(10).optional(),
   /** The browser's IANA time zone, used when a prompt sets up a schedule without naming one. */
   tz: z.string().max(60).optional(),
+  /** Typed on the AllSee page. */
+  context: z.enum(["allsee"]).optional(),
 });
 
 export const POST = route(async (req) => {
@@ -25,7 +27,7 @@ export const POST = route(async (req) => {
   await rateLimit(`prompt:${u.id}`, 30, 60);
   const b = await parse(req, Body);
   if (b.provider === "all") { const { setAuton } = await import("@/server/auton/engine"); await setAuton(u.id, { brain: "all" }).catch(() => {}); }
-  const r = await handlePrompt(u.id, { text: b.text, conversationId: b.conversationId ?? undefined, screenAssetId: b.screenAssetId, provider: b.provider === "auton" || b.provider === "all" ? undefined : b.provider, auton: b.provider === "auton", combine: b.provider === "all", model: b.model, book: b.book, attachmentIds: b.attachmentIds, tz: b.tz, momo: b.momo });
+  const r = await handlePrompt(u.id, { text: b.text, conversationId: b.conversationId ?? undefined, screenAssetId: b.screenAssetId, provider: b.provider === "auton" || b.provider === "all" ? undefined : b.provider, auton: b.provider === "auton", combine: b.provider === "all", model: b.model, book: b.book, attachmentIds: b.attachmentIds, tz: b.tz, momo: b.momo, context: b.context });
   return ok(r);
 });
 
