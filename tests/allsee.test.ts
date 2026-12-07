@@ -209,3 +209,15 @@ test("AllSee loop for a set time: buys again while time is left, stops after it 
     await q("UPDATE allsee_settings SET active=false WHERE user_id=$1", [u]);
   }
 });
+
+test("“buy the top 10 stocks and coins (so 20 total) and sell each at .02% profit on loop” switches the Top 20 loop on at +0.02%", async () => {
+  const { allSeeCommand } = await import("@/server/allsee-command");
+  const { getAllSee } = await import("@/server/allsee");
+  const u = await newUser();
+  const r = await allSeeCommand(u, "buy the top 10 stocks and coins (so 20 total) and sell each at .02% profit on loop");
+  assert.match(r, /Top 20 loop on/);
+  const s = await getAllSee(u);
+  assert.equal(s.top20_active, true);
+  assert.equal(Number(s.top20_tp_pct), 0.02);
+  await q("UPDATE allsee_settings SET top20_active=false WHERE user_id=$1", [u]);
+});

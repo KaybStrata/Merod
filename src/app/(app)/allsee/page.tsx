@@ -5,6 +5,7 @@ import { api, useApi } from "@/lib/api";
 import { useRealtime, usePageTitle } from "@/components/shell/context";
 import { cx, useToast } from "@/components/ui";
 import { ago } from "@/lib/format";
+import { ScopePnlCard } from "@/components/ScopePnl";
 
 const money = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const px = (n: any) => (Number(n) >= 1 ? `$${Number(n).toFixed(2)}` : `$${Number(n).toPrecision(4)}`);
@@ -66,6 +67,7 @@ export default function AllSeePage() {
         ))}
       </div>
 
+      <AllSeeActivity data={data} />
       <AllSeeBox onView={(v) => setData(v)} />
       <Buying s={s} busy={!!busy} onPatch={patch} />
       <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} />
@@ -96,9 +98,9 @@ export default function AllSeePage() {
                     <span className={cx("ml-auto num rounded px-1.5 font-semibold", c.score >= Number(s.min_score) && c.signals.length >= 2 ? "bg-up/15 text-up" : "bg-panel-2 text-muted")}>score {Number(c.score).toFixed(2)}</span></div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1">{c.signals.map((g: any) => <span key={g.key} title={g.note} className="rounded bg-accent-soft px-1.5 text-[10.5px] text-accent-2">{data.labels[g.key] ?? g.key}</span>)}
                     {data.open.some((t: any) => t.asset_id === c.assetId)
-                      ? <span className="ml-auto rounded bg-up/15 px-1.5 text-[10.5px] font-semibold text-up">Holding</span>
-                      : <><span className="ml-auto text-[10.5px] text-faint">Watching</span>
-                        <BuyPanel c={c} s={s} onDone={(v) => setData(v)} /></>}
+                      ? <span className="ml-auto rounded bg-up/15 px-1.5 text-[10.5px] font-semibold text-up" title={`${data.open.filter((t: any) => t.asset_id === c.assetId).length} lot(s) held`}>Holding{data.open.filter((t: any) => t.asset_id === c.assetId).length > 1 ? ` ×${data.open.filter((t: any) => t.asset_id === c.assetId).length}` : ""}</span>
+                      : <span className="ml-auto text-[10.5px] text-faint">Watching</span>}
+                    <BuyPanel c={c} s={s} more={data.open.some((t: any) => t.asset_id === c.assetId)} onDone={(v) => setData(v)} />
                   </div>
                 </li>
               ))}
@@ -324,7 +326,7 @@ function ProfitUsd({ value, onSave }: { value: any; onSave: (v: number | null) =
 }
 
 /** Buy a candidate with its own position size, sell at % and/or $ profit, and loop. */
-function BuyPanel({ c, s, onDone }: { c: any; s: any; onDone: (view: any) => void }) {
+function BuyPanel({ c, s, more = false, onDone }: { c: any; s: any; more?: boolean; onDone: (view: any) => void }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -342,7 +344,7 @@ function BuyPanel({ c, s, onDone }: { c: any; s: any; onDone: (view: any) => voi
     <label className="flex items-center gap-1">{pre}<input value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value.replace(/[^\d.]/g, "") })} placeholder={ph} inputMode="decimal"
       className="w-16 rounded border border-line bg-bg px-1.5 py-0.5 text-[11.5px] text-text outline-none focus:border-accent/60" />{post}</label>
   );
-  if (!open) return <button onClick={() => setOpen(true)} className="rounded-md border border-accent/50 px-1.5 py-0.5 text-[10.5px] font-semibold text-accent-2 hover:bg-accent/10">Buy…</button>;
+  if (!open) return <button onClick={() => setOpen(true)} className="rounded-md border border-accent/50 px-1.5 py-0.5 text-[10.5px] font-semibold text-accent-2 hover:bg-accent/10" title={more ? "Buy another lot (it gets its own sell targets and loop)" : "Buy this coin/stock"}>{more ? "Buy more…" : "Buy…"}</button>;
   return (
     <div className="mt-1 flex w-full flex-wrap items-center gap-2 rounded-lg border border-accent/30 bg-bg-2/70 p-2 text-[11px] text-faint">
       {inp("usd", "Position $", "", "50")}
@@ -413,5 +415,37 @@ function HoldingLoopFor({ trade, onSave }: { trade: any; onSave: (minutes: numbe
   return (
     <span className="flex items-center gap-1"><LoopFor dur={dur} setDur={setDur} />
       <button onClick={() => { onSave(m); setEdit(false); }} className="rounded bg-grad px-1.5 py-0.5 text-[10.5px] font-semibold text-bg">Set</button></span>
+  );
+}
+
+/** AllSee's own activity bar: P&L graph (with the Profit line for sold trades only) and a live feed of every buy and sell. */
+function AllSeeActivity({ data }: { data: any }) {
+  const ev: { at: string; kind: "buy" | "sell" | "fail"; text: string; pnl?: number; tag: string }[] = [];
+  for (const t of [...data.open, ...data.closed]) {
+    const tag = t.kind === "top20" ? "Top 20" : "Scan";
+    if (t.status === "failed") { ev.push({ at: t.closed_at ?? t.opened_at, kind: "fail", text: `Didn't buy ${t.symbol}: ${String(t.close_reason ?? "").slice(0, 90)}`, tag }); continue; }
+    if (t.entry_px) ev.push({ at: t.opened_at, kind: "buy", text: `Bought ${t.symbol}${t.size_usd ? ` $${Number(t.size_usd)}` : ""} @ ${px(t.entry_px)}${t.loop ? " · loop" : ""}`, tag });
+    if (t.status === "closed" && t.closed_at) ev.push({ at: t.closed_at, kind: "sell", text: `Sold ${t.symbol}${t.exit_px ? ` @ ${px(t.exit_px)}` : ""} · ${t.close_reason ?? ""}`, pnl: Number(t.pnl ?? 0), tag });
+  }
+  ev.sort((a, b) => +new Date(b.at) - +new Date(a.at));
+  return (
+    <div className="grid gap-3 lg:grid-cols-[1.2fr_1fr]">
+      <ScopePnlCard scope={"allsee" as any} title="AllSee · P&L" className="rounded-xl border border-line bg-panel p-3" />
+      <div className="flex max-h-[360px] flex-col rounded-xl border border-line bg-panel p-3">
+        <div className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold"><span className="size-1.5 rounded-full bg-up pulse-dot" />AllSee activity <span className="text-[11px] font-normal text-faint">live · buys, sells, skips</span></div>
+        {!ev.length ? <div className="text-[12px] text-faint">Nothing yet. Turn on Automate (bottom) or the Top 20 loop, or Buy a candidate.</div> : (
+          <ol className="min-h-0 flex-1 divide-y divide-line/60 overflow-y-auto text-[12px]">
+            {ev.slice(0, 60).map((e, i) => (
+              <li key={i} className="flex items-start gap-2 py-1">
+                <span className={cx("mt-0.5 w-9 shrink-0 text-[10.5px] font-semibold", e.kind === "buy" ? "text-up" : e.kind === "sell" ? "text-accent-2" : "text-down")}>{e.kind === "buy" ? "BUY" : e.kind === "sell" ? "SELL" : "SKIP"}</span>
+                <span className="min-w-0 flex-1 text-muted"><span className="mr-1 rounded bg-panel-2 px-1 text-[10px] text-faint">{e.tag}</span>{e.text}</span>
+                {e.pnl !== undefined && <span className={cx("num shrink-0", e.pnl > 0 ? "text-up" : e.pnl < 0 ? "text-down" : "text-muted")}>{e.pnl >= 0 ? "+" : "−"}${Math.abs(e.pnl).toFixed(2)}</span>}
+                <span className="w-14 shrink-0 text-right text-[10.5px] text-faint">{ago(e.at)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </div>
   );
 }

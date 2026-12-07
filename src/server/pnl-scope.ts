@@ -6,8 +6,8 @@ import { one, q } from "./db";
  * the running line for a time range, that period's P&L, and the previous period of the same length to compare.
  * Realized P&L is average-cost per coin; open positions are marked at the last price.
  */
-export type Scope = "trades" | "bot" | "auto" | "modo" | "copy" | "auton" | "prompt" | "manual" | "options" | "stocks_crypto" | "switches" | "jumpin";
-export const SCOPES: Scope[] = ["trades", "bot", "auto", "modo", "copy", "auton", "prompt", "manual", "options", "stocks_crypto", "switches", "jumpin"];
+export type Scope = "trades" | "bot" | "auto" | "modo" | "copy" | "auton" | "prompt" | "manual" | "options" | "stocks_crypto" | "switches" | "jumpin" | "allsee";
+export const SCOPES: Scope[] = ["trades", "bot", "auto", "modo", "copy", "auton", "prompt", "manual", "options", "stocks_crypto", "switches", "jumpin", "allsee"];
 
 export function pnlFromOrders(orders: any[], rangeSec: number | null) {
   const now = Math.floor(Date.now() / 1000);
@@ -59,6 +59,7 @@ async function scopeCond(userId: string, scope: Scope, n: number): Promise<{ sql
     case "auto": return { sql: " AND o.source='auto' AND o.idempotency_key NOT LIKE 'modo-%'", params: [] };
     case "modo": return { sql: " AND o.source='auto' AND o.idempotency_key LIKE 'modo-%'", params: [] };
     case "copy": return { sql: " AND o.source='copy'", params: [] };
+    case "allsee": return { sql: " AND o.source='allsee'", params: [] };
     case "prompt": return { sql: " AND o.source='prompt'", params: [] };
     case "manual": return { sql: " AND o.source='manual'", params: [] };
     // Bots an auto switch (trainer / gainer / adjuster / scanner) has changed: their trades.

@@ -95,14 +95,17 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
   }
 
   // Switches.
-  if (/\b(top ?20|top twenty)\b/.test(t)) {
-    if (/\b(on|start|enable|turn on)\b/.test(t) && !/\boff\b/.test(t)) { changes.top20Active = true; done.push("Top 20 loop on"); }
+  const top20Words = /\b(top ?20|top twenty)\b|\b20 total\b|\btop\s*10\b[^.]*\b(stocks?\b[^.]*\b(coins?|crypto|meme)|(coins?|crypto|meme)\b[^.]*\bstocks?)\b/.test(t);
+  if (top20Words) {
+    // "buy the top 10 stocks and coins … sell each at .02% … loop" = switch the Top 20 loop on with those settings.
+    if (/\b(buy|purchase|trade)\b/.test(t) && !/\b(off|stop|disable|pause)\b/.test(t)) changes.top20Active = true;
+    if ((/\b(on|start|enable|turn on)\b/.test(t) || changes.top20Active) && !/\boff\b/.test(t)) { changes.top20Active = true; done.push("Top 20 loop on (top 10 Solana meme coins + top 10 stocks)"); }
     if (/\b(off|stop|disable|turn off|pause)\b/.test(t)) { changes.top20Active = false; done.push("Top 20 loop off"); }
     const ev = t.match(/every\s+(\d+(?:\.\d+)?)\s*(s|sec|secs|seconds?|h|hr|hrs|hours?|m|min|mins|minutes?|d|days?)\b/);
     if (ev) { const n = num(ev[1]), u = ev[2]; const h = /^s/.test(u) ? Math.max(15, n) / 3600 : /^m/.test(u) ? n / 60 : /^d/.test(u) ? n * 24 : n; changes.top20EveryHours = h; done.push(`Top 20 refreshes every ${/^s/.test(u) ? `${Math.max(15, n)} sec` : `${ev[1]} ${/^m/.test(u) ? "min" : /^d/.test(u) ? "days" : "h"}`}`); }
     const each = t.match(/\$\s?(\d[\d,]*(?:\.\d+)?)\s*(?:each|per)/) ?? t.match(/(\d[\d,]*(?:\.\d+)?)\s?\$\s*(?:each|per)/);
     if (each) { changes.top20Usd = num(each[1]); done.push(`Top 20 buys $${each[1]} each`); }
-    const tp = t.match(/sell(?:s)?\s+(?:each\s+)?at\s+\+?(\d*\.?\d+)\s*%/);
+    const tp = t.match(/sell(?:s|ing)?\s+(?:each(?:\s+one)?\s+|them\s+|all\s+)?(?:at|when(?: up)?)\s+\+?(\d*\.?\d+)\s*%/);
     if (tp) { changes.top20TpPct = num(tp[1]); done.push(`Top 20 sells at +${tp[1]}%`); }
   } else {
     if (/^(turn on|start|enable|on|go|run|activate)\b|\b(turn|switch) (allsee )?on\b/.test(t)) { changes.active = true; done.push("AllSee on"); }
@@ -128,7 +131,7 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
     const ms = t.match(/min(?:imum)?\s+score\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)/);
     if (ms) { changes.minScore = num(ms[1]); done.push(`min score ${ms[1]}`); }
     // Selling rules for all trades.
-    const tpPct = t.match(/(?:sell|take[- ]?profit|tp)\w*\s+(?:at|of|when(?: up)?)?\s*\+?(\d*\.?\d+)\s*%/);
+    const tpPct = t.match(/(?:sell|take[- ]?profit|tp)\w*\s+(?:each(?:\s+one)?\s+|them\s+)?(?:at|of|when(?: up)?)?\s*\+?(\d*\.?\d+)\s*%/);
     if (tpPct && !/stop/.test(t.slice(Math.max(0, (tpPct.index ?? 0) - 8), tpPct.index))) { changes.takeProfitPct = num(tpPct[1]); done.push(`sells at +${tpPct[1]}%`); }
     const tpUsd = t.match(/(?:sell|take[- ]?profit)\w*\s+(?:at|when)?\s*\$\s?(\d[\d,]*(?:\.\d+)?)\s*(?:of\s+)?(?:profit|gain|up)/) ?? t.match(/\$\s?(\d[\d,]*(?:\.\d+)?)\s*profit/);
     if (tpUsd) { changes.takeProfitUsd = num(tpUsd[1]); done.push(`sells at $${tpUsd[1]} profit`); }
