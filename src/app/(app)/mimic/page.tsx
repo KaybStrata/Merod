@@ -34,7 +34,7 @@ function MimicHealth() {
       <div className="mt-2 grid grid-cols-3 gap-3 sm:grid-cols-6">
         {stat("copied (24h)", l.copied.n, "text-up")}{stat("copied $ (24h)", `$${l.copied.usd.toFixed(0)}`)}{stat("waiting approval", l.pending.n)}{stat("watched", l.watched.n)}{stat("skipped", l.skipped.n, l.skipped.n ? "text-warn" : "")}{stat("failed", l.failed.n, l.failed.n ? "text-down" : "")}
       </div>
-      {data.problems.length > 0 && <ul className="mt-2 space-y-1 text-[12px] text-warn">{data.problems.map((p: string) => <li key={p}>⚠ {p}</li>)}</ul>}
+      {data.problems.length > 0 && <ul className="mt-2 space-y-1 text-[12px] text-warn">{data.problems.map((p: string) => <li key={p}>⚠ {p}<ProblemFix text={p} /></li>)}</ul>}
       {data.topReasons.length > 0 && <div className="mt-2 text-[11.5px] text-muted"><span className="text-faint">Why trades weren't copied (24h): </span>{data.topReasons.map((r: any) => `${r.reason} (${r.n})`).join(" · ")}</div>}
       {data.lastEvent && <div className="mt-1 text-[11px] text-faint">Last: {data.lastEvent.label} {data.lastEvent.side} {data.lastEvent.symbol ?? "a token"} → {String(data.lastEvent.status).replace("_", " ")} · {ago(data.lastEvent.created_at)}</div>}
     </section>
@@ -304,5 +304,20 @@ function MimicProfitMini({ onOpen }: { onOpen: () => void }) {
         })}
       </div>
     </section>
+  );
+}
+
+/** Where to fix a Mimic problem: the outside service's site, and where its key goes in Merod. */
+function ProblemFix({ text }: { text: string }) {
+  const t = text.toLowerCase();
+  const fix = t.includes("helius")
+    ? [["Open Helius dashboard ↗", "https://dashboard.helius.dev/"], ["Upgrade plan ↗", "https://www.helius.dev/pricing"], ["New API key ↗", "https://dashboard.helius.dev/api-keys"]]
+    : t.includes("birdeye") ? [["Open Birdeye ↗", "https://bds.birdeye.so/"]] : null;
+  if (!fix) return null;
+  return (
+    <span className="ml-1 inline-flex flex-wrap gap-x-2">
+      {fix.map(([label, href]) => <a key={href} href={href} target="_blank" rel="noreferrer" className="font-semibold text-accent-2 underline-offset-2 hover:underline">{label}</a>)}
+      <a href="/admin/integrations" className="font-semibold text-accent-2 underline-offset-2 hover:underline">Paste key: Admin → Integrations →</a>
+    </span>
   );
 }
