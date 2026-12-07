@@ -203,10 +203,11 @@ export async function handlePrompt(userId: string, input: PromptInput) {
   // "Review before anything runs" on/off from Talk.
   const rv = text.toLowerCase().match(/^(?:please\s+)?(?:turn|switch|set)\s+(on|off)\s+(?:the\s+)?review(?:\s+(?:first|mode|before.*))?[.!]*$|^(?:please\s+)?(?:turn|switch|set)\s+(?:the\s+)?review(?:\s+(?:first|mode|before.*?))?\s+(on|off)[.!]*$/);
   if (rv && !input.part) {
+    // A settings change: shown as a card you approve; your browser applies it through Settings (the AI never writes settings).
     const on = (rv[1] ?? rv[2]) === "on";
-    await q("UPDATE risk_settings SET review_first=$2 WHERE user_id=$1", [userId, on]);
-    return early(on ? "Review is ON: trades, new mimics and fleets you start here show a review card first (Approve / Edit / Decline). Your bots' own trades afterwards keep running on their own."
-      : "Review is OFF: trades and mimics you ask for run right away (risk checks still apply). Say “turn review on” to bring the review cards back.", { type: "executed", detail: `Review ${on ? "on" : "off"}` } as any, "executed", null);
+    return early(on ? "Turn Review ON? Trades, new mimics and fleets you start here will show a review card first (Approve / Edit / Decline). Your bots' own trades afterwards keep running on their own."
+      : "Turn Review OFF? Trades and mimics you ask for will run right away (risk checks still apply).",
+      { type: "app_action", title: "Review setting", steps: [{ op: "settings", section: "risk", values: { review_first: on }, label: `Review before anything runs: ${on ? "ON" : "OFF"}` }] } as any, "needs_approval", null);
   }
   const reviewFirst = !!(await one<any>("SELECT review_first FROM risk_settings WHERE user_id=$1", [userId]).catch(() => null))?.review_first;
   // Mimic in Talk: "how are my mimics doing", "pause mimic 9936", "set mimic budget to $100".

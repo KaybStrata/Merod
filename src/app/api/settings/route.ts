@@ -32,7 +32,7 @@ const Sections = z.discriminatedUnion("section", [
     // 0 = no limit
     max_order_usd: z.number().min(0).max(1e12), max_daily_spend_usd: z.number().min(0).max(1e12),
     max_daily_loss_usd: z.number().min(0).max(1e12), max_slippage_bps: z.number().int().min(1).max(5000),
-    min_liquidity_usd: z.number().min(0), max_price_age_sec: z.number().int().min(5).max(3600), block_risky_tokens: z.boolean(), trading_halted: z.boolean(), never_block: z.boolean().optional(),
+    min_liquidity_usd: z.number().min(0), max_price_age_sec: z.number().int().min(5).max(3600), block_risky_tokens: z.boolean(), trading_halted: z.boolean(), never_block: z.boolean().optional(), review_first: z.boolean().optional(),
     entry_filters: z.boolean().optional(), coin_memory: z.boolean().optional(), regime_aware: z.boolean().optional(), news_aware: z.boolean().optional(), vol_sizing: z.boolean().optional(),
     liquidity_pct: z.number().min(0).max(100).optional(), auto_pause_losers: z.boolean().optional(), pause_after_losses: z.number().int().min(2).max(50).optional(),
     /** Bots and agents only sell when the price is at least min_profit_pct above what they paid. */
@@ -76,6 +76,7 @@ export const PATCH = route(async (req) => {
         [u.id, v.max_order_usd, v.max_daily_spend_usd, v.max_daily_loss_usd, v.max_slippage_bps, v.min_liquidity_usd, v.max_price_age_sec, v.block_risky_tokens, v.trading_halted, v.never_block ?? null,
          v.entry_filters ?? null, v.coin_memory ?? null, v.regime_aware ?? null, v.news_aware ?? null, v.vol_sizing ?? null, v.liquidity_pct ?? null, v.auto_pause_losers ?? null, v.pause_after_losses ?? null]);
       (await import("@/server/trade-quality")).clearQualityCache(u.id);
+      if (v.review_first !== undefined) await q("UPDATE risk_settings SET review_first=$2 WHERE user_id=$1", [u.id, v.review_first]);
       if (v.sell_only_in_profit !== undefined || v.min_profit_pct !== undefined)
         await q("UPDATE risk_settings SET sell_only_in_profit=COALESCE($2, sell_only_in_profit), min_profit_pct=COALESCE($3, min_profit_pct) WHERE user_id=$1", [u.id, v.sell_only_in_profit ?? null, v.min_profit_pct ?? null]);
       if (!v.trading_halted) await q("UPDATE trading_bots SET status='paused' WHERE user_id=$1 AND status='halted'", [u.id]);

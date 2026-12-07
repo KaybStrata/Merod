@@ -12,7 +12,9 @@ test("Review first: a trade and a copy-top mimic show a review card (Approve / E
   await q("UPDATE users SET role='super_admin' WHERE id=$1", [u]);
   try {
     const on: any = await handlePrompt(u, { text: "turn review on", provider: "merod" } as any);
-    assert.match(on.message.content, /Review is ON/);
+    assert.equal(on.message.plan?.type, "app_action", "a settings change is a card you approve (the AI never writes settings)");
+    assert.equal(on.message.plan?.steps?.[0]?.values?.review_first, true);
+    await q("UPDATE risk_settings SET review_first=true WHERE user_id=$1", [u]); // what Approve does through Settings
     const t: any = await handlePrompt(u, { text: "buy $10 of SOL", provider: "merod" } as any);
     assert.equal(t.message.status, "needs_approval", t.message.content);
     assert.equal(t.message.plan?.type, "order");
@@ -23,7 +25,8 @@ test("Review first: a trade and a copy-top mimic show a review card (Approve / E
     assert.equal(m.message.plan?.payload?.budgetUsd, 100);
     assert.equal((await one<any>("SELECT count(*)::int AS n FROM copy_follows WHERE follower_id=$1", [u]))!.n, 0, "no mimic started before approval");
     const off: any = await handlePrompt(u, { text: "turn review off", provider: "merod" } as any);
-    assert.match(off.message.content, /Review is OFF/);
+    assert.equal(off.message.plan?.steps?.[0]?.values?.review_first, false);
+    await q("UPDATE risk_settings SET review_first=false WHERE user_id=$1", [u]);
     const t2: any = await handlePrompt(u, { text: "buy $10 of SOL", provider: "merod" } as any);
     assert.notEqual(t2.message.status, "needs_approval", "with review off the trade runs right away");
   } finally { await q("UPDATE users SET role='user' WHERE id=$1", [u]); }

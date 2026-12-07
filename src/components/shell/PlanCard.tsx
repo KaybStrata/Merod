@@ -378,7 +378,7 @@ async function applyActions(steps: any[]) {
       current ??= await api("/api/settings");
       const base = s.section === "risk" ? current.risk : s.section === "automation" ? current.permissions : { theme: current.profile?.theme };
       const pick = (o: any, keys: string[]) => Object.fromEntries(keys.map((k) => [k, o?.[k]]));
-      const keys = s.section === "risk" ? ["max_order_usd", "max_daily_spend_usd", "max_daily_loss_usd", "max_slippage_bps", "min_liquidity_usd", "max_price_age_sec", "block_risky_tokens", "trading_halted"]
+      const keys = s.section === "risk" ? ["max_order_usd", "max_daily_spend_usd", "max_daily_loss_usd", "max_slippage_bps", "min_liquidity_usd", "max_price_age_sec", "block_risky_tokens", "trading_halted", "review_first"]
         : s.section === "automation" ? ["mode", "auto_max_order_usd", "auto_daily_cap_usd", "allow_ai_prompts", "allow_bots", "allow_shortcuts", "allowed_asset_classes"] : ["theme"];
       const values: any = { ...pick(base, keys), ...s.values };
       for (const k of Object.keys(values)) if (typeof values[k] === "string" && values[k] !== "" && !isNaN(Number(values[k])) && !["mode", "theme"].includes(k)) values[k] = Number(values[k]);
