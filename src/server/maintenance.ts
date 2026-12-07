@@ -176,6 +176,8 @@ export async function auditPaper() {
     console.warn(`[audit] disk: database ${(Number(dbsz?.b ?? 0) / 1073741824).toFixed(2)} GB · ${sizes.map((t) => `${t.relname} ${(Number(t.b) / 1048576).toFixed(0)}MB/${t.n_live_tup}`).join(", ")}`);
     const m86 = await one<any>(`SELECT COUNT(*) FILTER (WHERE message='Phantom oversell removed')::int AS n, COALESCE(SUM((data->>'cash_change')::numeric),0) AS cash,
                                        COALESCE(SUM((data->>'fee_refunded')::numeric),0) AS fees FROM system_events WHERE source='migration_086'`).catch(() => null);
+    const m87 = await q<any>(`SELECT a.symbol, (e.data->>'cash_change')::numeric AS cash, (e.data->>'realized_now')::numeric AS real FROM system_events e LEFT JOIN assets a ON a.id::text = e.data->>'asset' WHERE e.source='migration_087' AND e.message='Stock split jump re-priced'`).catch(() => []);
+    if (m87.length) console.warn(`[audit] migration_087 stock jumps re-priced: ${m87.map((r) => `${r.symbol} cash ${Number(r.cash).toFixed(2)}`).join(", ")}`);
     if (m86) console.warn(`[audit] migration_086 phantom oversells undone: ${m86.n} sales, cash ${Number(m86.cash).toFixed(2)}, fees refunded ${Number(m86.fees).toFixed(2)}`);
     // A sale that gained 200%+ : show the buys behind it and the coin's real price range, to tell a real pump from a bad buy tick.
     for (const sym of [...new Set(big.filter((b) => { const qty = Number(b.qty), px = Number(b.px), c = qty > 0 ? px - Number(b.pnl ?? 0) / qty : 0; return c > 0 && px / c >= 3; }).map((b) => b.symbol))].slice(0, 3)) {

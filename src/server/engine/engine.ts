@@ -220,6 +220,21 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
       add("price_sane", okPx, okPx ? "Price in its normal range" : `Price looks wrong: $${fmtPrice(ref)} is ${r > 1 ? `${r.toFixed(0)}× above` : `${(1 / r).toFixed(0)}× below`} its 24h typical $${fmtPrice(m)}; waiting for a good price`);
     }
   }
+  // Stocks / ETFs: a price 5×+ away from last week's with no trading in between is a bad quote or a reverse/forward split
+  // (shares re-counted, so the old share count at the new price is fake money). Wait until the new level has held a day.
+  if (ref > 0 && (asset.asset_class === "stock" || asset.asset_class === "etf")) {
+    const w = await one<{ wk: number | null; day: number | null; nd: number }>(
+      `SELECT (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY close) FROM price_bars WHERE asset_id=$1 AND timeframe='1h' AND ts > now() - interval '7 days' AND ts < now() - interval '1 day') AS wk,
+              (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY close) FROM price_bars WHERE asset_id=$1 AND timeframe='1h' AND ts > now() - interval '1 day') AS day,
+              (SELECT COUNT(*)::int FROM price_bars WHERE asset_id=$1 AND timeframe='1h' AND ts > now() - interval '1 day') AS nd`, [asset.id]).catch(() => null);
+    const wk = Number(w?.wk ?? 0), day = Number(w?.day ?? 0);
+    if (wk > 0) {
+      const r = ref / wk;
+      const settled = (w?.nd ?? 0) >= 6 && day > 0 && Math.abs(Math.log(ref / day)) < Math.log(1.5); // the new level held for a day
+      const okPx = (r < 5 && r > 0.2) || settled;
+      add("price_sane", okPx, okPx ? "Price in its normal range" : `Price jumped: $${fmtPrice(ref)} is ${r > 1 ? `${r.toFixed(1)}× above` : `${(1 / r).toFixed(1)}× below`} last week's $${fmtPrice(wk)} with no trading in between (bad quote or a stock split); waiting until it's confirmed`);
+    }
+  }
 
   // ── Position & size
   const pos = await one<{ quantity: number; avg_cost: number }>("SELECT quantity, avg_cost FROM positions WHERE account_id=$1 AND asset_id=$2", [account.id, asset.id]);
@@ -286,6 +301,12 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
       const held = await heldForProfit(ctx.userId, netPx, Number(pos.avg_cost), String(asset.symbol), { source: ctx.source, ref: ctx.sourceRef ?? null });
       const yours = ctx.source === "manual" || ctx.source === "prompt";
       add("sell_only_in_profit", !held, held ? (yours ? `${held} You can still sell it yourself.` : held) : "Selling in profit (or the rule is off)", yours ? "warn" : "block");
+    }
+    // Stocks: selling at 5x+ what you paid is almost always a reverse split (the share count shrank, the price didn't
+    // really rise): bots wait; your own sale only warns.
+    if ((asset.asset_class === "stock" || asset.asset_class === "etf") && pos && Number(pos.avg_cost) > 0 && ref / Number(pos.avg_cost) >= 5) {
+      const yours = ctx.source === "manual" || ctx.source === "prompt";
+      add("split_check", false, `The price ($${fmtPrice(ref)}) is ${(ref / Number(pos.avg_cost)).toFixed(1)}x what was paid ($${fmtPrice(Number(pos.avg_cost))}). For a stock that usually means a reverse split, not a real gain: check the share count first.`, yours ? "warn" : "block");
     }
   }
 
