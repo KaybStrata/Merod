@@ -3,8 +3,8 @@ import { q, one } from "./db";
 import { parseEdits, applyEdits, fmtEdit, type Edit } from "./ai/bulk-edit";
 
 /**
- * Skills: standing instructions that change how Merod, Modo, OpenAI/Claude, bots and agents think, decide and execute.
- *  - The text goes to every AI answer and plan (Modo, OpenAI, Claude), so it shapes interpretation and reasoning.
+ * Skills: standing instructions that change how Merod, Tomo, OpenAI/Claude, bots and agents think, decide and execute.
+ *  - The text goes to every AI answer and plan (Tomo, OpenAI, Claude), so it shapes interpretation and reasoning.
  *  - What Merod can enforce itself is pulled out as rules and applied for real:
  *      stop-loss / take-profit / $ per trade / dip  → every bot and agent (now, and new ones as they're created)
  *      "only sell in profit"                         → the sell-only-in-profit switch
@@ -83,7 +83,7 @@ export const listSkills = (userId: string) => q<any>(`SELECT s.*, (s.expires_at 
 
 /** Which trades a rule covers, in words. */
 export const scopeLabel = (scope?: string | null, name?: string | null) =>
-  scope === "bot" ? `only ${name ?? "one bot"}` : scope === "bots" ? "all bots" : scope === "prompts" ? "prompted trades" : "everything (Modo / Merod trading)";
+  scope === "bot" ? `only ${name ?? "one bot"}` : scope === "bots" ? "all bots" : scope === "prompts" ? "prompted trades" : "everything (Tomo / Merod trading)";
 
 /** SQL: rows that apply to an order from `source` (and bot/agent `ref`). Skills and points always apply; rules only to what they target. */
 const appliesSql = (sourceParam: string, refParam: string) =>
@@ -243,8 +243,8 @@ export async function skillCommand(userId: string, raw: string, tz = "UTC"): Pro
   if (make && make.text.trim().length >= 3) {
     const { skill, enforced, applied } = await createSkill(userId, make.name, make.text, make.kind, tz);
     const head = make.kind === "point"
-      ? `Point set: “${skill.instructions}”.${skill.expires_at ? ` Applies until ${new Date(skill.expires_at).toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.` : " Applies until you remove it."} Modo, OpenAI, Claude, bots and agents follow it in every decision.`
-      : `Skill “${skill.name}” is on. Modo, OpenAI and Claude now follow it in every answer and plan.`;
+      ? `Point set: “${skill.instructions}”.${skill.expires_at ? ` Applies until ${new Date(skill.expires_at).toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.` : " Applies until you remove it."} Tomo, OpenAI, Claude, bots and agents follow it in every decision.`
+      : `Skill “${skill.name}” is on. Tomo, OpenAI and Claude now follow it in every answer and plan.`;
     return `${head}${enforced.length ? `\nMerod also enforces: ${enforced.join("; ")}.` : ""}${applied.length ? `\n${applied.join("\n")}` : ""}\nManage ${make.kind}s with the Skills button.`;
   }
   // "turn off/on all skills" (without naming points) covers points too: the Skills menu holds both.

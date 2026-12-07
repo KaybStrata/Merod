@@ -67,7 +67,7 @@ export function RightRail({ open, onToggle }: { open: boolean; onToggle: () => v
     <aside aria-hidden={!open} className={cx("fixed inset-y-0 right-0 z-30 hidden w-80 flex-col border-l border-line bg-bg-2 transition-transform duration-300 xl:flex", !open && "translate-x-full")}>
       <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-line px-2">
         <div className="flex flex-1 gap-0.5 rounded-lg border border-line bg-bg-2/60 p-0.5">
-          {([["activity", "Live", Activity], ["portfolio", "Portfolio", PieChart], ["controls", "Bots", Zap], ["modo", "Modo", Sparkles]] as const).map(([k, label, Icon]) => (
+          {([["activity", "Live", Activity], ["portfolio", "Portfolio", PieChart], ["controls", "Bots", Zap], ["modo", "Tomo", Sparkles]] as const).map(([k, label, Icon]) => (
             <button key={k} onClick={() => setTab(k)} className={cx("flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors", tab === k ? "nav-active" : "text-muted hover:text-text")}>
               <Icon className={cx("size-3.5", tab === k && "text-accent-2")} />{label}
             </button>
@@ -185,7 +185,7 @@ export function RightRail({ open, onToggle }: { open: boolean; onToggle: () => v
   );
 }
 
-/** Owner: every automated trader in one place (auto trading, Modo Autopilot, strategies, mimic/copy bots). */
+/** Owner: every automated trader in one place (auto trading, Tomo Autopilot, strategies, mimic/copy bots). */
 function AutomationSection({ a }: { a: any }) {
   const row = (label: React.ReactNode, right: React.ReactNode, href: string, on?: boolean) => (
     <li><Link href={href} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-panel-2">
@@ -197,7 +197,7 @@ function AutomationSection({ a }: { a: any }) {
       <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted"><Bot className="size-3.5 text-accent-2" /> Automated trading</h3>
       <ul className="rounded-xl border border-line bg-panel p-1">
         {row("Auto trading", `${a.autoTrading ? "on" : "off"} · ${a.autoOpen} open`, "/auto", a.autoTrading)}
-        {row("Modo Autopilot", `${a.modoAutopilot ? "on" : "off"} · ${a.modoOpen} open`, "/auto", a.modoAutopilot)}
+        {row("Tomo Autopilot", `${a.modoAutopilot ? "on" : "off"} · ${a.modoOpen} open`, "/auto", a.modoAutopilot)}
         {a.strategies.map((s: any) => row(`Strategy: ${s.name}`, `${s.assets} asset${s.assets === 1 ? "" : "s"}`, "/auto", s.enabled && a.autoTrading))}
         {a.follows.map((f: any) => row(`${f.mode === "watch" ? "Follow" : f.sizing === "fixed" ? "Copy" : "Mimic"}: ${f.label}`, f.mode === "watch" ? "notify only" : `${f.copied} trade${f.copied === 1 ? "" : "s"}`, f.sizing === "fixed" && f.mode !== "watch" ? "/copy" : "/mimic", f.status === "active"))}
       </ul>

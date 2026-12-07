@@ -3,7 +3,7 @@ import { one, q } from "../db";
 
 /**
  * "Summarize everything" — one plain-words status of every single thing flowing through Merod for a time window:
- * money and P&L, switches, trades (by source, rejections), bots, AI bots, Auton, auto switches, auto trading / Modo,
+ * money and P&L, switches, trades (by source, rejections), bots, AI bots, Auton, auto switches, auto trading / Tomo,
  * Mimic, signals, skills / points / rules, schedules, e-wallets, alerts, Tomo, learning, Map, deposits / withdrawals,
  * notifications, and a "needs attention" list. Built only from the database, so it's exact and needs no AI key.
  * Ask for one area ("status of Auton and e-wallets") to get just those parts.
@@ -105,7 +105,7 @@ export async function summarizeEverything(userId: string, text: string): Promise
     const on = [...modes.map((m) => m.mode).filter((m) => m !== "trainer"), ...((tr ? tr.enabled : true) ? ["trainer"] : [])];
     out.push(`\n🎛️ Switches`);
     out.push(`• Bot trading: ${r?.bot_trading === false ? "OFF" : "ON"} · Never block: ${r?.never_block ? "on" : "off"} · Emergency stop: ${r?.trading_halted ? "ENGAGED" : "off"}`);
-    out.push(`• Auton: ${au?.active ? `on (every ${au.every_sec}s)` : "off"} · Tomo: ${adv?.active === false ? "off" : adv ? "on" : "off"} · Auto trading: ${at?.enabled ? "on" : "off"} · Modo autopilot: ${at?.modo_autopilot ? "on" : "off"}`);
+    out.push(`• Auton: ${au?.active ? `on (every ${au.every_sec}s)` : "off"} · Tomo: ${adv?.active === false ? "off" : adv ? "on" : "off"} · Auto trading: ${at?.enabled ? "on" : "off"} · Tomo autopilot: ${at?.modo_autopilot ? "on" : "off"}`);
     out.push(`• Auto switches on: ${on.length ? on.map((m) => `auto ${m}`).join(", ") : "none"}`);
     if (r?.trading_halted) attention.push("Your emergency stop is engaged — nothing automated trades until you turn it off (Settings → Risk).");
     if (r?.bot_trading === false) attention.push("Bot trading is OFF (master switch) — bots, AI bots and Auton won't trade.");
@@ -118,7 +118,7 @@ export async function summarizeEverything(userId: string, text: string): Promise
     const rej = await safe(() => q<any>(`SELECT status_reason, COUNT(*)::int AS n FROM orders WHERE user_id=$1 AND status IN ('rejected','failed') AND updated_at >= $2 GROUP BY status_reason ORDER BY n DESC LIMIT 3`, [userId, since]), [] as any[]);
     const pend = await safe(() => one<any>(`SELECT COUNT(*) FILTER (WHERE status='pending_approval')::int AS approval, COUNT(*) FILTER (WHERE status IN ('validated','submitted','partially_filled'))::int AS open FROM orders WHERE user_id=$1`, [userId]), null);
     const buys = by.filter((x) => x.side === "buy").reduce((a, x) => a + x.n, 0), sells = by.filter((x) => x.side === "sell").reduce((a, x) => a + x.n, 0);
-    const SRC: Record<string, string> = { bot: "bots", agent: "AI bots", prompt: "prompts", manual: "you", auto: "auto trading / Modo", copy: "Mimic", signal: "signals", shortcut: "shortcuts", conditional: "conditional orders", system: "Merod" };
+    const SRC: Record<string, string> = { bot: "bots", agent: "AI bots", prompt: "prompts", manual: "you", auto: "auto trading / Tomo", copy: "Mimic", signal: "signals", shortcut: "shortcuts", conditional: "conditional orders", system: "Merod" };
     const bySrc = new Map<string, number>();
     for (const x of by) bySrc.set(x.source, (bySrc.get(x.source) ?? 0) + x.n);
     out.push(`\n🔁 Trades`);
@@ -190,15 +190,15 @@ export async function summarizeEverything(userId: string, text: string): Promise
     }
   }
 
-  // ── Auto trading / Modo
+  // ── Auto trading / Tomo
   if (want("auto")) {
     const at = await safe(() => one<any>(`SELECT (SELECT COUNT(*)::int FROM auto_trades WHERE user_id=$1 AND status='open') AS open,
       (SELECT COUNT(*)::int FROM auto_trades WHERE user_id=$1 AND closed_at >= $2) AS closed,
       (SELECT COALESCE(AVG(return_pct),0) FROM auto_trades WHERE user_id=$1 AND closed_at >= $2) AS avg,
       (SELECT COUNT(*)::int FROM modo_ideas WHERE user_id=$1 AND created_at >= $2) AS ideas`, [userId, since]), null);
     if (at && (at.open || at.closed || at.ideas || focus.includes("auto"))) {
-      out.push(`\n⚡ Auto trading & Modo`);
-      out.push(`• ${plural(at.open, "open auto trade")}, ${at.closed} closed ${label}${at.closed ? ` (average ${Number(at.avg) >= 0 ? "+" : ""}${Number(at.avg).toFixed(2)}%)` : ""}. Modo had ${plural(at.ideas, "idea")}.`);
+      out.push(`\n⚡ Auto trading & Tomo`);
+      out.push(`• ${plural(at.open, "open auto trade")}, ${at.closed} closed ${label}${at.closed ? ` (average ${Number(at.avg) >= 0 ? "+" : ""}${Number(at.avg).toFixed(2)}%)` : ""}. Tomo had ${plural(at.ideas, "idea")}.`);
     }
   }
 

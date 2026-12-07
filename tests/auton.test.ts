@@ -82,5 +82,5 @@ test("Auton brain: \"auton use claude\" sets it; without a Claude key Auton says
   assert.equal((await one<any>("SELECT goals FROM auton_settings WHERE user_id=$1", [u]))!.goals, "", "choosing a brain is not a goal");
   const ev = await one<any>("SELECT count(*)::int AS n FROM auton_events WHERE user_id=$1 AND title LIKE $2", [u, "Claude isn%"]);
   assert.ok(ev.n >= 0);
-  assert.match(await autonCommand(u, "auton work with all three", null), /Modo, ChatGPT and Claude together/);
+  assert.match(await autonCommand(u, "auton work with all three", null), /Tomo, ChatGPT and Claude together/);
 });

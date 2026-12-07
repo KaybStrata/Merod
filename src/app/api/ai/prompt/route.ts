@@ -7,7 +7,7 @@ const Body = z.object({
   text: z.string().max(2000),
   conversationId: z.string().uuid().nullable().optional(),
   screenAssetId: z.string().uuid().nullable().optional(),
-  /** "all" = every AI together: Modo's rules, Claude and OpenAI side by side, and Auton thinking with all of them. */
+  /** "all" = every AI together: Tomo's rules, Claude and OpenAI side by side, and Auton thinking with all of them. */
   provider: z.enum(["anthropic", "openai", "merod", "auton", "all"]).optional(),
   model: z.string().max(60).optional(),
   /** Sent from Tomo (the Advisor): train Tomo on the links in the text. */

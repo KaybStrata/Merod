@@ -25,9 +25,9 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
   {
     id: "ai", title: "Every AI, together", intro: "Pick one brain or combine them.",
     items: [
-      { name: "Modo", text: "Merod's own built-in rules: fast, free, no key needed. It handles trades, bots, settings and market data on its own." },
+      { name: "Tomo", text: "Merod's own built-in rules: fast, free, no key needed. It handles trades, bots, settings and market data on its own." },
       { name: "Claude and ChatGPT", text: "Connect your own Claude or OpenAI key for open-ended questions, research and planning." },
-      { name: "All AIs", text: "One switch runs Modo, Claude and ChatGPT together: you see both AI answers side by side, the plan they agree on is used, and Auton thinks with all of them." },
+      { name: "All AIs", text: "One switch runs Tomo, Claude and ChatGPT together: you see both AI answers side by side, the plan they agree on is used, and Auton thinks with all of them." },
       { name: "Auton", text: "An autonomous trader. Give it a goal and a budget (or just say “start”) and it studies your trades, the market and your skills, then creates, runs and retires its own bots within its limits. Everything it thinks and does is shown in Activity." },
     ],
   },
@@ -65,9 +65,9 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     id: "truth", title: "Profits you can trust", intro: "Merod separates real profit from paper gains everywhere.",
     items: [
       { name: "Profit made vs. holdings", text: "Every P&L shows “profit made” (sold trades only, locked in) separately from what coins you still hold are up or down." },
-      { name: "Profit map", text: "A grid of profit for every source (bots, Auton, prompts, Mimic, Modo…) and every time frame from 1 minute to all time, with winners and losers shown separately." },
+      { name: "Profit map", text: "A grid of profit for every source (bots, Auton, prompts, Mimic, Tomo…) and every time frame from 1 minute to all time, with winners and losers shown separately." },
       { name: "Any time window", text: "Graphs and totals for 1 minute up to years, with a custom dial and a comparison with the period before." },
-      { name: "Live activity", text: "A live feed of every thought, decision and trade from bots, Auton, Modo and Mimic. Hover any line for a plain-English explanation; open it wider to see more." },
+      { name: "Live activity", text: "A live feed of every thought, decision and trade from bots, Auton, Tomo and Mimic. Hover any line for a plain-English explanation; open it wider to see more." },
       { name: "Honest numbers", text: "Money you add or take out isn't counted as profit, fees are shown and taken out, and stuck or stale prices are flagged instead of hidden." },
     ],
   },

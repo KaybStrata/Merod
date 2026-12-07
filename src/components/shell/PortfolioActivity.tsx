@@ -93,11 +93,11 @@ export function PortfolioActivity({ active }: { active: boolean }) {
           <span className="text-[11px] font-semibold">All activity</span>
           <div className="flex gap-0.5 text-[10px]">
             {(["all", "trades", "funds", "auto"] as const).map((f) => (
-              <button key={f} onClick={() => setFilter(f)} className={cx("rounded px-1.5 py-0.5 capitalize", filter === f ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>{f === "auto" ? "Auto & Modo" : f}</button>
+              <button key={f} onClick={() => setFilter(f)} className={cx("rounded px-1.5 py-0.5 capitalize", filter === f ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>{f === "auto" ? "Auto & Tomo" : f}</button>
             ))}
           </div>
         </div>
-        {!rows.length && <p className="p-4 text-center text-[11px] text-faint">No portfolio activity yet. Fills, orders, mimic trades, auto and Modo trades, deposits and withdrawals appear here the moment they happen.</p>}
+        {!rows.length && <p className="p-4 text-center text-[11px] text-faint">No portfolio activity yet. Fills, orders, mimic trades, auto and Tomo trades, deposits and withdrawals appear here the moment they happen.</p>}
         <ol>
           {rows.map((r) => {
             const body = (

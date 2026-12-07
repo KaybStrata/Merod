@@ -292,7 +292,7 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
     }
     add("position", (pos?.quantity ?? 0) + 1e-12 >= quantity, `Holding ${fmtQty(pos?.quantity ?? 0)}, selling ${fmtQty(quantity)}`);
     // "Only sell in profit" (a skill, Settings → Risk, or the prompt box) applies to EVERY automated seller here — bots,
-    // AI agents, Auton, Mimic copies, Auto trading / Modo, conditional orders and shortcuts — not just bots. The price used
+    // AI agents, Auton, Mimic copies, Auto trading / Tomo, conditional orders and shortcuts — not just bots. The price used
     // is what the sale would really bring in after spread and fees. Your own manual / prompted sells only get a warning
     // (you asked for them); option expiry ("system") always settles.
     if (ctx.source !== "system" && pos && Number(pos.avg_cost) > 0) {

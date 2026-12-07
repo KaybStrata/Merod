@@ -6,7 +6,7 @@ import { one, q } from "@/server/db";
 /**
  * Train tab (Talk's floating window): paste links (YouTube, articles, X posts, strategy pages…) and/or drop files,
  * pick what learns from them, and Merod reads everything, saves the lessons and applies them:
- *   everything  → every AI (Modo, ChatGPT, Claude, Tomo) + all bots & AI bots + Auton
+ *   everything  → every AI (Tomo, ChatGPT, Claude) + all bots & AI bots + Auton
  *   bots        → all bots & AI bots       auton → Auton       momo → Tomo (Advisor)       skill → a new skill
  *   pick        → only the bots / AIs you ticked
  * The read-back (what it learned + what it changed) is also posted to your Talk conversation by the chatbot.

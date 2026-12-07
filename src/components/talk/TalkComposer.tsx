@@ -81,11 +81,11 @@ export function TalkComposer({ onSend, busy, suggestions, placeholder, voice, bo
           </ControlGroup>
           {/* AI: who answers */}
           <ControlGroup label="AI">
-            <Seg on={ai === "merod"} onClick={() => onAi?.("merod")} icon={Sparkles} title="Merod's built-in rules: trades, bots, settings, mimic and market data. No key needed.">Modo</Seg>
+            <Seg on={ai === "merod"} onClick={() => onAi?.("merod")} icon={Sparkles} title="Merod's built-in rules: trades, bots, settings, mimic and market data. No key needed.">Tomo</Seg>
             <Seg on={ai === "openai"} onClick={() => onAi?.("openai")} icon={Bot} title="Answers and plans from OpenAI, using your own OpenAI key (Broker & AI keys).">OpenAI</Seg>
             <Seg on={ai === "anthropic"} onClick={() => onAi?.("anthropic")} icon={Brain} title="Answers and plans from Claude, using your own Claude key (Broker & AI keys).">Claude</Seg>
             <Seg on={ai === "auton"} onClick={() => onAi?.("auton")} icon={Cpu} title="Auton: Merod's autonomous trader. Tell it a goal (or just “start”) and it studies all your trades, bots, agents, skills, prompts and the whole market, then creates and runs its own bots, agents, skills, e-wallets, map and prompts within its budget (paper by default). Everything it does shows in Activity → Auton.">Auton</Seg>
-            <Seg on={ai === "all"} onClick={() => onAi?.("all")} icon={Layers} title="All AIs together: Modo's rules read every prompt first, Claude and OpenAI work on it at the same time (you see both answers, and the plan they agree on is used), and Auton thinks with all of them.">All</Seg>
+            <Seg on={ai === "all"} onClick={() => onAi?.("all")} icon={Layers} title="All AIs together: Tomo's rules read every prompt first, Claude and OpenAI work on it at the same time (you see both answers, and the plan they agree on is used), and Auton thinks with all of them.">All</Seg>
           </ControlGroup>
           {ai === "auton" && <AutonBrainPicker label="Auton +" />}
           {/* Talk: every bot, agent and trade (current and future) reports to you in this conversation as it happens */}
@@ -93,16 +93,16 @@ export function TalkComposer({ onSend, busy, suggestions, placeholder, voice, bo
             <ControlGroup label="Talk">
               <Seg on={!narrate} onClick={() => onNarrate(false)} icon={BellOff} title="Off: bots, agents and trades don't post here (everything is still in Activity)">Off</Seg>
               {narrate && onNarrScope && <>
-                <Seg on={narrScope === "all"} onClick={() => onNarrScope("all")} icon={Megaphone} title="Announce everything happening across Merod: every trade, bot, AI bot, Auton, auto trading, Modo, Mimic, signal, warning, Tomo tip, alert, e-wallet deposit, schedule, Map run, lesson learned, deposit/withdrawal and switch — plus a recap every 15 minutes">All</Seg>
+                <Seg on={narrScope === "all"} onClick={() => onNarrScope("all")} icon={Megaphone} title="Announce everything happening across Merod: every trade, bot, AI bot, Auton, auto trading, Tomo (autopilot and tips), Mimic, signal, warning, alert, e-wallet deposit, schedule, Map run, lesson learned, deposit/withdrawal and switch — plus a recap every 15 minutes">All</Seg>
                 <Seg on={narrScope === "tab"} onClick={() => onNarrScope("tab")} icon={Megaphone} title="Announce only what this tab started (its prompts' trades, its bots, AI bots and Auton)">Tab</Seg>
               </>}
-              <Seg on={narrate} onClick={() => onNarrate(true)} icon={Megaphone} title="On: every bot, agent, Auto/Modo, Mimic and trade action is posted into this conversation as it happens (and spoken if voice is on). Applies to all current and future bots and agents.">On</Seg>
+              <Seg on={narrate} onClick={() => onNarrate(true)} icon={Megaphone} title="On: every bot, agent, Auto/Tomo, Mimic and trade action is posted into this conversation as it happens (and spoken if voice is on). Applies to all current and future bots and agents.">On</Seg>
             </ControlGroup>
           )}
           {/* Send as: what this message becomes */}
           <ControlGroup label="Send as">
             <Seg on={sendAs === "prompt"} onClick={() => setSendAs("prompt")} icon={MessageSquare} title="A normal prompt: Merod does it now">Prompt</Seg>
-            <Seg on={sendAs === "skill"} onClick={() => setSendAs("skill")} icon={Wand2} title="Save as a Skill: a lasting rule for overall decision making (Modo, OpenAI, Claude, bots, agents)">Skill</Seg>
+            <Seg on={sendAs === "skill"} onClick={() => setSendAs("skill")} icon={Wand2} title="Save as a Skill: a lasting rule for overall decision making (Tomo, OpenAI, Claude, bots, agents)">Skill</Seg>
             <Seg on={sendAs === "point"} onClick={() => setSendAs("point")} icon={Crosshair} title="Save as a Point: a specific instruction to follow now; add 'today', 'for 2 hours' or 'until Friday' to make it expire">Point</Seg>
           </ControlGroup>
           {(ai === "openai" || ai === "anthropic") && <a href={ai === "openai" ? "https://platform.openai.com/settings/organization/billing/" : "https://console.anthropic.com/settings/billing"} target="_blank" rel="noreferrer noopener" className="text-[11px] text-accent-2 underline underline-offset-2 hover:text-text">{ai === "openai" ? "OpenAI" : "Claude"} credits →</a>}
@@ -160,7 +160,7 @@ const SUGGESTION_GROUPS: [string, string[]][] = [
   ["Trade", ["Buy $100 of SOL", "Sell 25% of my biggest winner", "Buy $500 of NVDA if it dips 3%, take profit at 8%"]],
   ["Bots", ["Pick the top 20 Solana meme coin gainers, buy $10 each, sell at 2% profit, repeat", "Create 3 agents that trade Solana meme coins", "Make a bot that buys ETH at a 3% dip and sells at 5% profit"]],
   ["Mimic", ["Mimic the top 50 stock and crypto traders this week", "Mimic the top ROI earner for Solana meme coins this week"]],
-  ["Settings", ["Turn off risk flagging for all bots", "Turn Modo Autopilot on", "Risk level 80, per trade $50, take profit 10%, stop loss 3%", "Open purchase history"]],
+  ["Settings", ["Turn off risk flagging for all bots", "Turn Tomo Autopilot on", "Risk level 80, per trade $50, take profit 10%, stop loss 3%", "Open purchase history"]],
 ];
 
 /** A small labelled group of segmented buttons ("Money", "AI"). */

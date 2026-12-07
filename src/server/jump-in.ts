@@ -3,7 +3,7 @@ import { one, q } from "./db";
 import { HttpError } from "./errors";
 
 /**
- * "Jump in": take what's working on paper (bots, Auton, Modo/auto trading) and run the same strategies with real money.
+ * "Jump in": take what's working on paper (bots, Auton, Tomo/auto trading) and run the same strategies with real money.
  * Merod asks how much to invest, how many coins/stocks, % per loop and a safety stop; shows an editable plan; and only
  * goes live after a 2FA code, with the Real money switches on and a real account connected for each market. Paper
  * versions are paused (replaced) unless you keep them running.
@@ -61,7 +61,7 @@ export async function paperStrategies(userId: string): Promise<JumpItem[]> {
   if (at?.enabled && (at.kind == null || at.kind === "paper")) {
     const s = await one<any>(`SELECT COALESCE(SUM(realized_pnl),0) AS pnl, COUNT(*)::int AS sells, COUNT(*) FILTER (WHERE realized_pnl > 0)::int AS wins FROM orders
       WHERE user_id=$1 AND source='auto' AND side='sell' AND status IN ('filled','partially_filled') AND updated_at > now() - interval '7 days'`, [userId]);
-    items.push({ key: "auto", kind: "auto", id: null, name: "Modo / auto trading", include: true, market: "mixed", paperPnl7d: r2(Number(s?.pnl ?? 0)), sells7d: s?.sells ?? 0, wins7d: s?.wins ?? 0,
+    items.push({ key: "auto", kind: "auto", id: null, name: "Tomo / auto trading", include: true, market: "mixed", paperPnl7d: r2(Number(s?.pnl ?? 0)), sells7d: s?.sells ?? 0, wins7d: s?.wins ?? 0,
       coinsNow: 0, budgetUsd: 0, perTradeUsd: Number(at.trade_usd ?? 100), coins: 0, takeProfitPct: at.take_profit_pct != null ? Number(at.take_profit_pct) : null, stopLossPct: at.stop_loss_pct != null ? Number(at.stop_loss_pct) : null });
   }
   // Most profitable first, least effective last.
@@ -282,7 +282,7 @@ export async function executeJumpIn(userId: string, plan: JumpPlan, code: string
     } else if (i.kind === "auto") {
       const { saveSettings } = await import("./auto/engine");
       await saveSettings(userId, { enabled: true, accountId: acct?.id ?? null, tradeUsd: i.perTradeUsd, maxDailyUsd: i.budgetUsd, ...(i.takeProfitPct ? { takeProfitPct: i.takeProfitPct } : {}), ...(i.stopLossPct ? { stopLossPct: i.stopLossPct } : {}) });
-      done.push(`Modo / auto trading now uses ${acct?.label ?? "your real account"}: ${money(i.perTradeUsd)} per trade, up to ${money(i.budgetUsd)} a day`);
+      done.push(`Tomo / auto trading now uses ${acct?.label ?? "your real account"}: ${money(i.perTradeUsd)} per trade, up to ${money(i.budgetUsd)} a day`);
     }
   }
   await q("UPDATE jump_in_sessions SET status='done', result=$2, updated_at=now() WHERE user_id=$1 AND status IN ('asking','planned')", [userId, JSON.stringify({ done, skipped })]);

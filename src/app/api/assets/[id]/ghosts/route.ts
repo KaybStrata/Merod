@@ -41,7 +41,7 @@ export const GET = route<Ctx>(async (req, { params }) => {
     return { who, side: f.side, qty, price, usd: qty * price, fee: f.mine ? Number(f.fee_usd ?? 0) : null, paper: f.is_paper, pnl,
       pnlPct: pnl != null && qty * price - pnl > 0 ? (pnl / (qty * price - pnl)) * 100 : null, note: f.mine && f.status_reason ? String(f.status_reason).slice(0, 160) : null };
   };
-  // Your manual/prompt/shortcut trades; your automated trades (bots, auto trading, Modo, copy/mimic); other users (anonymous).
+  // Your manual/prompt/shortcut trades; your automated trades (bots, auto trading, Tomo, copy/mimic); other users (anonymous).
   // Short labels so markers don't cover the candles: B/S plus who (full details are in the hover summary).
   const short = (s: string) => (s.length > 9 ? `${s.slice(0, 8)}…` : s);
   const autoLabel = (f: any) => `${f.side === "buy" ? "B" : "S"} ${f.source === "bot" ? short(f.bot_name ?? "Bot") : f.source === "agent" ? short(f.agent_name ?? "Agent") : f.source === "copy" ? "Mimic" : "Auto"}`;

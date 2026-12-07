@@ -242,7 +242,7 @@ function MapEditor() {
             <button onClick={() => addNode("method", { label: "New method" })} className="inline-flex items-center justify-center gap-1 rounded-lg border border-accent/50 px-2 py-1.5 text-[12px] text-accent-2 hover:bg-accent/10"><Plus className="size-3.5" />Method</button>
             <button onClick={() => setCreating("skill")} className="inline-flex items-center justify-center gap-1 rounded-lg border border-amber-300/40 px-2 py-1.5 text-[12px] text-amber-200 hover:bg-amber-300/10"><Plus className="size-3.5" />New skill</button>
             <button onClick={() => setCreating("point")} className="inline-flex items-center justify-center gap-1 rounded-lg border border-rose-400/40 px-2 py-1.5 text-[12px] text-rose-300 hover:bg-rose-400/10"><Plus className="size-3.5" />New point</button>
-            <button onClick={() => setJumpOpen(true)} title="Jump in: run your paper bots, Auton and Modo with real money. Set the investment, $ per trade, coins, % per loop and stop-loss for each, then confirm with 2FA."
+            <button onClick={() => setJumpOpen(true)} title="Jump in: run your paper bots, Auton and Tomo with real money. Set the investment, $ per trade, coins, % per loop and stop-loss for each, then confirm with 2FA."
               className="col-span-2 inline-flex items-center justify-center gap-1 rounded-lg border border-warn/50 px-2 py-1.5 text-[12px] font-semibold text-warn hover:bg-warn/10"><Rocket className="size-3.5" />Jump in · real money</button>
           </div>
           <div className="mt-2.5 flex rounded-lg border border-line p-0.5 text-[11.5px]">

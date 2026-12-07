@@ -1,14 +1,15 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { GraduationCap, Paperclip, X, Loader2, Link2, ListChecks, Activity, Lightbulb, Library, Copy, ExternalLink, Brain, BarChart3, CheckCircle2, AlertTriangle, Target as TargetIcon, Gauge } from "lucide-react";
+import { GraduationCap, Paperclip, X, Loader2, Link2, ListChecks, Activity, Lightbulb, Library, Bot, Copy, ExternalLink, Brain, BarChart3, CheckCircle2, AlertTriangle, Target as TargetIcon, Gauge } from "lucide-react";
 import { useRealtime } from "@/components/shell/context";
+import { ModoPanel } from "@/components/shell/ModoPanel";
 import { api, useApi } from "@/lib/api";
 import { cx, useToast } from "@/components/ui";
 import { AdvisorPanel } from "@/components/shell/AdvisorPanel";
 
 type Target = "everything" | "bots" | "auton" | "momo" | "skill" | "pick";
 const TARGETS: { id: Target; label: string; hint: string }[] = [
-  { id: "everything", label: "Everything", hint: "Every AI (Modo, ChatGPT, Claude, Tomo), all bots & AI bots, and Auton" },
+  { id: "everything", label: "Everything", hint: "Every AI (Tomo, ChatGPT, Claude), all bots & AI bots, and Auton" },
   { id: "bots", label: "All bots & AIs", hint: "Every bot and AI bot gets the lessons and their numbers (stop-loss, take-profit, dip, $ per trade)" },
   { id: "pick", label: "Pick bots / AIs", hint: "Only the ones you tick below" },
   { id: "auton", label: "Auton", hint: "Auton takes the lessons as goals and focuses on the coins/stocks named" },
@@ -21,14 +22,14 @@ const TARGETS: { id: Target; label: string; hint: string }[] = [
  * AIs, Auton, Tomo, a new skill, or just the bots / AIs you pick. The chatbot repeats back what it learned and what it saved
  * and changed, here and in your Talk conversation.
  */
-type TomoTab = "train" | "activity" | "tips" | "learned";
+type TomoTab = "train" | "activity" | "tips" | "learned" | "autopilot";
 /** Tomo window: Train · Activity · Tips tabs, with a live activity bar on top showing what Tomo is doing right now. */
 export function TrainPanel() {
-  const [tab, setTab] = useState<TomoTab>(() => { try { const v = localStorage.getItem("merod-tomo-tab"); return v === "activity" || v === "tips" || v === "learned" ? v : "train"; } catch { return "train"; } });
+  const [tab, setTab] = useState<TomoTab>(() => { try { const v = localStorage.getItem("merod-tomo-tab"); return v === "activity" || v === "tips" || v === "learned" || v === "autopilot" ? v : "train"; } catch { return "train"; } });
   const pick = (t: TomoTab) => { setTab(t); try { localStorage.setItem("merod-tomo-tab", t); } catch { /* ignore */ } };
   const feed = useTomoFeed();
   const latest = feed.items[0];
-  const TABS: [TomoTab, string, any][] = [["train", "Train", GraduationCap], ["activity", "Activity", Activity], ["tips", "Tips", Lightbulb], ["learned", "Learned", Library]];
+  const TABS: [TomoTab, string, any][] = [["train", "Train", GraduationCap], ["activity", "Activity", Activity], ["tips", "Tips", Lightbulb], ["learned", "Learned", Library], ["autopilot", "Autopilot", Bot]];
   return (
     <div className="flex h-full flex-col text-[12.5px]">
       <div className="flex items-center gap-1 border-b border-line px-2 pt-1.5">
@@ -48,7 +49,7 @@ export function TrainPanel() {
         {latest && <span className="shrink-0 text-faint">{ago(latest.at)}</span>}
       </button>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "train" ? <TrainForm onLearned={() => pick("learned")} /> : tab === "activity" ? <TomoActivity feed={feed} /> : tab === "learned" ? <TomoLearned /> : <div className="p-3"><AdvisorPanel /></div>}
+        {tab === "train" ? <TrainForm onLearned={() => pick("learned")} /> : tab === "activity" ? <TomoActivity feed={feed} /> : tab === "learned" ? <TomoLearned /> : tab === "autopilot" ? <div className="p-3"><ModoPanel active /></div> : <div className="p-3"><AdvisorPanel /></div>}
       </div>
     </div>
   );
@@ -166,7 +167,7 @@ function TrainForm({ onLearned }: { onLearned: () => void }) {
       <div className="flex items-center gap-2 text-[13.5px] font-semibold"><GraduationCap className="size-4 text-accent-2" /> Tomo · train &amp; advise
         <button onClick={onLearned} title="Everything Tomo has learned: what each link teaches, who it was taught to, and what they'll do from now on"
           className="ml-auto flex items-center gap-1 rounded-lg border border-accent/40 px-2 py-0.5 text-[11.5px] font-semibold text-accent-2 hover:bg-accent/10"><Library className="size-3.5" />What Tomo learned</button></div>
-      <p className="mt-0.5 text-[11.5px] text-muted">Give Tomo links from anywhere (YouTube videos, articles, X posts, strategy pages) or files (PDF, text, CSV, pictures). Tomo studies them, and what it learns goes live behind the scenes: your bots (new ones too), Auton and every AI use it, and Tomo turns it into tips (Tips tab). Works free with Merod&apos;s own reader; Claude/ChatGPT read deeper when they have credits.</p>
+      <p className="mt-0.5 text-[11.5px] text-muted">Give Tomo links from anywhere (YouTube videos, articles, X posts, strategy pages) or files (PDF, text, CSV, pictures). Tomo studies them, and what it learns goes live behind the scenes: your bots (new ones too), Auton and every AI use it, and Tomo turns it into tips (Tips tab) and trades with it on its own when Autopilot is on (Autopilot tab). Works free with Merod&apos;s own reader; Claude/ChatGPT read deeper when they have credits.</p>
 
       <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files); const t = e.dataTransfer.getData("text"); if (t) setText((x) => `${x}${x ? "\n" : ""}${t}`); }}

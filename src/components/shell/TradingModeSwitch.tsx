@@ -22,7 +22,7 @@ export function TradingModeSwitch({ mode, className }: { mode: "paper" | "live";
       const r: any = await api("/api/me/trading-mode", { method: "POST", json: { mode: to, ...(c ? { code: c } : {}) } });
       toast(to === "live" ? `REAL MONEY is on for your account${r.changed?.length ? " (platform switches turned on too)" : ""}` : "Back to paper trading", to === "live" ? "down" : "up");
       setOpen(false); setCode("");
-      setTimeout(() => window.location.reload(), 600); // everything (prompts, Modo, defaults) picks up the new mode
+      setTimeout(() => window.location.reload(), 600); // everything (prompts, Tomo, defaults) picks up the new mode
     } catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
   return (
@@ -38,7 +38,7 @@ export function TradingModeSwitch({ mode, className }: { mode: "paper" | "live";
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title="Switch your account to real money?">
         <form onSubmit={(e) => { e.preventDefault(); set("live", code); }} className="space-y-3 text-sm">
-          <p className="rounded-lg bg-down-soft px-3 py-2 text-xs text-down">Real money. Your prompts, Modo and new trades will use your connected real accounts and move actual funds. Bots keep their own setting — use Jump in to move paper bots to real money. Switch back to paper any time with one click.</p>
+          <p className="rounded-lg bg-down-soft px-3 py-2 text-xs text-down">Real money. Your prompts, Tomo and new trades will use your connected real accounts and move actual funds. Bots keep their own setting — use Jump in to move paper bots to real money. Switch back to paper any time with one click.</p>
           {rd && (
             <ul className="space-y-1 text-xs">
               <li>{rd.twoFactor ? "✅" : "❌"} 2FA (Google Authenticator){!rd.twoFactor && <> · <Link href="/settings" className="underline">turn on</Link></>}</li>

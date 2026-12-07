@@ -13,19 +13,19 @@ import { think as modoThink } from "../modo/engine";
  * Each minute, for every candidate asset Merod collects five data points, each scored from -1 (sell) to +1 (buy):
  *   merod       — what other Merod traders are net buying/selling (last 6h, anonymous totals)
  *   thirdParty  — trades by traders outside Merod: followed public wallets and consenting traders' outside brokers (24h)
- *   modo        — Modo's latest idea on the asset (direction × confidence)
+ *   modo        — Tomo's latest idea on the asset (direction × confidence)
  *   backtest    — SMA-crossover backtest on the asset's REAL hourly history (reliability) × the current signal direction
  *   momentum    — the 24h price move
  * The weighted score (weights learned from outcomes) decides the trade. Every decision is FIRST taken as a theoretical
  * trade (no order: entry price recorded and graded later). Real orders only start once the theoretical record has enough
  * trades with a good enough win rate, and every result, theoretical or real, re-weights the data points.
- * Modo explains each trade before (data points), during (order outcome) and after (result + what it learned).
+ * Tomo explains each trade before (data points), during (order outcome) and after (result + what it learned).
  * The switch stops everything immediately. Only real market prices are used; real-money orders still need the
  * platform's "automated real money" flag and pass every risk check in the order engine.
  */
 export type Weights = { merod: number; thirdParty: number; modo: number; backtest: number; momentum: number };
 export const DEFAULT_WEIGHTS: Weights = { merod: 1, thirdParty: 1, modo: 1, backtest: 1, momentum: 1 };
-export const LABEL: Record<keyof Weights, string> = { merod: "Merod traders", thirdParty: "Outside traders", modo: "Modo", backtest: "Backtest", momentum: "Momentum" };
+export const LABEL: Record<keyof Weights, string> = { merod: "Merod traders", thirdParty: "Outside traders", modo: "Tomo", backtest: "Backtest", momentum: "Momentum" };
 type Signal = { value: number; evidence: string };
 type Signals = Record<keyof Weights, Signal>;
 
@@ -139,7 +139,7 @@ export async function collectSignals(userId: string, a: any): Promise<Signals> {
   const idea = await one<any>("SELECT side, confidence, thesis FROM modo_ideas WHERE user_id=$1 AND asset_id=$2 AND created_at > now() - interval '3 hours' ORDER BY created_at DESC LIMIT 1", [userId, a.id]);
   const modo: Signal = idea
     ? { value: (idea.side === "buy" ? 1 : -1) * Number(idea.confidence), evidence: `${idea.side} idea, ${Math.round(Number(idea.confidence) * 100)}% confidence: ${String(idea.thesis).slice(0, 140)}` }
-    : { value: 0, evidence: "no recent Modo idea" };
+    : { value: 0, evidence: "no recent Tomo idea" };
 
   const ch = Number(a.change_24h ?? 0);
   const momentum: Signal = { value: clamp(ch / 10, -1, 1), evidence: `${pctTxt(ch)} in 24h (${a.price_source})` };
@@ -251,7 +251,7 @@ export const STRATEGY_KINDS: Record<string, { label: string; lean: Partial<Weigh
   momentum: { label: "Momentum Pro", lean: { momentum: 2, backtest: 1.5 }, note: "Rides assets already moving, confirmed by the backtest" },
   rotation: { label: "Crypto Rotation", lean: { momentum: 1.5, merod: 1.5, thirdParty: 1.5 }, note: "Rotates into the coins traders are moving into" },
   breakout: { label: "Breakout Hunter", lean: { backtest: 2, momentum: 1.5 }, note: "Waits for a fresh trend signal on real price history" },
-  ai_swing: { label: "AI Swing", lean: { modo: 2.5 }, note: "Follows Modo's ideas most of all" },
+  ai_swing: { label: "AI Swing", lean: { modo: 2.5 }, note: "Follows Tomo's ideas most of all" },
 };
 
 async function strategyCandidates(userId: string) {
@@ -367,11 +367,11 @@ export async function overview(userId: string) {
     real: { trades: real?.n ?? 0, wins: real?.wins ?? 0, totalReturnPct: Number(real?.sum ?? 0) }, trades };
 }
 
-/* ───────────────────────── Modo Autopilot ───────────────────────── */
+/* ───────────────────────── Tomo Autopilot ───────────────────────── */
 /**
- * Modo scans news and markets (headlines, other traders' flow weighted by how profitable they've been, momentum,
+ * Tomo scans news and markets (headlines, other traders' flow weighted by how profitable they've been, momentum,
  * your book), and trades its own ideas directly: buys on buy ideas, sells its open trades on sell ideas. There is no cap
- * on how many trades it takes. Every result feeds back into the learned weights (Modo's own grading + these trades).
+ * on how many trades it takes. Every result feeds back into the learned weights (Tomo's own grading + these trades).
  * Real-money orders still need the platform's real-money switches and pass every risk check in the order engine.
  */
 export async function setModoAutopilot(userId: string, on: boolean, minConfidence?: number) {
@@ -396,7 +396,7 @@ export async function runModoAutopilotFor(userId: string) {
       const open = await q<any>("SELECT * FROM auto_trades WHERE user_id=$1 AND asset_id=$2 AND status='open'", [userId, idea.asset_id]);
       for (const t of open) {
         const px = await livePrice(t.asset_id);
-        if (px && await closeTrade(userId, t, px, `Modo sell signal: ${String(idea.thesis).slice(0, 120)}`)) { sold++; thoughts.push({ text: `Sold my ${t.symbol} trade: ${idea.thesis}`, kind: "idea", at: Date.now() }); }
+        if (px && await closeTrade(userId, t, px, `Tomo sell signal: ${String(idea.thesis).slice(0, 120)}`)) { sold++; thoughts.push({ text: `Sold my ${t.symbol} trade: ${idea.thesis}`, kind: "idea", at: Date.now() }); }
       }
       continue;
     }
@@ -408,12 +408,12 @@ export async function runModoAutopilotFor(userId: string) {
     const sig = idea.signals ?? {};
     const signals: Signals = {
       merod: { value: Number(sig.crowd ?? 0), evidence: "other Merod traders' flow (profitable traders weigh more)" },
-      thirdParty: { value: 0, evidence: "not used by Modo Autopilot" },
+      thirdParty: { value: 0, evidence: "not used by Tomo Autopilot" },
       modo: { value: conf, evidence: String(idea.thesis).slice(0, 160) },
-      backtest: { value: 0, evidence: "not used by Modo Autopilot" },
+      backtest: { value: 0, evidence: "not used by Tomo Autopilot" },
       momentum: { value: Number(sig.momentum ?? 0), evidence: "24h price move" },
     };
-    const before = `[Modo Autopilot] Buying ${idea.symbol} at ${Math.round(conf * 100)}% confidence.${riskNote(cfg)} ${idea.thesis}\n• News ${Number(sig.news ?? 0).toFixed(2)} · trader flow ${Number(sig.crowd ?? 0).toFixed(2)} · momentum ${Number(sig.momentum ?? 0).toFixed(2)} · your book ${Number(sig.own ?? 0).toFixed(2)}${idea.risk ? `\n• Risk: ${idea.risk}` : ""}`;
+    const before = `[Tomo Autopilot] Buying ${idea.symbol} at ${Math.round(conf * 100)}% confidence.${riskNote(cfg)} ${idea.thesis}\n• News ${Number(sig.news ?? 0).toFixed(2)} · trader flow ${Number(sig.crowd ?? 0).toFixed(2)} · momentum ${Number(sig.momentum ?? 0).toFixed(2)} · your book ${Number(sig.own ?? 0).toFixed(2)}${idea.risk ? `\n• Risk: ${idea.risk}` : ""}`;
     const row = await one<{ id: string }>(
       `INSERT INTO auto_trades (user_id, asset_id, symbol, side, mode, status, signals, score, confidence, entry_price, explain_before, origin)
        VALUES ($1,$2,$3,'buy','real','open',$4,$5,$6,$7,$8,'modo') RETURNING id`, [userId, idea.asset_id, idea.symbol, JSON.stringify(signals), conf, conf, px, before]);
@@ -422,7 +422,7 @@ export async function runModoAutopilotFor(userId: string) {
         { userId, source: "auto", sourceRef: row!.id, idempotencyKey: `modo-auto:${row!.id}`, actor: { type: "system", id: "modo-autopilot" }, userConfirmed: account.kind === "paper" } as any);
       const ok = ["filled", "partially_filled", "submitted"].includes(order.status);
       const fill = Number(order.avg_fill_price) || null;
-      const during = ok ? `Order ${order.status}${fill ? ` at ${money(fill)}` : ""} in your ${account.kind === "paper" ? "paper" : "live"} account. Exits at +${tpOf(cfg)}% / −${slOf(cfg)}%, 24h, or a Modo sell signal.`
+      const during = ok ? `Order ${order.status}${fill ? ` at ${money(fill)}` : ""} in your ${account.kind === "paper" ? "paper" : "live"} account. Exits at +${tpOf(cfg)}% / −${slOf(cfg)}%, 24h, or a Tomo sell signal.`
         : order.status === "pending_approval" ? "Waiting for your approval (real-money automation needs approval)." : `Order ${order.status}: ${order.status_reason ?? "rejected by the risk checks"}.`;
       await q(`UPDATE auto_trades SET order_id=$2, explain_during=$3, entry_price=COALESCE($4, entry_price), status=CASE WHEN $5 OR $6 THEN 'open' ELSE 'failed' END WHERE id=$1`,
         [row!.id, order.id, during, fill, ok, order.status === "pending_approval"]);
@@ -441,7 +441,7 @@ export async function runModoAutopilotFor(userId: string) {
   return { bought, sold, ideas: ideas.length };
 }
 
-/** Worker entry: Modo thinks every 3 minutes for each owner with Autopilot on (exits are checked on each pass). */
+/** Worker entry: Tomo thinks every 3 minutes for each owner with Autopilot on (exits are checked on each pass). */
 export async function runModoAutopilot() {
   const users = await q<{ user_id: string }>(
     `SELECT t.user_id FROM auto_trading t JOIN users u ON u.id=t.user_id AND u.role='super_admin'

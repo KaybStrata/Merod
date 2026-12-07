@@ -8,7 +8,7 @@ import { parseEdits, parseTargets, applyEdits, fmtEdit, type Edit } from "./ai/b
  * YouTube serves them), news articles, blog posts, strategy pages.
  *
  * Every link is read once (safely: public sites only, size/time capped) and turned into lessons that every AI then
- * uses (Modo, ChatGPT, Claude, Auton, Tomo). What else happens depends on the words around the link:
+ * uses (Tomo, ChatGPT, Claude, Auton). What else happens depends on the words around the link:
  *   learn / study (default)              → lessons saved and used from now on
  *   train / adjust / tune  + bots/<name> → the numbers in the lessons (stop-loss, take-profit, dip, $ per trade) are applied to them
  *   + skills / "as a skill"              → a skill is made from the lessons
@@ -259,7 +259,7 @@ export async function linkCommand(userId: string, text: string, opts: { momo?: b
   } else if (wantAdjust && Object.keys(edits).length === 0 && !did.length) act.push("• No bots changed: these sources don't state exact numbers (stop-loss, take-profit, dip, $ per trade).");
   for (const d of did) act.push(d.startsWith("  ") ? d : `• ${d}`);
   if (sym || Object.keys(edits).length) act.push(`• A bot trained on this would: ${planText({ syms: sym ? [sym] : [], dip: edits.dipPct ?? 3, tp: edits.takeProfitPct ?? 5, sl: edits.stopLossPct ?? null, amt })}${trainedPlans.length || wantCopy ? "" : " — say “make this bot” to create it."}`);
-  act.push("• Every AI (Modo, ChatGPT, Claude, Auton) and Tomo's tips use these lessons from now on, and new bots start out knowing them.");
+  act.push("• Every AI (Tomo, ChatGPT, Claude, Auton) and Tomo's tips use these lessons from now on, and new bots start out knowing them.");
   const thin = mats.filter((m) => m.kind === "youtube" && !(m.lessons ?? []).length);
   if (thin.length) act.push(`• ${thin.length === mats.length ? "YouTube only shared" : `${thin.length} video${thin.length === 1 ? "" : "s"}: YouTube only shared`} the title${thin.length === 1 ? "" : "s"}, so there were no rules to apply yet. To teach the full strategy, open the video → ⋯ → Show transcript, copy it, and paste it here.`);
   return { summary: [...act, "", ...lines].join("\n"), followUp };
@@ -321,7 +321,7 @@ export async function previewTraining(userId: string, text: string, opts: { mate
     const enf = describeRules(extractRules(body));
     actions.push({ title: `Make a skill “Learned: ${(mats[0]?.title ?? "").slice(0, 40)}”`, lines: enf.length ? enf.map((e) => `Enforces: ${e}`) : ["Guides the AIs' decisions (nothing in it Merod can lock in as a hard rule)"] });
   }
-  actions.push({ title: "Every AI", lines: ["Modo, ChatGPT, Claude, Auton and Tomo use these lessons from now on (saved in Teach Merod, where you can turn any off)"] });
+  actions.push({ title: "Every AI", lines: ["Tomo, ChatGPT, Claude and Auton use these lessons from now on (saved in Teach Merod, where you can turn any off)"] });
   if (Object.keys(edits).length) actions.unshift({ title: "Numbers found", lines: [fmtEdit(edits)] });
   if (syms.length) actions.unshift({ title: "Coins / stocks it talks about", lines: [syms.slice(0, 12).join(", ")] });
   return { learned, failed, actions, materialIds: mats.map((m) => m.id) };

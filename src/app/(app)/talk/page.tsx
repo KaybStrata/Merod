@@ -42,7 +42,7 @@ function Talk() {
     if (narrate) sysNote(v === "all" ? "📣 Talk now announces everything happening across Merod." : "📣 Talk now announces only what this tab started."); };
   const setNarrate = (on: boolean) => { setNarrateState(on); try { localStorage.setItem("merod-talk-narrate", on ? "1" : "0"); } catch { /* ignore */ }
     sysNote(on ? (narrScope === "all"
-      ? "📣 Talk is on: I'll announce everything happening across Merod as it happens — trades from every bot, AI bot, Auton, auto trading, Modo, Mimic, signals and you; warnings; Tomo tips; alerts; e-wallet deposits; schedules; Map runs; lessons learned; deposits and withdrawals; switches and settings. Busy bursts are grouped, and every 15 minutes I'll post a short recap."
+      ? "📣 Talk is on: I'll announce everything happening across Merod as it happens — trades from every bot, AI bot, Auton, auto trading, Tomo, Mimic, signals and you; warnings; Tomo's tips; alerts; e-wallet deposits; schedules; Map runs; lessons learned; deposits and withdrawals; switches and settings. Busy bursts are grouped, and every 15 minutes I'll post a short recap."
       : "📣 Talk is on for this tab: the trades, bots, agents and Auton started from this tab will tell you here what they do, as it happens.")
       : "Talk is off. Everything is still in Activity and the Summary panel."); };
   const narrSince = useRef(0);
@@ -86,7 +86,7 @@ function Talk() {
           const pnl = trades.reduce((x: number, t: any) => x + (t.pnl ?? 0), 0);
           const who = new Map<string, number>();
           for (const t of trades) who.set(t.source, (who.get(t.source) ?? 0) + 1);
-          const W: Record<string, string> = { bot: "bots", agent: "AI bots", auton: "Auton", auto: "auto", modo: "Modo", copy: "Mimic", order: "orders" };
+          const W: Record<string, string> = { bot: "bots", agent: "AI bots", auton: "Auton", auto: "auto", modo: "Tomo", copy: "Mimic", order: "orders" };
           out.push({ id: `n-burst-${trades[0].id}-${trades.length}`, at: trades[trades.length - 1].at,
             content: `📊 ${trades.length} trades just now — ${buys} buys, ${sells} sells (${[...who.entries()].map(([k, n]) => `${W[k] ?? k} ${n}`).join(", ")})${pnl ? ` · realized ${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)}` : ""}. Latest: ${trades.slice(-3).map(line).join(" | ")}` });
         } else for (const t of trades) out.push({ id: `n-${t.id}`, at: t.at, content: line(t) });
@@ -110,7 +110,7 @@ function Talk() {
     const t2 = narrScope === "all" ? setInterval(recap, 15 * 60_000) : null;
     return () => { live = false; clearInterval(t); if (t2) clearInterval(t2); };
   }, [narrate, convId, narrScope]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Which AI answers Talk prompts (remembered in this browser). Modo = built-in rules, no key needed.
+  // Which AI answers Talk prompts (remembered in this browser). Tomo = built-in rules, no key needed.
   const [ai, setAiState] = useState<"merod" | "openai" | "anthropic" | "auton" | "all">("merod");
   useEffect(() => { try { const v = localStorage.getItem("merod-talk-ai"); if (v === "openai" || v === "anthropic" || v === "merod" || v === "auton" || v === "all") setAiState(v); } catch { /* ignore */ } }, []);
   const setAi = (v: "merod" | "openai" | "anthropic" | "auton" | "all") => { setAiState(v); try { localStorage.setItem("merod-talk-ai", v); } catch { /* ignore */ } };

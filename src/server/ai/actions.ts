@@ -19,7 +19,7 @@ const PAGES: [RegExp, string, string][] = [
   [/\b(home|dashboard)\b/, "/", "Home"], [/\bask merod|chat\b/, "/ai", "Ask Merod"], [/\b(markets?|heat ?map|discover)\b/, "/discover", "Markets"],
   [/\b(trade|terminal|order ticket)\b/, "/trade", "Trade"], [/\b(wallets?|funds?|deposit|withdraw)\b/, "/wallet", "Wallet & Funds"], [/\bmeme ?radar|radar\b/, "/radar", "Meme Radar"],
   [/\bagents?\b/, "/agents", "Agents"], [/\bbots?\b/, "/bots", "Bots"], [/\bstrateg(y|ies)\b/, "/strategies", "Strategies"],
-  [/\bmodo activity\b/, "/modo/activity", "Modo activity"], [/\bauto ?trad(e|ing) activity\b/, "/auto/activity", "Auto trade activity"], [/\bauto ?trading\b/, "/auto", "Auto trading"],
+  [/\b(?:modo|tomo|autopilot) activity\b/, "/modo/activity", "Tomo autopilot activity"], [/\bauto ?trad(e|ing) activity\b/, "/auto/activity", "Auto trade activity"], [/\bauto ?trading\b/, "/auto", "Auto trading"],
   [/\bmimic|copy trad/, "/mimic", "Mimic"], [/\bshortcuts?\b/, "/shortcuts", "Shortcuts"], [/\b(purchase history|sold|profits?|activity|live)\b/, "/live", "Activity"],
   [/\b(analytics|performance|portfolio)\b/, "/analytics", "Portfolio performance"], [/\bresearch|news\b/, "/research", "Research"], [/\b(ai )?learning|teach\b/, "/learning", "AI Learning"],
   [/\bsocial|floor\b/, "/social", "The Floor"], [/\balerts?|notifications?\b/, "/alerts", "Alerts"], [/\b(api )?keys|broker\b/, "/broker-keys", "Broker & AI keys"],
@@ -48,10 +48,10 @@ export function parseAppAction(raw: string): AppAction | null {
   const tradeVerb = /\b(buy|sell|short|purchase|swap)\b/.test(t) && !/\b(risk|limit|setting|flag|reject)\b/.test(t);
   if (tradeVerb && !steps.length) return null;
   // Risk flagging / rejections / liquidity screening.
-  // "confidence" (auto trading / Modo's confidence bar) → force trading ignores the bar.
+  // "confidence" (auto trading / Tomo's confidence bar) → force trading ignores the bar.
   if (/\bconfidence\b[^.]{0,40}\b(flag|flags|flagging|check|checks|bar|filter|factor)\b|\b(flag|flagging)\b[^.]{0,20}\bconfidence\b/.test(t) || /\bconfidence\b/.test(t) && /\brisk\b/.test(t)) {
     const off = OFF.test(t) && !/\b(turn (it )?on|enable)\b/.test(t);
-    steps.push({ op: "auto", body: { forceTrading: off }, label: off ? "Force trading on: auto trading and Modo ignore the confidence bar" : "Force trading off: auto trading and Modo use the confidence bar again" });
+    steps.push({ op: "auto", body: { forceTrading: off }, label: off ? "Force trading on: auto trading and Tomo ignore the confidence bar" : "Force trading off: auto trading and Tomo use the confidence bar again" });
   }
   if (/\b(risk|confidence)\b[^.]{0,40}\b(flag|flags|flagging|factor|screen|screening|check|checks)\b|\b(rejects?|rejections?|rejecting|flagged|risky (coins?|tokens?)|token screening|liquidity (min|minimum|limit|check|filter))\b/.test(t)) {
     const off = OFF.test(t) && !/\b(turn (it )?on|enable|block)\b/.test(t);
@@ -81,12 +81,12 @@ export function parseAppAction(raw: string): AppAction | null {
     steps.push({ op: "bots_approval", value: true, label: "Every bot asks you before each trade" });
   }
   else if (/\b(auto(matically)?|without asking|no approval|don.t ask)\b/.test(t) && /\b(approv|execute|place|mode)\b/.test(t)) steps.push({ op: "settings", section: "automation", values: { mode: "auto_within_limits" }, label: "Execute automatically within your limits" });
-  // Auto trading / Modo Autopilot / force trading on-off.
+  // Auto trading / Tomo Autopilot / force trading on-off.
   const onOff = (re: RegExp) => (re.test(t) ? (/\b(off|stop|disable|pause|turn (it )?off)\b/.test(t) ? false : /\b(on|start|enable|turn (it )?on|resume)\b/.test(t) ? true : null) : null);
   const auto = onOff(/\bauto ?trad(e|ing)\b/); if (auto != null && !/activity/.test(t)) steps.push({ op: "auto", body: { enabled: auto }, label: auto ? "Turn auto trading on" : "Turn auto trading off" });
-  const modo = onOff(/\bmodo( autopilot)?\b/); if (modo != null && !/activity/.test(t)) steps.push({ op: "auto", body: { modoAutopilot: modo }, label: modo ? "Turn Modo Autopilot on" : "Turn Modo Autopilot off" });
+  const modo = onOff(/\b(?:modo( autopilot)?|tomo autopilot|autopilot)\b/); if (modo != null && !/activity/.test(t)) steps.push({ op: "auto", body: { modoAutopilot: modo }, label: modo ? "Turn Tomo Autopilot on" : "Turn Tomo Autopilot off" });
   const force = onOff(/\bforce trad(e|ing)\b/); if (force != null) steps.push({ op: "auto", body: { forceTrading: force }, label: force ? "Turn force trading on" : "Turn force trading off" });
-  // Risk dial and custom exits for auto trading / Modo: "risk level 80", "per trade $50", "take profit 10%", "stop loss 3%".
+  // Risk dial and custom exits for auto trading / Tomo: "risk level 80", "per trade $50", "take profit 10%", "stop loss 3%".
   const lvl = t.match(/risk (?:level|dial)(?: to| at)?\s*(\d{1,3})/); if (lvl) { const n = Math.max(1, Math.min(100, Number(lvl[1]))); steps.push({ op: "auto", body: { riskMode: true, riskLevel: n }, label: `Risk dial at ${n}` }); }
   const per = money(t, /(?:per trade|each trade|trade size)(?: to| of| at)?\s*\$?\s*([\d,.]+)/); if (per) steps.push({ op: "auto", body: { customTradeUsd: per }, label: `$${per} per auto trade` });
   const tp = t.match(/take ?profit(?: to| at| of)?\s*(\d+(?:\.\d+)?)\s*%?/); if (tp) steps.push({ op: "auto", body: { customTakeProfitPct: Number(tp[1]) }, label: `Take profit +${tp[1]}% on auto trades` });

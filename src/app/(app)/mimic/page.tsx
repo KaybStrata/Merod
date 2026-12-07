@@ -77,7 +77,7 @@ function BulkWallets({ live, perTrade, onDone }: { live: boolean; perTrade: stri
   );
 }
 
-/** Mimic: copy the best traders on and off Merod (featured trader, leaderboard, settings, Modo, your mimic bots). */
+/** Mimic: copy the best traders on and off Merod (featured trader, leaderboard, settings, Tomo, your mimic bots). */
 export default function MimicTradingPage() {
   const { user } = useShell();
   usePageTitle({ section: "Automate · Mimic", title: "Copy the best traders", accent: "best" });

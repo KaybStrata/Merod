@@ -134,7 +134,7 @@ export async function think(userId: string, step: Step) {
     catch (e: any) { await step(`The AI didn't answer (${String(e.message).slice(0, 80)}); writing the ideas myself.`, "warn"); }
   }
   if (!ideas.length) {
-    // Without an AI: bullish → buy idea; bearish → trim idea only if you hold it (Modo never suggests shorting).
+    // Without an AI: bullish → buy idea; bearish → trim idea only if you hold it (Tomo never suggests shorting).
     ideas = scored.filter((s) => s.score > 0 || s.pos).slice(0, 3).map((s) => {
       const side: "buy" | "sell" = s.score > 0 ? "buy" : "sell";
       const why = [s.newsInfo && Math.abs(s.news) > 0.15 ? `${s.newsInfo.pos} positive vs ${s.newsInfo.neg} negative headlines` : null,

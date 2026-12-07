@@ -4,7 +4,7 @@
  */
 type Item = { source: string; kind: string; actor: string; title: string; body?: string; side?: "buy" | "sell"; pnl?: number; pnlPct?: number; coin?: { symbol?: string; price?: number; move?: number | null; source?: string } };
 
-const WHO: Record<string, string> = { bot: "One of your bots", agent: "One of your AI bots", auto: "Auto trading", modo: "Modo", order: "An order", copy: "Mimic (copy trading)", auton: "Auton", update: "Learning", merod: "Merod" };
+const WHO: Record<string, string> = { bot: "One of your bots", agent: "One of your AI bots", auto: "Auto trading", modo: "Tomo", order: "An order", copy: "Mimic (copy trading)", auton: "Auton", update: "Learning", merod: "Merod" };
 const KIND: Record<string, string> = {
   thought: "a thought — what it noticed while watching the market (nothing was bought or sold)",
   analysis: "an analysis — numbers it checked before deciding",

@@ -20,7 +20,7 @@ test("Modo Autopilot reads the signals, trades on its own, explains why, and sto
     const t = await one<any>("SELECT * FROM auto_trades WHERE user_id=$1 AND origin='modo' AND symbol='DOGE'", [me]);
     assert.ok(t, "Modo opened a DOGE trade");
     assert.equal(t.mode, "real");
-    assert.match(t.explain_before, /\[Modo Autopilot\] Buying DOGE/);
+    assert.match(t.explain_before, /\[Tomo Autopilot\] Buying DOGE/);
     const o = await one<any>("SELECT source, status FROM orders WHERE id=$1", [t.order_id]);
     assert.equal(o.source, "auto");
     assert.equal(o.status, "filled");

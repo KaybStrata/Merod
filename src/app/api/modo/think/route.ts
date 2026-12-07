@@ -2,7 +2,7 @@ import { requireUser } from "@/server/auth";
 import { rateLimit, route } from "@/server/http";
 import { think } from "@/server/modo/engine";
 
-/** Streams Modo's thought process live (Server-Sent Events): one `step` event per step, then `done`. */
+/** Streams Tomo's thought process live (Server-Sent Events): one `step` event per step, then `done`. */
 export const GET = route(async () => {
   const u = await requireUser();
   await rateLimit(`modo:${u.id}`, 40, 3600);

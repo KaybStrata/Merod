@@ -29,7 +29,7 @@ import { attachWidgets, type WidgetHint } from "../talk/attach";
  *  → 5 engine validation → 6 show price/fees/risks → 7 approval when required → 8 route → 9 confirm → 10 portfolio.
  * The AI never calls the engine directly; this module turns a validated instruction into engine intents.
  */
-export interface PromptInput { text: string; conversationId?: string; screenAssetId?: string | null; provider?: AIProvider; model?: string; /** "2/5" when this is one instruction of a multi-instruction prompt (server-internal) */ part?: string; /** paper or real money for trades/bots from this prompt */ book?: "paper" | "live"; /** files attached in the prompt box */ attachmentIds?: string[]; /** the browser's time zone, for schedules */ tz?: string; /** AI = Auton in the composer: Auton takes the prompt as a goal and acts on its own */ auton?: boolean; /** the prompt came from Momo's box: train Momo on its links */ momo?: boolean; /** All AIs: Modo's rules + Claude + OpenAI together (and Auton thinks with all of them) */ combine?: boolean; /** server-internal: what the AI knows about the attachments */ attached?: { names: string[]; block: string; plain: string } | null }
+export interface PromptInput { text: string; conversationId?: string; screenAssetId?: string | null; provider?: AIProvider; model?: string; /** "2/5" when this is one instruction of a multi-instruction prompt (server-internal) */ part?: string; /** paper or real money for trades/bots from this prompt */ book?: "paper" | "live"; /** files attached in the prompt box */ attachmentIds?: string[]; /** the browser's time zone, for schedules */ tz?: string; /** AI = Auton in the composer: Auton takes the prompt as a goal and acts on its own */ auton?: boolean; /** the prompt came from Momo's box: train Momo on its links */ momo?: boolean; /** All AIs: Tomo's rules + Claude + OpenAI together (and Auton thinks with all of them) */ combine?: boolean; /** server-internal: what the AI knows about the attachments */ attached?: { names: string[]; block: string; plain: string } | null }
 export type PlanCard =
   | { type: "order"; intent: OrderIntent; plan: any }
   | { type: "bot"; config: BotConfig; strategyName: string; assetLabel: string }
@@ -71,7 +71,7 @@ async function interpret(userId: string, input: PromptInput, screenSymbol: strin
   // Multi-coin loops ("top 20 gainers … $10 each … sell at 2% … repeat") are parsed exactly by the rule parser.
   const det = parsePrompt(input.text);
   if (det.kind === "swing_loop" && det.swing?.scope) return { instruction: det, usedProvider, usedModel, fallbackReason };
-  // All AIs: Modo's rules read it first; for anything they can't place, Claude and OpenAI read it at the same time and
+  // All AIs: Tomo's rules read it first; for anything they can't place, Claude and OpenAI read it at the same time and
   // the plan they agree on wins (Claude's when they differ, OpenAI's if Claude fails).
   if (input.combine) {
     instruction = parsePrompt(input.text);
@@ -84,8 +84,8 @@ async function interpret(userId: string, input: PromptInput, screenSymbol: strin
         const pick = got.find((g) => g.ins.kind !== "clarify") ?? got[0];
         instruction = pick.ins; usedProvider = pick.b.provider; usedModel = pick.b.model;
         const names = got.map((g) => g.b.provider === "anthropic" ? "Claude" : "ChatGPT");
-        fallbackReason = got.length > 1 ? (got.every((g) => g.ins.kind === pick.ins.kind) ? `All AIs: Modo, ${names.join(" and ")} agreed this is a ${pick.ins.kind.replace(/_/g, " ")}` : `All AIs: ${names.join(" and ")} read it differently; went with ${pick.b.provider === "anthropic" ? "Claude" : "ChatGPT"}`) : `All AIs: only ${names[0]} answered (the other isn't connected or has no credits); Modo's rules checked it too`;
-      } else fallbackReason = "All AIs: Claude and OpenAI didn't answer (no key or no credits), so Modo's rules handled it";
+        fallbackReason = got.length > 1 ? (got.every((g) => g.ins.kind === pick.ins.kind) ? `All AIs: Tomo, ${names.join(" and ")} agreed this is a ${pick.ins.kind.replace(/_/g, " ")}` : `All AIs: ${names.join(" and ")} read it differently; went with ${pick.b.provider === "anthropic" ? "Claude" : "ChatGPT"}`) : `All AIs: only ${names[0]} answered (the other isn't connected or has no credits); Tomo's rules checked it too`;
+      } else fallbackReason = "All AIs: Claude and OpenAI didn't answer (no key or no credits), so Tomo's rules handled it";
     }
     return { instruction, usedProvider, usedModel, fallbackReason };
   }
@@ -102,7 +102,7 @@ async function interpret(userId: string, input: PromptInput, screenSymbol: strin
     if (provider !== "merod") fallbackReason = `${provider === "anthropic" ? "Claude" : "OpenAI"} is not connected — add your key under AI Keys; using Merod's rule parser`;
     instruction = parsePrompt(input.text);
   }
-  // Modo understands anything: when its rules can't place a request, it asks whichever AI is available
+  // Tomo understands anything: when its rules can't place a request, it asks whichever AI is available
   // (your key or the platform's, Claude first, then OpenAI), moving on if one fails (e.g. out of credits).
   if (instruction.kind === "clarify" && /couldn.t tell/i.test(instruction.clarification_question ?? "") && usedProvider === "merod") {
     const holdings = (await q<{ symbol: string }>("SELECT DISTINCT a.symbol FROM positions p JOIN assets a ON a.id=p.asset_id WHERE p.user_id=$1 AND p.quantity>0", [userId])).map((r) => r.symbol);
@@ -123,7 +123,7 @@ async function notesWith(userId: string, input: PromptInput) {
   return [sk, input.attached?.block, n].filter(Boolean).join("\n\n") || null;
 }
 
-/** AI models Modo can lean on, in order: the one you picked (if not Modo itself), then Claude, then OpenAI — only those with a usable key. */
+/** AI models Tomo can lean on, in order: the one you picked (if not Tomo itself), then Claude, then OpenAI — only those with a usable key. */
 async function brains(userId: string, preferred: AIProvider): Promise<{ provider: "anthropic" | "openai"; model: string }[]> {
   const order = [...new Set([preferred, "anthropic", "openai"].filter((p) => p !== "merod"))] as ("anthropic" | "openai")[];
   const out: { provider: "anthropic" | "openai"; model: string }[] = [];
@@ -413,8 +413,8 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       if (orig) originText = `${orig.content} → ${text}`;
     }
   }
-  // Questions about your own activity — bots, agents, orders, positions, P&L, Auto/Modo, Mimic — are answered from a live
-  // snapshot of your account (by Modo with whichever AI is available, else directly from the data).
+  // Questions about your own activity — bots, agents, orders, positions, P&L, Auto/Tomo, Mimic — are answered from a live
+  // snapshot of your account (by Tomo with whichever AI is available, else directly from the data).
   // "How did I do this week?", "review my last 18 days", "my monthly review" → the Review for that window (link to the full page).
   if (!instruction && /\b(how did i do|review|recap|report card)\b/i.test(text) && !/\breview (my |the )?(settings|bot|agent|order|code)/i.test(text)) {
     const t = text.toLowerCase();
@@ -746,12 +746,12 @@ export async function handlePrompt(userId: string, input: PromptInput) {
           usedProvider = got[0].b.provider; usedModel = got[0].b.model; fallbackReason = null;
           const modo = factsAnswer(facts, dates);
           const parts = got.map((g) => `**${g.b.provider === "anthropic" ? "Claude" : "ChatGPT"}:**\n${g.t.trim()}`);
-          if (modo) parts.push(`**Modo (live data):**\n${modo}`);
-          const full = `🤝 All AIs (${["Modo", ...got.map((g) => g.b.provider === "anthropic" ? "Claude" : "ChatGPT")].join(" + ")})\n\n${parts.join("\n\n")}${sourcesLine(facts)}`;
+          if (modo) parts.push(`**Tomo (live data):**\n${modo}`);
+          const full = `🤝 All AIs (${["Tomo", ...got.map((g) => g.b.provider === "anthropic" ? "Claude" : "ChatGPT")].join(" + ")})\n\n${parts.join("\n\n")}${sourcesLine(facts)}`;
           return reply(full, { type: "research", text: full }, "info", instruction, { chartSymbol: facts[0]?.symbol ?? null });
         }
       }
-      // Every available AI in turn (Modo included: it borrows Claude or OpenAI for open questions), next one on failure.
+      // Every available AI in turn (Tomo included: it borrows Claude or OpenAI for open questions), next one on failure.
       for (const b of await brains(userId, provider)) {
         try {
           const notes = await trainingNotes(userId, 2000);
@@ -780,8 +780,8 @@ export async function handlePrompt(userId: string, input: PromptInput) {
   }
 }
 
-/** What Merod's own rules (Modo) can do without any AI key, shown when a request isn't recognised and no AI answered. */
-const MODO_HELP = `Modo (Merod's built-in rules) didn't recognise that as a command. Here's what it does on its own, no AI key needed. Try wording it like one of these:
+/** What Merod's own rules (Tomo) can do without any AI key, shown when a request isn't recognised and no AI answered. */
+const MODO_HELP = `Tomo (Merod's built-in rules) didn't recognise that as a command. Here's what it does on its own, no AI key needed. Try wording it like one of these:
 • Update many bots/agents at once: "all bots $35 per trade" · "increase every agent's budget by 20%" · "stop loss 8% on all bots" · "give all agents $5,000 capital" · "turn off SOL Momentum"
 • Trade: "buy $100 of SOL" · "sell half my ETH" · "alert me if BTC drops below 60000"
 • Create: "create a bot that buys SOL dips of 3% and sells at +5%" · "create 3 agents that trade ETH"

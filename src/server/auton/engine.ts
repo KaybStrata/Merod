@@ -3,7 +3,7 @@ import { one, q } from "../db";
 import { publish } from "../realtime";
 
 /**
- * Auton: Merod's autonomous trader (a "brain" next to Modo, OpenAI and Claude; it needs no outside AI).
+ * Auton: Merod's autonomous trader (a "brain" next to Tomo, OpenAI and Claude; it needs no outside AI).
  *
  * Every cycle it:
  *   1. reads ALL your history (every filled order, by bot / agent / source / coin), your skills, points and prompts,
@@ -170,7 +170,7 @@ export async function runAuton(userId: string, opts: { goal?: string; conversati
       .sort((a, b) => b.score - a.score);
     const room = s.max_capital_usd > 0 ? Math.floor((s.max_capital_usd - budgetUsed) / perBot) : Infinity;
     const take = Math.min(slots, room, s.every_sec < 60 ? 1 : 2);
-    // Brain: ChatGPT / Claude (or all three) review the top candidates and choose; Modo = Auton's own scoring.
+    // Brain: ChatGPT / Claude (or all three) review the top candidates and choose; Tomo = Auton's own scoring.
     const ranked = await brainRank(userId, (s as any).brain ?? "modo", scored, goals, Number.isFinite(take) ? take : 2, L).catch(() => scored);
     const pick = ranked.slice(0, take);
     if (pick.length) { mem.last_open_at = new Date().toISOString(); }
@@ -255,7 +255,7 @@ const brainWarned = new Map<string, number>();
 const brainLast = new Map<string, number>();
 async function brainRank(userId: string, brain: string, scored: any[], goals: string, take: number, L: (k: any, t: string, b?: string) => Promise<void>) {
   if (brain === "modo" || !scored.length || take <= 0) return scored;
-  // At most one AI review a minute (keeps your OpenAI / Claude bill small even with 5-second checks); Modo ranks in between.
+  // At most one AI review a minute (keeps your OpenAI / Claude bill small even with 5-second checks); Tomo ranks in between.
   const last = brainLast.get(userId) ?? 0;
   if (Date.now() - last < 60_000) return scored;
   brainLast.set(userId, Date.now());
@@ -278,9 +278,9 @@ async function brainRank(userId: string, brain: string, scored: any[], goals: st
       for (const x of r.picks) { const v = votes.get(x.symbol.toUpperCase()) ?? { n: 0, reasons: [] }; v.n++; v.reasons.push(`${name}: ${x.reason}`); votes.set(x.symbol.toUpperCase(), v); }
     } catch (e: any) { await L("warning", `${p === "anthropic" ? "Claude" : "ChatGPT"} couldn't review this cycle`, String(e?.message ?? e).slice(0, 200)); }
   }
-  if (!votes.size) return brain === "all" ? scored : scored; // nobody answered: Modo's ranking
-  // "All": Modo's top pick counts as a vote too.
-  if (brain === "all" && scored[0]) { const k = String(scored[0].symbol).toUpperCase(); const v = votes.get(k) ?? { n: 0, reasons: [] }; v.n++; v.reasons.push("Modo: top score"); votes.set(k, v); }
+  if (!votes.size) return brain === "all" ? scored : scored; // nobody answered: Tomo's ranking
+  // "All": Tomo's top pick counts as a vote too.
+  if (brain === "all" && scored[0]) { const k = String(scored[0].symbol).toUpperCase(); const v = votes.get(k) ?? { n: 0, reasons: [] }; v.n++; v.reasons.push("Tomo: top score"); votes.set(k, v); }
   const chosen = scored.filter((c) => votes.has(String(c.symbol).toUpperCase())).sort((a, b) => votes.get(String(b.symbol).toUpperCase())!.n - votes.get(String(a.symbol).toUpperCase())!.n);
   return chosen.length ? chosen : [];
 }
@@ -334,6 +334,6 @@ export async function autonCommand(userId: string, text: string, conversationId:
   const sized = patch.__sized ?? ""; delete patch.__sized;
   const s = await setAuton(userId, patch);
   const r = await runAuton(userId, { conversationId });
-  const brainTxt = patch.brain ? `Auton now works with ${({ modo: "Modo (its own rules)", openai: "ChatGPT", anthropic: "Claude", all: "Modo, ChatGPT and Claude together (they vote on each setup)" } as any)[patch.brain]}. ` : "";
+  const brainTxt = patch.brain ? `Auton now works with ${({ modo: "Tomo (its own rules)", openai: "ChatGPT", anthropic: "Claude", all: "Tomo, ChatGPT and Claude together (they vote on each setup)" } as any)[patch.brain]}. ` : "";
   return `${brainTxt}${sized}Auton is on (${s.real_money ? "real money allowed" : "paper money"}, ${limitsText(s)}${s.goals ? `, goals: “${s.goals}”` : ""}).${Number(s.every_sec) < 60 ? " With fast checks it still opens at most one new bot a minute and logs quiet checks once a minute." : ""}${Number(s.max_capital_usd) <= 0 ? ` With no budget, each new bot trades $${Number(s.memory?.trade_usd ?? 100)} per trade (say “increase Auton's purchase amount by 20%” to change it).` : ""}\n${r.summary}\n\nEverything it thinks and does is in Activity → Auton. Its setup is on the “Auton” map. Say “stop Auton” to turn it off, or “auton budget $2000” / “auton max 8 bots” to change its limits.`;
 }

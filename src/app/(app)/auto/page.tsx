@@ -13,7 +13,7 @@ import { AssetIcon, Badge, Button, Empty, Input, Modal, Pills, Select, Sparkline
 import { ago, price as fmtPrice, usd } from "@/lib/format";
 
 const pct = (x: number | null | undefined, d = 2) => (x == null || !isFinite(Number(x)) ? "—" : `${Number(x) >= 0 ? "+" : ""}${Number(x).toFixed(d)}%`);
-const LABEL: Record<string, string> = { merod: "Merod traders", thirdParty: "Outside traders", modo: "Modo", backtest: "Backtest", momentum: "Momentum" };
+const LABEL: Record<string, string> = { merod: "Merod traders", thirdParty: "Outside traders", modo: "Tomo", backtest: "Backtest", momentum: "Momentum" };
 
 /** A dark panel with a title row, matching the workspace look. */
 function Panel({ icon: Icon, title, sub, action, children, className }: { icon: any; title: React.ReactNode; sub?: React.ReactNode; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
@@ -66,7 +66,7 @@ export default function AutoTradingWorkspace() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="page-title"><Cpu className="size-6 text-accent-2" /> Merod Multi-Screen Auto Trading Workspace</h1>
-          <p className="mt-1 max-w-3xl text-sm text-muted">Run several trading strategies at once across stocks and crypto. Pick the assets, and Merod trades them at the same time using its five data points (Merod traders, outside traders, Modo, backtests, momentum), testing every idea theoretically before real money moves.</p>
+          <p className="mt-1 max-w-3xl text-sm text-muted">Run several trading strategies at once across stocks and crypto. Pick the assets, and Merod trades them at the same time using its five data points (Merod traders, outside traders, Tomo, backtests, momentum), testing every idea theoretically before real money moves.</p>
         </div>
         <button onClick={toggle} disabled={!data || busy === "switch"} className={cx("flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors", on ? "border-up/50 bg-up/10" : "border-line bg-panel")}>
           {busy === "switch" ? <Loader2 className="size-6 animate-spin text-faint" /> : <Power className={cx("size-6", on ? "text-up" : "text-faint")} />}
@@ -128,13 +128,13 @@ export default function AutoTradingWorkspace() {
           )}
         </Panel>
 
-        <Panel className="xl:col-span-4" icon={ListOrdered} title="Concurrent Trade Queue (Live)" sub="Latest decisions across all strategies. Tap one for Modo's explanation.">
+        <Panel className="xl:col-span-4" icon={ListOrdered} title="Concurrent Trade Queue (Live)" sub="Latest decisions across all strategies. Tap one for Tomo's explanation.">
           {!data?.queue?.length ? <p className="py-6 text-center text-xs text-faint">{on ? "Watching. Merod acts only when the data points agree." : "Turn auto trading on to start."}</p> : (
             <ol className="space-y-1">{data.queue.slice(0, 7).map((t: any, i: number) => (
               <li key={t.id}><button onClick={() => setDetail(t)} className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-xs hover:bg-panel-2">
                 <span className="w-4 text-faint">{i + 1}</span>
                 <span className="flex w-20 items-center gap-1.5 font-semibold"><AssetIcon symbol={t.symbol} size={16} />{t.symbol}</span>
-                <span className="flex-1 truncate text-muted">{t.origin === "modo" ? "Modo · " : ""}{t.mode === "real" ? `Buy ${t.notional_usd ? usd(Number(t.notional_usd)) : ""}` : "Theoretical buy"}{t.strategy ? ` · ${t.strategy}` : ""}</span>
+                <span className="flex-1 truncate text-muted">{t.origin === "modo" ? "Tomo · " : ""}{t.mode === "real" ? `Buy ${t.notional_usd ? usd(Number(t.notional_usd)) : ""}` : "Theoretical buy"}{t.strategy ? ` · ${t.strategy}` : ""}</span>
                 <QueueState t={t} />
               </button></li>))}</ol>
           )}
@@ -250,7 +250,7 @@ function Watchlists({ data, included, onToggle, busy }: { data: any; included: S
           <button key={k} onClick={() => setTab(k)} className={cx("rounded-md border px-2 py-0.5 text-[11px]", tab === k ? "border-accent/50 bg-accent-soft text-text" : "border-line text-muted hover:text-text")}>{l}</button>
         ))}
       </div>
-      {!list.length ? <p className="py-4 text-center text-[11px] text-faint">{tab === "mine" ? "Your watchlist is empty (add from any asset page)." : tab === "picks" ? "No buy ideas from Modo in the last 24h." : "No assets with live prices yet."}</p> : (
+      {!list.length ? <p className="py-4 text-center text-[11px] text-faint">{tab === "mine" ? "Your watchlist is empty (add from any asset page)." : tab === "picks" ? "No buy ideas from Tomo in the last 24h." : "No assets with live prices yet."}</p> : (
         <table className="w-full text-xs">
           <thead className="text-left text-[10px] uppercase tracking-wide text-faint"><tr><th className="w-6" /><th>Asset</th><th className="text-right">Price</th><th className="text-right">24h</th></tr></thead>
           <tbody>{list.slice(0, 9).map((a) => (
@@ -403,10 +403,10 @@ function TradeDetail({ t }: { t: any }) {
   return (
     <div className="space-y-3 text-sm">
       <div className="flex flex-wrap gap-2 text-xs"><Badge tone={t.mode === "real" ? "accent" : "info"}>{t.mode === "real" ? "real" : "theoretical"}</Badge><Badge>{t.state}</Badge>{t.strategy && <Badge>{t.strategy}</Badge>}<span className="text-muted">{Math.round(Number(t.confidence) * 100)}% confidence · {ago(t.created_at)}</span></div>
-      <div className="rounded-xl border border-line p-3"><div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-faint"><Brain className="size-3.5" /> Modo · Before</div>
+      <div className="rounded-xl border border-line p-3"><div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-faint"><Brain className="size-3.5" /> Tomo · Before</div>
         <p className="text-xs">{lines[0]}</p><ul className="mt-1 space-y-0.5 text-[11px] text-muted">{lines.slice(1).map((l, i) => <li key={i}>{l}</li>)}</ul></div>
-      <div className="rounded-xl border border-line p-3"><div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-faint"><Clock className="size-3.5" /> Modo · During</div><p className="text-xs text-muted">{t.explain_during ?? "—"}</p></div>
-      <div className="rounded-xl border border-line p-3"><div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-faint"><CheckCircle2 className="size-3.5" /> Modo · After</div><p className="text-xs text-muted">{t.explain_after ?? (t.status === "open" ? "Still open." : "—")}</p></div>
+      <div className="rounded-xl border border-line p-3"><div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-faint"><Clock className="size-3.5" /> Tomo · During</div><p className="text-xs text-muted">{t.explain_during ?? "—"}</p></div>
+      <div className="rounded-xl border border-line p-3"><div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-faint"><CheckCircle2 className="size-3.5" /> Tomo · After</div><p className="text-xs text-muted">{t.explain_after ?? (t.status === "open" ? "Still open." : "—")}</p></div>
     </div>
   );
 }
@@ -453,7 +453,7 @@ function SettingsForm({ s, onSaved }: { s: any; onSaved: () => void }) {
   );
 }
 
-/** Modo Autopilot: Modo scans news + markets and trades on its own, learning from every result. */
+/** Tomo Autopilot: Tomo scans news + markets and trades on its own, learning from every result. */
 function ModoAutopilot({ data, onChange }: { data: any; onChange: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -470,12 +470,12 @@ function ModoAutopilot({ data, onChange }: { data: any; onChange: () => void }) 
     <section className={cx("rounded-2xl border p-3", on ? "border-accent/50 bg-accent-soft/40" : "border-line bg-panel/80")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 max-w-3xl">
-          <h2 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-accent-2" /> Modo Autopilot {on && <Badge tone="up">ON</Badge>}</h2>
-          <p className="mt-0.5 text-xs text-muted">Modo scans news and articles, reads what other traders are doing (traders with profitable recent trades count more), checks momentum and your positions, and places its own trades: no limit on how many. It sells when it changes its mind, at take-profit / stop-loss, or after 24h, and trains itself on every profitable and unprofitable result.</p>
+          <h2 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-accent-2" /> Tomo Autopilot {on && <Badge tone="up">ON</Badge>}</h2>
+          <p className="mt-0.5 text-xs text-muted">Tomo scans news and articles, reads what other traders are doing (traders with profitable recent trades count more), checks momentum and your positions, and places its own trades: no limit on how many. It sells when it changes its mind, at take-profit / stop-loss, or after 24h, and trains itself on every profitable and unprofitable result.</p>
         </div>
         <div className="flex items-center gap-2">
-          <ConfidencePicker value={Math.round(Number(s?.modo_min_confidence ?? 0.5) * 100)} disabled={!s || busy} onChange={(v) => patch({ modoMinConfidence: v / 100 }, `Modo trades at ${v}%+ confidence`)} />
-          <button onClick={() => patch({ modoAutopilot: !on }, on ? "Modo Autopilot is OFF" : "Modo Autopilot is ON: Modo is thinking…")} disabled={!s || busy} aria-label="Modo Autopilot switch"
+          <ConfidencePicker value={Math.round(Number(s?.modo_min_confidence ?? 0.5) * 100)} disabled={!s || busy} onChange={(v) => patch({ modoMinConfidence: v / 100 }, `Tomo trades at ${v}%+ confidence`)} />
+          <button onClick={() => patch({ modoAutopilot: !on }, on ? "Tomo Autopilot is OFF" : "Tomo Autopilot is ON: Tomo is thinking…")} disabled={!s || busy} aria-label="Tomo Autopilot switch"
             className={cx("relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-50", on ? "bg-up" : "bg-panel-2")}>
             {busy ? <Loader2 className="absolute left-3.5 top-1.5 size-4 animate-spin text-white" /> : <span className={cx("absolute top-1 size-5 rounded-full bg-white transition-all", on ? "left-[26px]" : "left-1")} />}
           </button>
@@ -483,7 +483,7 @@ function ModoAutopilot({ data, onChange }: { data: any; onChange: () => void }) 
       </div>
       <div className="mt-2 grid grid-cols-1 gap-2 lg:grid-cols-3">
         <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
-          <div className="rounded-lg border border-line bg-bg/40 p-2"><div className="text-faint">Modo trades</div><div className="num text-sm font-semibold">{m?.trades ?? 0}</div><div className="text-faint">{m?.open ?? 0} open</div></div>
+          <div className="rounded-lg border border-line bg-bg/40 p-2"><div className="text-faint">Tomo trades</div><div className="num text-sm font-semibold">{m?.trades ?? 0}</div><div className="text-faint">{m?.open ?? 0} open</div></div>
           <div className="rounded-lg border border-line bg-bg/40 p-2"><div className="text-faint">Win rate</div><div className="num text-sm font-semibold">{m?.closed ? `${Math.round((m.wins / m.closed) * 100)}%` : "—"}</div><div className="text-faint">{m?.wins ?? 0}/{m?.closed ?? 0} closed</div></div>
           <div className="rounded-lg border border-line bg-bg/40 p-2"><div className="text-faint">Total return</div><div className={cx("num text-sm font-semibold", Number(m?.total_return) >= 0 ? "text-up" : "text-down")}>{m?.closed ? pct(Number(m.total_return)) : "—"}</div><div className="text-faint">{s?.modo_last_run_at ? `thought ${ago(s.modo_last_run_at)}` : "not run yet"}</div></div>
         </div>
@@ -497,7 +497,7 @@ function ModoAutopilot({ data, onChange }: { data: any; onChange: () => void }) 
 const MODO_DOT: Record<string, string> = { execution: "bg-up", close: "bg-accent-2", decision: "bg-warn", thought: "bg-faint" };
 const MODO_LABEL: Record<string, string> = { execution: "Executed", close: "Closed", decision: "Decided", thought: "Thinking" };
 
-/** Modo auto trading activity: executions, decisions, closed trades and Modo's thought process, live. */
+/** Tomo auto trading activity: executions, decisions, closed trades and Tomo's thought process, live. */
 function ModoActivity({ on }: { on: boolean }) {
   const { data, refresh } = useApi<any>("/api/auto/activity?origin=modo", { refreshMs: 5000 });
   useRealtime((e: any) => { if (e.type === "auto") refresh(); });
@@ -508,7 +508,7 @@ function ModoActivity({ on }: { on: boolean }) {
     <div className="flex h-full flex-col rounded-lg border border-line bg-bg/40 p-2">
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
         <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-faint">
-          Modo auto trading activity
+          Tomo auto trading activity
           <span className={cx("flex items-center gap-1 normal-case", on ? "text-up" : "")}><span className={cx("size-1.5 rounded-full", on ? "bg-up pulse-dot" : "bg-faint")} />{on ? "live" : "off"}</span>
         </span>
         <span className="flex gap-0.5">
@@ -518,13 +518,13 @@ function ModoActivity({ on }: { on: boolean }) {
         </span>
       </div>
       <ul className="max-h-48 min-h-24 flex-1 space-y-1 overflow-y-auto pr-1">
-        {events.length === 0 && <li className="text-[11px] text-faint">{on ? "Waiting for Modo's next round (every 3 minutes)…" : "Turn Modo Autopilot on to see its decisions and trades here."}</li>}
+        {events.length === 0 && <li className="text-[11px] text-faint">{on ? "Waiting for Tomo's next round (every 3 minutes)…" : "Turn Tomo Autopilot on to see its decisions and trades here."}</li>}
         {events.map((e, i) => (
           <li key={i} className="flex gap-2 text-[11px] leading-snug">
             <span className={cx("mt-1 size-1.5 shrink-0 rounded-full", MODO_DOT[e.kind])} />
             <span className="w-14 shrink-0 text-faint" title={new Date(e.at).toLocaleString()}>{new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
             <span className="min-w-0"><b className={cx("mr-1 font-medium", e.kind === "execution" ? "text-up" : e.kind === "close" ? "text-accent-2" : e.kind === "decision" ? "text-warn" : "text-faint")}>{MODO_LABEL[e.kind]}</b>
-              <span className={e.kind === "thought" ? "text-muted" : "text-text"}>{e.text.replace(/^Modo (decided: |closed |bought |order )/i, (m: string) => m.toLowerCase().includes("closed") ? "" : "")}</span></span>
+              <span className={e.kind === "thought" ? "text-muted" : "text-text"}>{e.text.replace(/^(?:Modo|Tomo) (decided: |closed |bought |order )/i, (m: string) => m.toLowerCase().includes("closed") ? "" : "")}</span></span>
           </li>
         ))}
       </ul>
@@ -557,7 +557,7 @@ function ConfidencePicker({ value, onChange, disabled }: { value: number; onChan
           <Button size="sm" type="submit" disabled={disabled || !valid || Math.round(n) === value}>Set</Button>
         </form>
       )}
-      {custom && valid && n > 85 && <span className="basis-full text-[10px] text-warn">Modo&apos;s ideas currently max out at 85% confidence, so above 85% it won&apos;t trade.</span>}
+      {custom && valid && n > 85 && <span className="basis-full text-[10px] text-warn">Tomo&apos;s ideas currently max out at 85% confidence, so above 85% it won&apos;t trade.</span>}
     </div>
   );
 }
@@ -697,7 +697,7 @@ function RiskControl({ s, busy, patch }: { s: any; busy: boolean; patch: (body: 
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="flex items-center gap-2 text-sm font-semibold">Risk taking {on && <Badge tone="down">ON · {label}</Badge>}</h3>
-            <p className="mt-0.5 text-xs text-muted">Turn the dial up to take bigger trades with more room to move, down to trade smaller and tighter. 25 is normal. Applies to auto trading and Modo Autopilot. Your max $ per day and the risk checks still apply.</p>
+            <p className="mt-0.5 text-xs text-muted">Turn the dial up to take bigger trades with more room to move, down to trade smaller and tighter. 25 is normal. Applies to auto trading and Tomo Autopilot. Your max $ per day and the risk checks still apply.</p>
           </div>
           <button onClick={() => patch({ riskMode: !on, riskLevel: lvl }, on ? "Risk taking is OFF (normal size and exits)" : `Risk taking is ON at ${lvl}`)} disabled={!s || busy} aria-label="Risk taking switch"
             className={cx("relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-50", on ? "bg-down" : "bg-panel-2")}>
@@ -709,7 +709,7 @@ function RiskControl({ s, busy, patch }: { s: any; busy: boolean; patch: (body: 
           <CustomTile label="Take profit" field="customTakeProfitPct" saved={s?.custom_take_profit_pct} dial={base.tp * (on ? f : 1)} unit="+%" tone="text-up" patch={patch} busy={busy || !s} />
           <CustomTile label="Stop loss" field="customStopLossPct" saved={s?.custom_stop_loss_pct} dial={base.sl * (on ? f : 1)} unit="−%" tone="text-down" patch={patch} busy={busy || !s} />
         </div>
-        <p className="mt-1 text-[10px] text-faint">{on ? "Custom values replace the dial for that number only. Clear one to hand it back to the dial." : "Off: trades use your normal settings, or your custom values if set."} Applies to auto trading and Modo Autopilot.</p>
+        <p className="mt-1 text-[10px] text-faint">{on ? "Custom values replace the dial for that number only. Clear one to hand it back to the dial." : "Off: trades use your normal settings, or your custom values if set."} Applies to auto trading and Tomo Autopilot.</p>
       </div>
     </div>
   );

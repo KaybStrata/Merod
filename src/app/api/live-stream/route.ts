@@ -5,7 +5,7 @@ import { getSettings } from "@/server/auto/engine";
 
 /**
  * One real-time stream of everything thinking, deciding and executing for you on Merod:
- * agents (thoughts/analysis/decisions/executions), bots (observations/triggers/orders/results), auto trading + Modo,
+ * agents (thoughts/analysis/decisions/executions), bots (observations/triggers/orders/results), auto trading + Tomo,
  * your orders and fills, copy/mimic trades, and Merod itself (platform trades, worker/system events for admins).
  * Newest first; `since` (ms) returns only newer items for live polling.
  */
@@ -15,10 +15,10 @@ type Coin = { symbol: string; price?: number; move?: number | null; basis?: stri
 const BOT_KIND: Record<string, Item["kind"]> = { observation: "analysis", trigger: "decision", instruction: "decision", order: "execution", result: "execution", warning: "warning", error: "warning", control: "state" };
 const AGENT_KIND: Record<string, Item["kind"]> = { thought: "thought", analysis: "analysis", decision: "decision", execution: "execution", warning: "warning", approval: "decision", training: "analysis", state: "state", message: "analysis", system: "state" };
 
-/** trades = your orders + Mimic copies; automation = Auto + Modo. */
+/** trades = your orders + Mimic copies; automation = Auto + Tomo. */
 type Filter = "all" | "order" | "bot" | "agent" | "auto" | "modo" | "copy" | "update" | "auton" | "buy" | "sell" | "profit" | "loss" | "trades" | "automation" | "switches" | "jumpin" | "tomo";
 // Bots and agents are one thing in the app ("Bots"): the Bots filter shows both.
-const GROUP: Partial<Record<Filter, string[]>> = { trades: ["order", "copy"], automation: ["auto", "modo"], bot: ["bot", "agent"], update: ["update", "tomo"] };
+const GROUP: Partial<Record<Filter, string[]>> = { trades: ["order", "copy"], automation: ["auto", "modo"], bot: ["bot", "agent"], update: ["update", "tomo"], tomo: ["tomo", "modo"] };
 const TRADE_FILTERS = new Set(["buy", "sell", "profit", "loss"]);
 /** Same predicate the panel uses: Buys/Sells by side across sources; Profit/Loss by realized $ (or % for theoretical trades). */
 function matches(i: Item, f: Filter) {
@@ -118,14 +118,14 @@ async function build(u: Awaited<ReturnType<typeof requireUser>>, sp: URLSearchPa
     const auto = await q<any>(`SELECT t.id, t.created_at, t.closed_at, t.symbol, t.mode, t.origin, t.confidence, t.return_pct, t.explain_during, eo.realized_pnl AS exit_pnl FROM auto_trades t LEFT JOIN orders eo ON eo.id=t.exit_order_id WHERE t.user_id=$1 AND greatest(t.created_at, COALESCE(t.closed_at, t.created_at)) > $2 ORDER BY t.created_at DESC LIMIT 60`, [u.id, since]);
     for (const t of auto) {
       const who = t.origin === "modo" ? "modo" : "auto";
-      items.push({ id: `at${t.id}`, at: t.created_at, source: who, side: "buy", kind: t.mode === "real" && t.explain_during ? "execution" : "decision", actor: who === "modo" ? "Modo Autopilot" : "Auto trading",
+      items.push({ id: `at${t.id}`, at: t.created_at, source: who, side: "buy", kind: t.mode === "real" && t.explain_during ? "execution" : "decision", actor: who === "modo" ? "Tomo Autopilot" : "Auto trading",
         title: t.mode === "real" && t.explain_during ? `${t.symbol}: ${String(t.explain_during).split(".")[0]}` : `Decided to buy ${t.symbol}${t.mode === "theory" ? " (theoretical)" : ""} · ${Math.round(Number(t.confidence) * 100)}% confidence`, link: "/auto" });
-      if (t.closed_at && new Date(t.closed_at) > since) items.push({ id: `ac${t.id}`, at: t.closed_at, source: who, side: "sell", pnl: t.exit_pnl != null && Number(t.exit_pnl) !== 0 ? Number(t.exit_pnl) : undefined, pnlPct: t.return_pct != null ? Number(t.return_pct) : undefined, kind: "execution", actor: who === "modo" ? "Modo Autopilot" : "Auto trading", title: `Closed ${t.symbol} ${Number(t.return_pct) >= 0 ? "+" : ""}${Number(t.return_pct).toFixed(2)}%${t.mode === "theory" ? " (theoretical)" : ""}`, link: "/auto" });
+      if (t.closed_at && new Date(t.closed_at) > since) items.push({ id: `ac${t.id}`, at: t.closed_at, source: who, side: "sell", pnl: t.exit_pnl != null && Number(t.exit_pnl) !== 0 ? Number(t.exit_pnl) : undefined, pnlPct: t.return_pct != null ? Number(t.return_pct) : undefined, kind: "execution", actor: who === "modo" ? "Tomo Autopilot" : "Auto trading", title: `Closed ${t.symbol} ${Number(t.return_pct) >= 0 ? "+" : ""}${Number(t.return_pct).toFixed(2)}%${t.mode === "theory" ? " (theoretical)" : ""}`, link: "/auto" });
     }
-    const s = filter === "all" || filter === "modo" || filter === "automation" ? await getSettings(u.id) : { modo_thoughts: [] as any[] };
+    const s = filter === "all" || filter === "modo" || filter === "tomo" || filter === "automation" ? await getSettings(u.id) : { modo_thoughts: [] as any[] };
     for (const [i, th] of (s.modo_thoughts ?? []).slice(-80).entries()) {
       const at = new Date(th.at);
-      if (at > since) items.push({ id: `mt${at.getTime()}${i}`, at: at.toISOString(), source: "modo", kind: th.kind === "idea" ? "decision" : "thought", actor: "Modo", title: th.text, link: "/auto" });
+      if (at > since) items.push({ id: `mt${at.getTime()}${i}`, at: at.toISOString(), source: "modo", kind: th.kind === "idea" ? "decision" : "thought", actor: "Tomo", title: th.text, link: "/auto" });
     }
   }
   // Jump in: what was asked, planned and moved to real money, plus everything the real-money copies do.
@@ -226,7 +226,7 @@ async function build(u: Awaited<ReturnType<typeof requireUser>>, sp: URLSearchPa
     return { items: kept.slice(0, lim), filter, now: Date.now(), summary };
   }
   if (filter !== "all") return { items: kept.slice(0, lim), filter, now: Date.now() };
-  // "All": up to half the list is reserved for trades (orders, fills, Mimic, Auto/Modo buys and closes), so a bot that
+  // "All": up to half the list is reserved for trades (orders, fills, Mimic, Auto/Tomo buys and closes), so a bot that
   // logs a status line every few seconds can never push your buys and sells out of view.
   const isTrade = (i: Item) => i.side !== undefined || i.pnl !== undefined;
   const trades = kept.filter(isTrade).slice(0, Math.ceil(lim / 2));

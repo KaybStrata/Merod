@@ -47,7 +47,7 @@ const GROUPS: { label: string | null; items: NavItem[] }[] = [
   { label: "Insight", items: [
     { href: "/live", label: "Activity", icon: Activity, also: ["/activity", "/world"] },
     { href: "/review", label: "Review", icon: ClipboardCheck },
-    { href: "/advisor", label: "Tomo (train & tips)", icon: Lightbulb },
+    { href: "/advisor", label: "Tomo (train, tips & autopilot)", icon: Lightbulb },
     { href: "/analytics", label: "Analytics", icon: LineChart, also: ["/portfolio", "/progress"] },
     { href: "/research", label: "Research", icon: Search, also: ["/news"] },
     { href: "/learning", label: "AI Learning", icon: Brain, also: ["/training"] },
@@ -124,7 +124,7 @@ function Frame({ children }: { children: React.ReactNode }) {
           {active && <span className="ml-auto size-1.5 rounded-full bg-accent-2" />}
         </Link>
         {n.href === "/discover" && pathname.startsWith("/discover") && <Suspense fallback={null}><DiscoverSubLinks /></Suspense>}
-        {n.href === "/auto" && owner && isActive(pathname, n) && <SubLinks pathname={pathname} exact items={[{ href: "/auto", label: "Auto trading", icon: Cpu, extra: <AutoTradingSwitch />, below: <AutoActivityFeed /> }, { href: "/auto/activity", label: "Auto trade activity", icon: Activity }, { href: "/modo/activity", label: "Modo activity", icon: Sparkles }, { href: "/sessions", label: "Sessions", icon: Layers }]} />}
+        {n.href === "/auto" && owner && isActive(pathname, n) && <SubLinks pathname={pathname} exact items={[{ href: "/auto", label: "Auto trading", icon: Cpu, extra: <AutoTradingSwitch />, below: <AutoActivityFeed /> }, { href: "/auto/activity", label: "Auto trade activity", icon: Activity }, { href: "/modo/activity", label: "Tomo autopilot activity", icon: Sparkles }, { href: "/sessions", label: "Sessions", icon: Layers }]} />}
         {n.href === "/mimic" && owner && isActive(pathname, n) && <SubLinks pathname={pathname} items={[{ href: "/mimic", label: "Mimic trading", icon: Repeat }, { href: "/copy", label: "Copy trading", icon: Copy }, { href: "/signals", label: "Signal bots", icon: Webhook }]} />}
         {n.href === "/live" && isActive(pathname, n) && <SubLinks pathname={pathname} items={[{ href: "/live", label: "Live stream", icon: Activity }, { href: "/activity", label: "World activity", icon: Radio }]} />}
         {n.href === "/bots" && isActive(pathname, n) && <SubLinks pathname={pathname} exact items={[
@@ -306,7 +306,7 @@ function TopBar({ onMenu, unread, connected, onModo }: { onMenu: () => void; unr
           <Bell className="size-[18px]" strokeWidth={1.6} />
           {unread > 0 && <span className="absolute right-1.5 top-1.5 min-w-4 rounded-full bg-accent px-1 text-center text-[10px] font-bold leading-4">{unread > 99 ? "99+" : unread}</span>}
         </Link>
-        <button onClick={onModo} className="rounded-xl p-2.5 text-muted hover:text-text" aria-label="Open Modo" title="Modo"><Sparkles className="size-[18px]" strokeWidth={1.6} /></button>
+        <button onClick={onModo} className="rounded-xl p-2.5 text-muted hover:text-text" aria-label="Open Tomo" title="Tomo"><Sparkles className="size-[18px]" strokeWidth={1.6} /></button>
         <div className="relative">
           <button onClick={() => setMenu(!menu)} className="flex items-center gap-1.5 rounded-full p-0.5 pr-1 text-muted hover:text-text">
             <span className="flex size-8 items-center justify-center rounded-full bg-grad text-[13px] font-semibold text-bg">{user.displayName.slice(0, 1).toUpperCase()}</span>

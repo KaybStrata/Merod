@@ -50,7 +50,7 @@ export async function workspace(userId: string) {
       t.order_status === "pending_approval" ? "Needs approval" : t.order_status === "submitted" || t.order_status === "partially_filled" ? "Executing" : t.order_status === "filled" ? "Holding" : "Queued",
   }));
 
-  // Watchlists (real prices only): yours, Modo's picks, most volatile, hottest crypto.
+  // Watchlists (real prices only): yours, Tomo's picks, most volatile, hottest crypto.
   const cols = "a.id, a.symbol, a.name, a.asset_class, a.last_price, a.change_24h, a.price_source";
   const realOnly = "a.last_price IS NOT NULL AND a.price_source IS NOT NULL AND a.price_source <> 'simulated' AND NOT ('demo_data' = ANY(a.risk_flags))";
   const [mine, picks, vol, hot] = await Promise.all([

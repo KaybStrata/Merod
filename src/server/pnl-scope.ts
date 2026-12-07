@@ -2,7 +2,7 @@ import "@/lib/server-only-shim";
 import { one, q } from "./db";
 
 /**
- * P&L for any group of trades (all trades, bots, auto trading, Modo, Mimic, Auton, a Talk tab, or a mix):
+ * P&L for any group of trades (all trades, bots, auto trading, Tomo, Mimic, Auton, a Talk tab, or a mix):
  * the running line for a time range, that period's P&L, and the previous period of the same length to compare.
  * Realized P&L is average-cost per coin; open positions are marked at the last price.
  */

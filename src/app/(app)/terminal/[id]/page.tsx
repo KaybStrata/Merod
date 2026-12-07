@@ -57,7 +57,7 @@ export default function TerminalPage({ params }: { params: Promise<{ id: string 
       setLiveMarks((m) => [...m.slice(-100), { time: Math.floor(Date.now() / 1000), side: e.payload.side, kind: ["bot", "auto", "copy"].includes(e.payload.source) ? "bot" : "mine", label: ["bot", "auto", "copy"].includes(e.payload.source) ? (e.payload.source === "copy" ? "Copy" : e.payload.source === "auto" ? "Auto" : "Bot") : "You",
         info: Number(e.payload.price) > 0 ? { who: ({ bot: "Your bot", agent: "Your agent", auto: "Auto trading", copy: "Mimic", manual: "You (manual)", prompt: "You (prompt)" } as Record<string, string>)[e.payload.source] ?? "You",
           side: e.payload.side, qty: Number(e.payload.quantity), price: Number(e.payload.price), usd: Number(e.payload.quantity) * Number(e.payload.price), paper: !!e.payload.paper, note: "Just filled" } : undefined }]);
-    // Bot / auto-trading / Modo thinking about this asset, live.
+    // Bot / auto-trading / Tomo thinking about this asset, live.
     if (e.type === "bot_log" && (thoughts.data?.botIds ?? []).includes(e.payload?.botId))
       setLiveThoughts((t) => (t.at(-1)?.text === e.payload.message ? t : [...t.slice(-40), { time: Math.floor((e.payload.ts ?? Date.now()) / 1000), who: e.payload.botName, text: e.payload.message, level: e.payload.level }]));
     if (e.type === "auto" && a && e.payload?.symbol === a.symbol) thoughts.refresh();

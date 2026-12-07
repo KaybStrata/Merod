@@ -3,7 +3,7 @@ import { one, q } from "../db";
 import { gatherFacts, factsAnswer, money, type AssetFacts, type Bar } from "./market-answers";
 
 /**
- * Prompt box / Modo:
+ * Prompt box / Tomo:
  *   "give me advice" · "any suggestions?" · "should I buy SOL?" · "what should I do with my bots?"
  *       → a read of each coin/stock named (live price + its full history: trend, momentum, range, distance from highs)
  *         with a plain suggestion, plus the Advisor's suggestions about your own trades, bots, agents and prompts.

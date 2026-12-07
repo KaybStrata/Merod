@@ -3,7 +3,7 @@ import { q, one } from "../db";
 import { usdPx, moveTxt } from "../bots/strategies";
 
 /**
- * Status questions about YOUR activity: bots, agents, trades/orders, positions, P&L, Auto/Modo, Mimic.
+ * Status questions about YOUR activity: bots, agents, trades/orders, positions, P&L, Auto/Tomo, Mimic.
  * ("how are my bots doing?", "why hasn't ZERO sold?", "what did I buy today?", "why was my order cancelled?",
  *  "what's my P&L this week?", "status of my agents", "which coins is the meme bot holding?")
  * Commands ("buy…", "pause all bots", "open settings") are never treated as questions.
@@ -124,7 +124,7 @@ export function statusPacket(s: StatusSnapshot) {
   for (const o of s.orders.slice(0, 50)) L.push(`- ${ago(o.at)}: ${o.side} ${o.symbol} ${o.status}${o.qty ? ` qty ${+Number(o.qty).toPrecision(6)}` : ""}${o.price ? ` @ ${usdPx(o.price)}` : ""}${o.usd ? ` ($${o.usd})` : ""} via ${o.bot ? `bot "${o.bot}"` : o.source}${o.paper ? " (paper)" : " (real)"}${o.pnl != null ? ` realized ${signed(o.pnl)}` : ""}${o.reason ? ` — reason: ${String(o.reason).slice(0, 200)}` : ""}`);
   L.push(`\n## agents (${s.agents.length})${s.fleets.length ? ` · fleets: ${s.fleets.map((f: any) => `${f.name} [${f.status}${f.stop_reason ? `: ${f.stop_reason}` : ""}]`).join("; ")}` : ""}`);
   for (const a of s.agents) L.push(`- "${a.name}" (${a.role}${a.fleet ? `, fleet ${a.fleet}` : ""}) [${a.status}${a.stop_reason ? `: ${a.stop_reason}` : ""}] autonomy ${a.autonomy_level} · capital ${money(Number(a.capital_usd ?? 0))} · realized ${signed(Number(a.realized_pnl_usd ?? 0))}${a.last_tick_at ? ` · last ran ${ago(a.last_tick_at)}` : ""}${(a.events ?? []).map((e: any) => ` · ${ago(e.created_at)} ${e.kind}: ${String(e.title).slice(0, 140)}`).join("")}`);
-  if (s.auto) L.push(`\n## auto trading: ${s.auto.enabled ? "ON" : "off"} · Modo autopilot: ${s.auto.modo_autopilot ? "ON" : "off"}${s.auto.force_trading ? " · force trading on" : ""} · open auto trades ${s.auto.open} · closed last 7 days ${s.auto.closed_week} (avg ${Number(s.auto.avg_ret).toFixed(2)}%)`);
+  if (s.auto) L.push(`\n## auto trading: ${s.auto.enabled ? "ON" : "off"} · Tomo autopilot: ${s.auto.modo_autopilot ? "ON" : "off"}${s.auto.force_trading ? " · force trading on" : ""} · open auto trades ${s.auto.open} · closed last 7 days ${s.auto.closed_week} (avg ${Number(s.auto.avg_ret).toFixed(2)}%)`);
   if (s.follows.length || s.copies.length) {
     L.push(`\n## mimic: ${s.follows.filter((f: any) => f.status === "active").length} active of ${s.follows.length}${s.follows.filter((f: any) => f.last_error).slice(0, 3).map((f: any) => ` · ${f.label}: ${f.last_error}`).join("")}`);
     for (const c of s.copies.slice(0, 8)) L.push(`- ${ago(c.created_at)} ${c.label} ${c.side} ${c.symbol ?? "?"} → ${c.status}${c.reason ? ` (${String(c.reason).slice(0, 120)})` : ""}`);
@@ -175,7 +175,7 @@ export function statusAnswer(question: string, s: StatusSnapshot) {
   if (any || want(/\b(agents?|fleets?)\b/)) {
     out.push(s.agents.length ? `Agents (${s.agents.filter((a: any) => a.status === "running").length} running of ${s.agents.length}):\n${s.agents.slice(0, 8).map((a: any) => `• ${a.name} (${a.role}) ${a.status}${a.stop_reason ? `: ${a.stop_reason}` : ""}, realized ${signed(Number(a.realized_pnl_usd ?? 0))}${a.events?.[0] ? `. Latest: ${String(a.events[0].title).slice(0, 120)}` : ""}`).join("\n")}` : "No agents yet.");
   }
-  if ((any || want(/\b(auto|modo|autopilot)\b/)) && s.auto) out.push(`Auto trading is ${s.auto.enabled ? "on" : "off"}, Modo autopilot ${s.auto.modo_autopilot ? "on" : "off"}: ${s.auto.open} open, ${s.auto.closed_week} closed this week (avg ${Number(s.auto.avg_ret).toFixed(2)}%).`);
+  if ((any || want(/\b(auto|modo|autopilot)\b/)) && s.auto) out.push(`Auto trading is ${s.auto.enabled ? "on" : "off"}, Tomo autopilot ${s.auto.modo_autopilot ? "on" : "off"}: ${s.auto.open} open, ${s.auto.closed_week} closed this week (avg ${Number(s.auto.avg_ret).toFixed(2)}%).`);
   if ((any || want(/\b(mimic|copy|copying)\b/)) && s.follows.length) out.push(`Mimic: ${s.follows.filter((f: any) => f.status === "active").length} active of ${s.follows.length}.${s.copies[0] ? ` Latest: ${s.copies[0].label} ${s.copies[0].side} ${s.copies[0].symbol ?? ""} → ${s.copies[0].status}.` : ""}`);
   if (s.pendingApprovals) out.push(`${s.pendingApprovals} order${s.pendingApprovals > 1 ? "s are" : " is"} waiting for your approval (Portfolio → Orders).`);
   return out.join("\n\n") || "Nothing to report yet: no bots, agents, positions or orders.";

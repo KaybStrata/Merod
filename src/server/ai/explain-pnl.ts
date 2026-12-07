@@ -35,7 +35,7 @@ export async function explainPnl(userId: string, text: string): Promise<string |
   const { range, label } = parseWindow(t);
   const d: any = await scopePnl(userId, scope, range);
   const p = d.period, losses = Math.max(0, p.closed - p.wins);
-  const who = ({ trades: "all your trading", bot: "your bots", auton: "Auton", copy: "Mimic", modo: "Modo", auto: "auto trading", prompt: "your prompts", manual: "your own orders" } as Record<string, string>)[scope] ?? "your trading";
+  const who = ({ trades: "all your trading", bot: "your bots", auton: "Auton", copy: "Mimic", modo: "Tomo", auto: "auto trading", prompt: "your prompts", manual: "your own orders" } as Record<string, string>)[scope] ?? "your trading";
   // "profit only", "sold only", "realized", "no coin value": just what sold trades made, short.
   if (/\b(sold|realized|realised|locked|closed)\b|\bprofit ?(only|\/)|\bonly profit\b|\bno (coin|stock|holding)|without (coin|stock|holding)|\bnot (value|holdings)\b/.test(t)) {
     if (!p.closed) return `${label[0].toUpperCase()}${label.slice(1)}, ${who === "all your trading" ? "you" : who} sold nothing, so profit made is $0.00 (sold trades only — coins and stocks you still hold aren't counted).`;

@@ -22,8 +22,8 @@ const KIND: Record<string, [any, string]> = {
   thought: [Brain, "text-[#c9b6ff]"], analysis: [BarChart3, "text-up"], decision: [Target, "text-[#8fbcff]"],
   execution: [CheckCircle2, "text-up"], warning: [AlertTriangle, "text-warn"], state: [Gauge, "text-muted"],
 };
-const SOURCES: [string, string][] = [["all", "All"], ["order", "Trades"], ["bot", "Bots"], ["auto", "Auto"], ["modo", "Modo"], ["copy", "Mimic"], ["auton", "Auton"], ["switches", "Switches"], ["jumpin", "Jump in"], ["tomo", "Tomo"], ["update", "Learning"], ["buy", "Buys"], ["sell", "Sells"], ["profit", "Profit"], ["loss", "Loss"]];
-/** Profit / Loss: closed trades by realized P&L in $ (or % for theoretical Auto/Modo trades with no order). */
+const SOURCES: [string, string][] = [["all", "All"], ["order", "Trades"], ["bot", "Bots"], ["auto", "Auto"], ["copy", "Mimic"], ["auton", "Auton"], ["switches", "Switches"], ["jumpin", "Jump in"], ["tomo", "Tomo"], ["modo", "Autopilot"], ["update", "Learning"], ["buy", "Buys"], ["sell", "Sells"], ["profit", "Profit"], ["loss", "Loss"]];
+/** Profit / Loss: closed trades by realized P&L in $ (or % for theoretical Auto/Tomo trades with no order). */
 const pnlOf = (i: Item) => i.pnl ?? i.pnlPct;
 const hms = (t: string) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true });
 
@@ -108,7 +108,7 @@ export function TalkActivity() {
 
   return (
     <>
-      <button onClick={() => { setOpen(true); setFresh(0); }} title="Real-time activity: thoughts, decisions and trades from your bots, agents, auto trading, Modo and orders"
+      <button onClick={() => { setOpen(true); setFresh(0); }} title="Real-time activity: thoughts, decisions and trades from your bots, agents, auto trading, Tomo and orders"
         className="relative flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[12.5px] text-muted hover:border-accent/50 hover:text-text">
         <span className="size-1.5 rounded-full bg-up pulse-dot" /><Activity className="size-3.5" /><span className="hidden sm:inline">Activity</span>
         {fresh > 0 && <span className="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-accent px-1 text-center text-[10px] font-bold leading-4 text-bg">{fresh > 99 ? "99+" : fresh}</span>}
@@ -191,7 +191,7 @@ export function TalkActivity() {
             <ol className={wide ? "min-h-0 flex-1 overflow-y-auto" : "shrink-0"}>
               {loadingFilter && <li className="p-8 text-center text-[12px] text-faint">Loading…</li>}
               {!shown.length && !loadingFilter && src !== "all" && <li className="p-8 text-center text-[12px] text-faint">{src === "profit" ? "No profitable closed trades" : src === "loss" ? "No losing closed trades" : "Nothing here"} in the last {src === "profit" || src === "loss" ? secLabel(dialSec) : "30 days"}{src === "profit" || src === "loss" ? ". Drag the dial for a longer window." : "."}{effConv ? <> Only this tab is shown — <button onClick={() => setPick("all")} className="text-accent-2 hover:underline">show everything</button>.</> : null}</li>}
-              {!shown.length && src === "all" && <li className="p-8 text-center text-[12px] text-faint">Waiting for activity… Bots, agents, auto trading, Modo and your orders stream here the moment they think, decide or trade.</li>}
+              {!shown.length && src === "all" && <li className="p-8 text-center text-[12px] text-faint">Waiting for activity… Bots, agents, auto trading, Tomo and your orders stream here the moment they think, decide or trade.</li>}
               {shown.map((i) => {
                 const [I, cls] = KIND[i.kind] ?? KIND.state;
                 const row = (

@@ -44,7 +44,7 @@ export function AutoTradingSwitch() {
 
 const DOT: Record<string, string> = { execution: "bg-up", close: "bg-accent-2", decision: "bg-warn", thought: "bg-faint" };
 
-/** Live feed under Auto trading: executions, decisions and Modo's thought process. */
+/** Live feed under Auto trading: executions, decisions and Tomo's thought process. */
 export function AutoActivityFeed() {
   const { data, refresh } = useApi<any>("/api/auto/activity", { refreshMs: 8000 });
   useRealtime((e: any) => { if (e.type === "auto") refresh(); });
@@ -57,7 +57,7 @@ export function AutoActivityFeed() {
         <span className={cx("flex items-center gap-1 normal-case", live ? "text-up" : "")}><span className={cx("size-1.5 rounded-full", live ? "bg-up pulse-dot" : "bg-faint")} />{live ? "live" : "off"}</span>
       </div>
       {events.length === 0
-        ? <p className="px-0.5 text-[10px] leading-snug text-faint">{live ? "Watching the markets…" : "Turn auto trading or Modo Autopilot on to see decisions here."}</p>
+        ? <p className="px-0.5 text-[10px] leading-snug text-faint">{live ? "Watching the markets…" : "Turn auto trading or Tomo Autopilot on to see decisions here."}</p>
         : <ul className="max-h-40 space-y-1 overflow-y-auto pr-0.5">{events.map((e, i) => (
             <li key={i} className="flex gap-1.5 text-[10px] leading-snug">
               <span className={cx("mt-1 size-1.5 shrink-0 rounded-full", DOT[e.kind])} />

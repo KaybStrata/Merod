@@ -10,7 +10,7 @@ import { ScheduleTradeForm } from "@/components/ScheduleTradeForm";
 import { Pencil } from "lucide-react";
 
 /**
- * Skills button for the prompt box. Skills are standing instructions that change how Modo, OpenAI, Claude, bots and
+ * Skills button for the prompt box. Skills are standing instructions that change how Tomo, OpenAI, Claude, bots and
  * agents think, decide and execute (the text guides every AI answer and plan; stop-loss / take-profit / amounts /
  * never-buy / only-trade / max-per-trade / sell-in-profit are enforced by Merod itself). Also lists your schedules.
  */
@@ -48,7 +48,7 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
 
   return (
     <div className="relative" ref={pop.ref}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Skills: standing instructions that change how Modo, OpenAI, Claude, bots and agents think, decide and trade"
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Skills: standing instructions that change how Tomo, OpenAI, Claude, bots and agents think, decide and trade"
         className={cx("flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px]", open ? "border-accent/50 text-accent-2" : "border-line text-muted hover:text-text", compact && "size-9 justify-center rounded-xl border-transparent px-0")}>
         <Wand2 className="size-3.5" />{!compact && <span>Skills</span>}{!compact && activeCount > 0 && <span className="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent-2">{activeCount}</span>}
       </button>
@@ -76,7 +76,7 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
           </div>
           {tab !== "schedules" ? (
             <>
-              <p className="mb-2 text-[11px] text-muted">{tab === "rules" ? "Rules are aimed at something specific: one bot, all bots, prompted trades, or everything (Modo / Merod trading in general). Merod enforces their stop-loss, take-profit, $ per trade, never-buy / only-trade lists and max per trade only on what each rule targets. Type “rule for Dip buyer: stop loss 5%”, “rule for all bots: never buy BONK”, “rule for prompts: max $50 per trade” or “rule: …”." : tab === "points" ? "Points are specific instructions for right now, e.g. “focus on Solana coins with rising volume today” or “no new buys until Friday”. Add “for 2 hours”, “today” or “until Friday” to make one expire. Type “point: …” in the prompt box, or switch Send as → Point." : "Skills shape overall decision making: how Modo, OpenAI and Claude think and plan. Merod enforces their stop-loss, take-profit, $ per trade, never-buy / only-trade lists, max per trade and sell-in-profit on every bot, agent and buy. Type “create a skill: …”, or switch Send as → Skill."}</p>
+              <p className="mb-2 text-[11px] text-muted">{tab === "rules" ? "Rules are aimed at something specific: one bot, all bots, prompted trades, or everything (Tomo / Merod trading in general). Merod enforces their stop-loss, take-profit, $ per trade, never-buy / only-trade lists and max per trade only on what each rule targets. Type “rule for Dip buyer: stop loss 5%”, “rule for all bots: never buy BONK”, “rule for prompts: max $50 per trade” or “rule: …”." : tab === "points" ? "Points are specific instructions for right now, e.g. “focus on Solana coins with rising volume today” or “no new buys until Friday”. Add “for 2 hours”, “today” or “until Friday” to make one expire. Type “point: …” in the prompt box, or switch Send as → Point." : "Skills shape overall decision making: how Tomo, OpenAI and Claude think and plan. Merod enforces their stop-loss, take-profit, $ per trade, never-buy / only-trade lists, max per trade and sell-in-profit on every bot, agent and buy. Type “create a skill: …”, or switch Send as → Skill."}</p>
               <div className="max-h-44 space-y-1 overflow-y-auto">
                 {!data.data && <p className="text-[12px] text-faint">Loading…</p>}
                 {data.data && !skills.length && <p className="text-[12px] text-faint">No {tab} yet.</p>}

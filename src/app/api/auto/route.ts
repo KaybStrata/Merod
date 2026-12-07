@@ -3,7 +3,7 @@ import { requireSuperAdmin } from "@/server/auth";
 import { ok, parse, route } from "@/server/http";
 import { overview, saveSettings, runFor, setModoAutopilot, runModoAutopilotFor } from "@/server/auto/engine";
 
-/** Auto trading (owner only). GET: settings, theoretical + real record, recent trades with Modo's explanations. */
+/** Auto trading (owner only). GET: settings, theoretical + real record, recent trades with Tomo's explanations. */
 export const GET = route(async () => {
   const u = await requireSuperAdmin();
   return ok(await overview(u.id));

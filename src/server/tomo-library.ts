@@ -37,7 +37,7 @@ export async function tomoLibrary(userId: string, opts: { limit?: number } = {})
     if (toAuton) taughtTo.push({ label: "Auton", detail: "uses it as a goal and lesson" });
     if (skill) taughtTo.push({ label: "Skill", detail: skill });
     if (toTomo) taughtTo.push({ label: "Tomo's tips" });
-    if (m.active && m.status !== "error") taughtTo.push({ label: "Every AI", detail: "Modo, ChatGPT, Claude, Auton read it when they answer and trade" });
+    if (m.active && m.status !== "error") taughtTo.push({ label: "Every AI", detail: "Tomo, ChatGPT, Claude, Auton read it when they answer and trade" });
 
     const edits = lessonEdits(rules);
     const syms: string[] = (ap.symbols ?? m.symbols ?? []).slice(0, 8);

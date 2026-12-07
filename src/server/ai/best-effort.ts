@@ -5,7 +5,7 @@ import { readAsset } from "./advice";
 import { statusSnapshot, statusAnswer } from "./status";
 
 /**
- * Modo without any outside AI: when a request doesn't match a command it can run, it still answers from real data
+ * Tomo without any outside AI: when a request doesn't match a command it can run, it still answers from real data
  * instead of saying it's confused or needs another AI:
  *   - every coin/stock named → live price + full-history read (trend, range, highs, suggestion), and any dates asked about;
  *   - anything about bots, agents, trades, portfolio, money → a status answer from your live account;
@@ -16,7 +16,7 @@ const CATALOG = [
   "turn off all bots", "turn on all bots", "buy $100 of BTC", "sell half my ETH", "alert me if BTC drops below 60000", "create a bot that buys SOL dips of 3% and sells at +5%",
   "create 3 agents that trade ETH", "how is my portfolio doing?", "how are my bots doing?", "any suggestions?", "should I buy SOL?", "give me live updates on BTC",
   "what was BTC in March 2021?", "compare NVDA and AMD over 1 year", "create a skill: always use a 5% stop loss", "every day at 9am buy $20 of BTC", "mimic the top 20 crypto traders this week",
-  "open purchase history", "turn Modo on", "max slippage 3%", "pause everything",
+  "open purchase history", "turn Tomo on", "max slippage 3%", "pause everything",
 ];
 const words = (t: string) => new Set(t.toLowerCase().replace(/[^a-z0-9$% ]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !/^(the|and|for|all|my|me|you|can|please|with|this|that|what|how)$/.test(w)));
 

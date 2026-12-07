@@ -32,7 +32,7 @@ test("auto trading tests theoretically first, learns, then trades for real, and 
     assert.equal(t1.mode, "theory");
     assert.equal(t1.order_id, null);
     assert.match(t1.explain_before, /Merod traders \+/);
-    assert.match(t1.explain_before, /Modo \+0\.80/);
+    assert.match(t1.explain_before, /Tomo \+0\.80/);
     assert.match(t1.explain_before, /building the theoretical record first/);
 
     // 2) Price rises past take-profit → graded as a theoretical win with an "after" explanation.

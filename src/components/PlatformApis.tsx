@@ -10,7 +10,7 @@ const GROUPS = [
   { title: "Stock brokers", icon: Building2, cats: ["stock_execution"], why: "Needed for real-money stock trades (paper works without one)." },
   { title: "Crypto exchanges", icon: Bitcoin, cats: ["crypto_exchange"], why: "Trade coins on an exchange account without wallet signing." },
   { title: "On-chain swaps", icon: Link2, cats: ["crypto_execution"], why: "Real-money swaps on Solana, Ethereum, Base and more." },
-  { title: "Market data, wallets & AI", icon: Database, cats: ["market_data", "blockchain_infra", "wallet", "ai"], why: "Fresher prices, stock data, news and AI (OpenAI / Claude) for Modo and Auton." },
+  { title: "Market data, wallets & AI", icon: Database, cats: ["market_data", "blockchain_infra", "wallet", "ai"], why: "Fresher prices, stock data, news and AI (OpenAI / Claude) for Tomo and Auton." },
 ];
 const RANK: Record<string, number> = { production_connected: 6, sandbox_connected: 5, credentials_configured: 4, awaiting_approval: 3, degraded: 2, disabled: 1, not_configured: 0 };
 const LABEL: Record<string, [string, string]> = {

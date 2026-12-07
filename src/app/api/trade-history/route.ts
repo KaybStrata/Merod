@@ -4,7 +4,7 @@ import { q } from "@/server/db";
 
 /**
  * Your filled trades, newest first: ?type=buy (purchase history), sell (sold), profit (sells that made money).
- * Includes every source (manual, prompts, bots, agents, auto trading, Modo, mimic) and both paper and real money.
+ * Includes every source (manual, prompts, bots, agents, auto trading, Tomo, mimic) and both paper and real money.
  */
 export const GET = route(async (req) => {
   const u = await requireUser();

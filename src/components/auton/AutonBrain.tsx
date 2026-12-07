@@ -5,15 +5,15 @@ import { cx, useToast } from "@/components/ui";
 
 type Brain = "modo" | "openai" | "anthropic" | "all";
 const OPTS: [Brain, string, string][] = [
-  ["modo", "Modo", "Auton decides with its own rules (no key needed)"],
+  ["modo", "Tomo", "Auton decides with its own rules (no key needed)"],
   ["openai", "ChatGPT", "ChatGPT reviews Auton's candidates each cycle and picks what to open (your OpenAI key)"],
   ["anthropic", "Claude", "Claude reviews Auton's candidates each cycle and picks what to open (your Claude key)"],
-  ["all", "All", "Modo, ChatGPT and Claude each vote on every setup; the most-voted open first"],
+  ["all", "All", "Tomo, ChatGPT and Claude each vote on every setup; the most-voted open first"],
 ];
 let cache: Brain | null = null;
 const subs = new Set<(b: Brain) => void>();
 
-/** Who Auton works with: Modo, ChatGPT, Claude or all three. Shared state so every picker agrees. */
+/** Who Auton works with: Tomo, ChatGPT, Claude or all three. Shared state so every picker agrees. */
 export function AutonBrainPicker({ className, label = "with" }: { className?: string; label?: string }) {
   const toast = useToast();
   const [brain, setBrain] = useState<Brain | null>(cache);

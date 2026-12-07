@@ -12,7 +12,7 @@ const money = (n: number) => `$${Math.abs(n).toLocaleString("en-US", { maximumFr
 const ask = (t: string) => window.dispatchEvent(new CustomEvent("merod-prompt", { detail: t }));
 const openModo = () => { try { localStorage.setItem("merod-rail-tab", "modo"); } catch {} window.dispatchEvent(new Event("merod-rail-tab")); };
 
-/** Mimic trading side panel: Modo access, data-driven suggestions, suggested prompts and wallet/mimic agents. */
+/** Mimic trading side panel: Tomo access, data-driven suggestions, suggested prompts and wallet/mimic agents. */
 export function MimicAssistant() {
   const dir = useApi<any>("/api/traders", { refreshMs: 60000 });
   const ag = useApi<any>("/api/agents", { refreshMs: 30000 });
@@ -53,20 +53,20 @@ export function MimicAssistant() {
   return (
     <aside className="space-y-4">
       <section className="surface rounded-2xl p-4">
-        <header className="mb-2 flex items-center justify-between"><h3 className="flex items-center gap-2 text-[15px] font-semibold"><Sparkles className="size-4 text-accent-2" /> Modo</h3><button onClick={openModo} className="text-[11px] text-muted hover:text-text">Open Modo panel →</button></header>
-        <p className="text-[12px] text-muted">Ask about any wallet or trader, or tell Modo who to mimic.</p>
+        <header className="mb-2 flex items-center justify-between"><h3 className="flex items-center gap-2 text-[15px] font-semibold"><Sparkles className="size-4 text-accent-2" /> Tomo</h3><button onClick={openModo} className="text-[11px] text-muted hover:text-text">Open Tomo panel →</button></header>
+        <p className="text-[12px] text-muted">Ask about any wallet or trader, or tell Tomo who to mimic.</p>
         <div className="mt-2 flex gap-2"><input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) { ask(text); setText(""); } }} placeholder="e.g. mimic the top gainer wallet" className="h-10 flex-1 rounded-xl border border-line bg-panel-2/60 px-3 text-sm outline-none focus:border-accent/60" />
-          <button onClick={() => { if (text.trim()) { ask(text); setText(""); } }} className="flex size-10 items-center justify-center rounded-xl bg-grad" aria-label="Ask Modo"><Send className="size-4" /></button></div>
+          <button onClick={() => { if (text.trim()) { ask(text); setText(""); } }} className="flex size-10 items-center justify-center rounded-xl bg-grad" aria-label="Ask Tomo"><Send className="size-4" /></button></div>
         <div className="mt-3 text-[11px] uppercase tracking-wide text-faint">Suggested prompts</div>
         <div className="mt-1.5 flex flex-col gap-1.5">{prompts.map((p) => <button key={p} onClick={() => ask(p)} className="rounded-xl border border-line-2 px-3 py-2 text-left text-[12px] text-muted hover:border-accent/40 hover:text-text">{p}</button>)}</div>
       </section>
 
       <section className="surface rounded-2xl p-4">
-        <h3 className="mb-2 flex items-center gap-2 text-[15px] font-semibold"><Lightbulb className="size-4 text-accent-2" /> Modo suggestions</h3>
+        <h3 className="mb-2 flex items-center gap-2 text-[15px] font-semibold"><Lightbulb className="size-4 text-accent-2" /> Tomo suggestions</h3>
         <ul className="space-y-2.5 text-[12.5px]">
           {top && <li className="rounded-xl border border-line bg-bg-2/50 p-2.5"><div className="flex items-center gap-1.5 font-medium"><Trophy className="size-3.5 text-accent-2" /> #1 {top.kind === "pnl" ? "gainer" : "net-flow"} wallet {short(top.address)}</div>
             <div className="mt-0.5 text-[11.5px] text-muted">{`+${money(top.value ?? 0)} ${top.kind === "pnl" ? "PnL" : "net flow"} (${top.window ?? "today"})`} over {top.trades?.toLocaleString() ?? "?"} trades. High trade counts often mean bots: mimic with a small cap.</div>
-            <div className="mt-1.5 flex gap-2">{d?.canMimic && !top.mimic && <button disabled={busy === top.address} onClick={() => mimic("wallets", top.address)} className="rounded-lg bg-grad px-2.5 py-1 text-[11px] font-semibold">Mimic</button>}{top.mimic && <span className="text-[11px] text-up">Mimicking ✓</span>}<button onClick={() => ask(`Analyze wallet ${top.address}: what does it trade and how risky is it?`)} className="rounded-lg border border-line-2 px-2.5 py-1 text-[11px]">Ask Modo</button></div></li>}
+            <div className="mt-1.5 flex gap-2">{d?.canMimic && !top.mimic && <button disabled={busy === top.address} onClick={() => mimic("wallets", top.address)} className="rounded-lg bg-grad px-2.5 py-1 text-[11px] font-semibold">Mimic</button>}{top.mimic && <span className="text-[11px] text-up">Mimicking ✓</span>}<button onClick={() => ask(`Analyze wallet ${top.address}: what does it trade and how risky is it?`)} className="rounded-lg border border-line-2 px-2.5 py-1 text-[11px]">Ask Tomo</button></div></li>}
           {active && active.address !== top?.address && <li className="rounded-xl border border-line bg-bg-2/50 p-2.5"><div className="font-medium">Most active wallet {short(active.address)}</div><div className="mt-0.5 text-[11.5px] text-muted">{active.trades?.toLocaleString()} trades in 24h on {[...new Set(active.tokens ?? [])].join(", ") || "Solana"}. Very active wallets can drain a mimic budget fast: set a low daily cap.</div></li>}
           {bestTrader && <li className="rounded-xl border border-line bg-bg-2/50 p-2.5"><div className="flex items-center gap-1.5 font-medium"><Users className="size-3.5" /> @{bestTrader.handle} wins {bestTrader.winRate.toFixed(0)}%</div><div className="mt-0.5 text-[11.5px] text-muted">{bestTrader.trades} trades in 30 days on Merod{bestTrader.live ? " (includes real money)" : " (paper)"}.</div>
             {d?.canMimic && !bestTrader.mimic && <button disabled={busy === bestTrader.handle} onClick={() => mimic("merod", bestTrader.handle)} className="mt-1.5 rounded-lg bg-grad px-2.5 py-1 text-[11px] font-semibold">Mimic</button>}</li>}

@@ -13,7 +13,7 @@ const LABEL: Record<string, string> = { news: "News", crowd: "Trader flow", mome
 const pctTxt = (x: number | null) => (x == null ? "pending" : `${x >= 0 ? "+" : ""}${(Number(x) * 100).toFixed(1)}%`);
 
 /**
- * Modo: trading ideas from news, other traders' flow, momentum and your own trades — with its live thought process.
+ * Tomo: trading ideas from news, other traders' flow, momentum and your own trades — with its live thought process.
  * Thinks when opened and every 2 minutes while visible. Ideas are suggestions; "Preview" goes through the normal checks.
  */
 export function ModoPanel({ active }: { active: boolean }) {
@@ -53,7 +53,7 @@ export function ModoPanel({ active }: { active: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted"><Sparkles className="size-3.5 text-accent-2" /> Modo</h3>
+        <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted"><Sparkles className="size-3.5 text-accent-2" /> Tomo</h3>
         <button onClick={run} disabled={thinking} className="flex items-center gap-1 text-[11px] text-accent-2 disabled:opacity-50">
           {thinking ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}{thinking ? "Thinking…" : "Think again"}
         </button>
@@ -66,7 +66,7 @@ export function ModoPanel({ active }: { active: boolean }) {
           <span className={cx("flex items-center gap-1 normal-case", thinking ? "text-up" : "")}><span className={cx("size-1.5 rounded-full", thinking ? "bg-up pulse-dot" : "bg-faint")} />{thinking ? "live" : lastRun ? `updated ${ago(lastRun)}` : "idle"}</span>
         </div>
         <div ref={listRef} className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-          {steps.length === 0 && !thinking && <p className="text-[11px] text-faint">Press Think again to watch Modo work through the latest news and trades.</p>}
+          {steps.length === 0 && !thinking && <p className="text-[11px] text-faint">Press Think again to watch Tomo work through the latest news and trades.</p>}
           {steps.map((s, i) => {
             const Icon = STEP_ICON[s.kind] ?? Brain;
             return (
@@ -105,7 +105,7 @@ export function ModoPanel({ active }: { active: boolean }) {
       {/* Ideas */}
       <section>
         <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-faint">Trade ideas</h4>
-        {ideas.length === 0 ? <p className="text-[11px] text-faint">No ideas yet. Modo only suggests a trade when several signals agree.</p> : (
+        {ideas.length === 0 ? <p className="text-[11px] text-faint">No ideas yet. Tomo only suggests a trade when several signals agree.</p> : (
           <ul className="space-y-1.5">
             {ideas.slice(0, 6).map((i) => {
               const r = i.ret_24h ?? i.ret_1h;
@@ -135,9 +135,9 @@ export function ModoPanel({ active }: { active: boolean }) {
         )}
       </section>
 
-      {/* What Modo learned */}
+      {/* What Tomo learned */}
       <section className="rounded-xl border border-line bg-panel p-2.5">
-        <h4 className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-faint"><Brain className="size-3" /> What Modo learned</h4>
+        <h4 className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-faint"><Brain className="size-3" /> What Tomo learned</h4>
         <p className="text-[11px] text-muted">{graded ? <>Graded {graded} idea{graded > 1 ? "s" : ""}; right {Math.round((st.stats.winRate ?? 0) * 100)}% of the time.</> : "Ideas are graded 1 hour and 24 hours after they're made. Results show up here."}</p>
         {st?.stats?.hitRates && Object.keys(st.stats.hitRates).length > 0 && (
           <div className="mt-1.5 grid grid-cols-2 gap-1 text-[10px]">
@@ -148,12 +148,12 @@ export function ModoPanel({ active }: { active: boolean }) {
         )}
         {(st?.notes ?? []).slice(0, 4).map((n: any, i: number) => <p key={i} className="mt-1.5 text-[10px] leading-snug text-muted">• {n.text} <span className="text-faint">{ago(n.at)}</span></p>)}
       </section>
-      <p className="text-[9px] leading-snug text-faint">Modo's ideas are suggestions, not financial advice, and can be wrong. Nothing is traded unless you confirm it.</p>
+      <p className="text-[9px] leading-snug text-faint">Tomo's ideas are suggestions, not financial advice, and can be wrong. Nothing is traded unless you confirm it.</p>
     </div>
   );
 }
 
-/** Owner only: the auto-trading switch and Modo's before / during / after explanation of each auto trade. */
+/** Owner only: the auto-trading switch and Tomo's before / during / after explanation of each auto trade. */
 function AutoTradesSection({ active }: { active: boolean }) {
   const { data, refresh } = useApi<any>(active ? "/api/auto" : null, { refreshMs: 15_000 });
   const [busy, setBusy] = useState(false);

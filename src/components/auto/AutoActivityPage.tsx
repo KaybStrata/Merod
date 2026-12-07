@@ -21,10 +21,10 @@ const time = (t: string) => {
   return today ? hms : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${hms.slice(0, 5)}`;
 };
 
-/** Full-page live feed of auto trading (origin=auto) or Modo (origin=modo): thoughts, decisions, executions and closes. */
+/** Full-page live feed of auto trading (origin=auto) or Tomo (origin=modo): thoughts, decisions, executions and closes. */
 export function AutoActivityPage({ origin }: { origin: "auto" | "modo" }) {
   const modo = origin === "modo";
-  usePageTitle({ section: "Automate · Auto trading", title: modo ? "Modo activity" : "Auto trade activity", accent: "activity" });
+  usePageTitle({ section: "Automate · Auto trading", title: modo ? "Tomo activity" : "Auto trade activity", accent: "activity" });
   const [paused, setPaused] = useState(false);
   const { data, refresh, error } = useApi<any>(`/api/auto/activity?origin=${origin}&full=1`, { refreshMs: paused ? 0 : 5000 });
   useRealtime((e: any) => { if (!paused && (e.type === "auto" || e.type === "modo")) refresh(); });
@@ -59,8 +59,8 @@ export function AutoActivityPage({ origin }: { origin: "auto" | "modo" }) {
             {error && <p className="p-8 text-center text-sm text-muted">{String((error as any)?.message ?? error)}</p>}
             {!error && !shown.length && (
               <p className="p-10 text-center text-sm text-muted">
-                {events.length ? "Nothing matches these filters." : live ? (modo ? "Modo is watching the markets. Its thoughts and trades stream here." : "Auto trading is on and watching the markets. Decisions stream here.")
-                  : <>{modo ? "Modo Autopilot is off." : "Auto trading is off."} Turn it on in <Link href="/auto" className="text-accent-2 underline">Auto trading</Link> and every thought, decision and trade streams here live.</>}
+                {events.length ? "Nothing matches these filters." : live ? (modo ? "Tomo is watching the markets. Its thoughts and trades stream here." : "Auto trading is on and watching the markets. Decisions stream here.")
+                  : <>{modo ? "Tomo Autopilot is off." : "Auto trading is off."} Turn it on in <Link href="/auto" className="text-accent-2 underline">Auto trading</Link> and every thought, decision and trade streams here live.</>}
               </p>
             )}
             <ol>
@@ -84,7 +84,7 @@ export function AutoActivityPage({ origin }: { origin: "auto" | "modo" }) {
         <aside className="space-y-3">
           <div className="surface rounded-2xl p-4">
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2 text-[13px] font-semibold">{modo ? <Sparkles className="size-4 text-accent-2" /> : <Cpu className="size-4 text-accent-2" />}{modo ? "Modo Autopilot" : "Auto trading"}</span>
+              <span className="flex items-center gap-2 text-[13px] font-semibold">{modo ? <Sparkles className="size-4 text-accent-2" /> : <Cpu className="size-4 text-accent-2" />}{modo ? "Tomo Autopilot" : "Auto trading"}</span>
               <span className={cx("flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold", paused ? "border-warn/40 text-warn" : live ? "border-up/40 text-up" : "border-line text-faint")}>
                 <span className={cx("size-1.5 rounded-full", paused ? "bg-warn" : live ? "bg-up pulse-dot" : "bg-faint")} />{paused ? "PAUSED" : live ? "LIVE" : "OFF"}
               </span>
@@ -97,11 +97,11 @@ export function AutoActivityPage({ origin }: { origin: "auto" | "modo" }) {
               ))}
             </div>
             {s?.avgReturn != null && <p className={cx("mt-2 text-[12px]", s.avgReturn >= 0 ? "text-up" : "text-down")}>Average closed return {s.avgReturn >= 0 ? "+" : ""}{Number(s.avgReturn).toFixed(2)}%</p>}
-            <Link href="/auto" className="mt-3 flex h-8 items-center justify-center rounded-lg bg-grad text-[12.5px] font-semibold text-bg">{modo ? "Modo settings" : "Auto trading settings"}</Link>
+            <Link href="/auto" className="mt-3 flex h-8 items-center justify-center rounded-lg bg-grad text-[12.5px] font-semibold text-bg">{modo ? "Tomo settings" : "Auto trading settings"}</Link>
           </div>
           <div className="surface rounded-2xl p-4 text-[12px] text-muted">
             <div className="mb-1 font-semibold text-text">Also see</div>
-            <Link href={modo ? "/auto/activity" : "/modo/activity"} className="block py-0.5 text-accent-2 hover:underline">{modo ? "Auto trade activity →" : "Modo activity →"}</Link>
+            <Link href={modo ? "/auto/activity" : "/modo/activity"} className="block py-0.5 text-accent-2 hover:underline">{modo ? "Auto trade activity →" : "Tomo activity →"}</Link>
             <Link href="/live" className="block py-0.5 text-accent-2 hover:underline">Everything (Activity) →</Link>
             <p className="mt-2 text-[11px] text-faint">Updates every 5 seconds and instantly on live events. Decision summaries only, never private model chain-of-thought.</p>
           </div>

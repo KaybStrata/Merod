@@ -10,7 +10,7 @@ import { cx } from "@/components/ui";
 type AI = "merod" | "openai" | "anthropic" | "auton" | "all";
 
 /**
- * The full Merod prompt box inside Jump in: every AI (Modo, OpenAI, Claude, Auton, All), Paper/Real switch, Send as,
+ * The full Merod prompt box inside Jump in: every AI (Tomo, OpenAI, Claude, Auton, All), Paper/Real switch, Send as,
  * Skills, Learn, Suggestions and attachments. Replies (and their plan cards) show right above it.
  */
 /** Also used elsewhere (e.g. Mimic) with its own title, examples and suggestions: it answers anything either way. */

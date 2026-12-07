@@ -11,7 +11,7 @@ import { usePageTitle, useRealtime } from "@/components/shell/context";
 import { cx } from "@/components/ui";
 
 type Item = { id: string; at: string; source: string; kind: string; actor: string; title: string; body?: string; link?: string; side?: string; pnl?: number; coin?: FeedCoin; eventId?: number };
-const SOURCES: [string, string, any][] = [["all", "Everything", Activity], ["agent", "Agents", Sparkles], ["bot", "Bots", Bot], ["auto", "Auto trading", Cpu], ["modo", "Modo", Brain], ["order", "Orders", ArrowLeftRight], ["copy", "Mimic & copy", Repeat], ["update", "Updates & Advisor", RefreshCw], ["merod", "Merod", Landmark]];
+const SOURCES: [string, string, any][] = [["all", "Everything", Activity], ["agent", "Agents", Sparkles], ["bot", "Bots", Bot], ["auto", "Auto trading", Cpu], ["modo", "Tomo", Brain], ["order", "Orders", ArrowLeftRight], ["copy", "Mimic & copy", Repeat], ["update", "Updates & Advisor", RefreshCw], ["merod", "Merod", Landmark]];
 const KINDS: [string, string, any, string][] = [
   ["thought", "Thoughts", Brain, "text-[#c9b6ff] bg-[rgba(185,163,240,.14)]"],
   ["analysis", "Analysis", BarChart3, "text-up bg-up-soft"],

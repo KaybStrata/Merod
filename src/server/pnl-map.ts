@@ -8,7 +8,7 @@ import { one, q } from "./db";
  * coins whose price is stuck (value unknown), so nothing is left out.
  */
 const FRAMES: [string, number | null][] = [["1m", 60], ["15m", 900], ["30m", 1800], ["1h", 3600], ["6h", 21_600], ["24h", 86_400], ["7d", 604_800], ["30d", 2_592_000], ["All", null]];
-const LABEL: Record<string, string> = { all: "All trades", bot: "Bots", agent: "AI bots", auton: "Auton", prompt: "Prompts", auto: "Auto trading", modo: "Modo", copy: "Mimic", signal: "Signals", shortcut: "Shortcuts", manual: "You (manual)", conditional: "Conditional orders", system: "Merod" };
+const LABEL: Record<string, string> = { all: "All trades", bot: "Bots", agent: "AI bots", auton: "Auton", prompt: "Prompts", auto: "Auto trading", modo: "Tomo", copy: "Mimic", signal: "Signals", shortcut: "Shortcuts", manual: "You (manual)", conditional: "Conditional orders", system: "Merod" };
 const ORDER = ["all", "bot", "agent", "auton", "prompt", "auto", "modo", "copy", "signal", "shortcut", "manual", "conditional", "system"];
 const r2 = (n: unknown) => Math.round(Number(n ?? 0) * 100) / 100;
 

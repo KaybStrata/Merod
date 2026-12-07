@@ -16,7 +16,7 @@ const RANGES: [string, number | null, string, string][] = [
   ["1H", 3600, "previous hour", "this hour"], ["24H", 86_400, "previous 24h", "last 24h"], ["7D", 7 * 86_400, "previous 7 days", "this week"],
   ["30D", 30 * 86_400, "previous 30 days", "this month"], ["All", null, "", "all time"],
 ];
-export const SCOPE_TITLE: Record<PnlScope, string> = { trades: "All trades", bot: "Bots", auto: "Auto trading", modo: "Modo", copy: "Mimic", auton: "Auton", prompt: "Prompts", manual: "Your orders", options: "Options", stocks_crypto: "Coins & stocks", switches: "Auto switches", jumpin: "Jump in (real money)" };
+export const SCOPE_TITLE: Record<PnlScope, string> = { trades: "All trades", bot: "Bots", auto: "Auto trading", modo: "Tomo", copy: "Mimic", auton: "Auton", prompt: "Prompts", manual: "Your orders", options: "Options", stocks_crypto: "Coins & stocks", switches: "Auto switches", jumpin: "Jump in (real money)" };
 
 /** Shared "Profit line" toggle (remembered): a neon green line on top of the graph with profit from closed trades only. */
 export function useProfitOnly(): [boolean, (v: boolean) => void] {
@@ -33,7 +33,7 @@ export function ProfitToggle({ on, onChange }: { on: boolean; onChange: (v: bool
 }
 
 /**
- * One group's own P&L graph (all trades, bots, auto, Modo, Mimic, Auton…), optionally only what one Talk tab started.
+ * One group's own P&L graph (all trades, bots, auto, Tomo, Mimic, Auton…), optionally only what one Talk tab started.
  * Pick a range; it's compared with the period before. "Profit" shows closed-trade profit only.
  */
 export function ScopePnlCard({ scope, conv, refId, title, className }: { scope: PnlScope; conv?: string | null; refId?: string; title?: string; className?: string }) {
