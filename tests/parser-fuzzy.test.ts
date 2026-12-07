@@ -71,3 +71,10 @@ test("a bot that buys and sells is a loop bot (not a sell-only order), with or w
   assert.equal(parsePrompt("make a bot that buys $1000 of MEME and sells at a 2% gain").kind, "swing_loop");
   assert.equal(parsePrompt("sell half my MEME when it reaches a 20% gain").kind, "conditional_trade");
 });
+
+test("“purchase the top 10 Solana meme coins at 100$ each … +.02% loop” is a 10-coin loop at $100 each and +0.02% (not a $100 SOL buy)", () => {
+  const i: any = parsePrompt("purchase the top 10 Solana meme coins at 100$ each buy now → +.02% loop");
+  assert.equal(i.kind, "swing_loop");
+  assert.equal(i.swing.take_profit_pct, 0.02);
+  assert.deepEqual([i.swing.scope?.top, i.swing.scope?.venue, i.swing.scope?.meme, i.trades[0].amount, i.trades[0].symbol], [10, "solana", true, 100, null]);
+});

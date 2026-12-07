@@ -145,6 +145,7 @@ export function CopyBotsPanel({ compact = false, variant = "mimic" }: { compact?
     <div className="space-y-4">
       <Card title={<span className="flex items-center gap-2">{variant === "copy" ? "Copy bots" : "Mimic bots"} <Badge tone="accent">{follows.filter((f) => f.status === "active").length} running</Badge></span>} icon={<Copy className="size-4 text-accent-2" />}
         action={<Button size="sm" variant="primary" onClick={() => setCreating(true)}><Copy className="size-3.5" /> New {noun} bot</Button>}>
+        {data && <HeliusFixBanner follows={follows} />}
         {!data ? <div className="text-xs text-muted">Loading…</div> : follows.length === 0 ? (
           <Empty icon={<Copy className="size-6" />} title={`No ${noun} bots yet`}>{variant === "copy" ? "Copy a trader or public Solana wallet: on each of their buys, a fixed dollar amount you choose is bought for you, and their sells are mirrored." : <>Mimic a trader or public Solana wallet: every trade they make is repeated at the same size (within your daily limit), sells included. Tip: type “mimic the top ROI earner for Solana meme coins this week” in the prompt box.</>}</Empty>
         ) : (
@@ -184,7 +185,7 @@ export function CopyBotsPanel({ compact = false, variant = "mimic" }: { compact?
           {events.length === 0 ? <div className="text-xs text-muted">Trades will appear here as soon as the people you copy make them.</div> : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
-                <thead className="text-left text-[11px] text-faint"><tr><th className="py-1.5 pr-2 font-medium">When</th><th className="pr-2 font-medium">Copied from</th><th className="pr-2 font-medium">Their trade</th><th className="pr-2 font-medium">Where</th><th className="pr-2 font-medium">Your copy</th><th className="font-medium">Result</th></tr></thead>
+                <thead className="text-left text-[11px] text-faint"><tr><th className="py-1.5 pr-2 font-medium">When</th><th className="pr-2 font-medium">Copied from</th><th className="pr-2 font-medium">Their trade</th><th className="pr-2 font-medium">Where</th><th className="pr-2 font-medium">Your copy</th><th className="pr-2 font-medium" title="The price your copy was filled at (sells: the price you sold at)">Price (bought / sold)</th><th className="pr-2 font-medium" title="Profit or loss on your copied sale, after fees (sold trades only)">Profit</th><th className="font-medium">Result</th></tr></thead>
                 <tbody className="divide-y divide-line/60">
                   {events.map((e) => (
                     <tr key={e.id}>
@@ -193,6 +194,8 @@ export function CopyBotsPanel({ compact = false, variant = "mimic" }: { compact?
                       <td className="pr-2"><span className={e.side === "buy" ? "text-up" : "text-down"}>{e.side.toUpperCase()}</span> {e.symbol ?? "?"} <span className="text-faint">{e.leader_qty ? qty(e.leader_qty) : ""}{e.leader_price ? ` @ ${price(e.leader_price)}` : ""}</span></td>
                       <td className="pr-2 text-muted">{e.venue}</td>
                       <td className="pr-2">{e.copy_notional ? usd(e.copy_notional) : e.side === "sell" ? "matching share" : "—"}</td>
+                      <td className="num pr-2">{Number(e.your_price) > 0 && Number(e.your_qty) > 0 ? <span className={e.side === "sell" ? "text-down" : "text-up"}>{e.side === "sell" ? "sold" : "bought"} @ {price(e.your_price)}</span> : <span className="text-faint">—</span>}</td>
+                      <td className="num pr-2">{e.side === "sell" && Number(e.your_qty) > 0 ? <span className={Number(e.your_pnl) > 0 ? "text-up" : Number(e.your_pnl) < 0 ? "text-down" : "text-muted"}>{Number(e.your_pnl) >= 0 ? "+" : "−"}{usd(Math.abs(Number(e.your_pnl ?? 0)))}</span> : <span className="text-faint">—</span>}</td>
                       <td>{e.status === "copied" ? <span className="flex items-center gap-1 text-up"><CheckCircle2 className="size-3.5" /> Copied</span>
                         : e.status === "pending_approval" ? <Link href="/portfolio?tab=orders" className="flex items-center gap-1 text-warn"><Clock className="size-3.5" /> Needs approval</Link>
                         : e.status === "watched" ? <span className="text-muted">Followed (not traded)</span>
@@ -278,6 +281,25 @@ function MimicErrorFix({ error }: { error: string }) {
           <a href="/admin/integrations" className="font-semibold text-accent-2 underline-offset-2 hover:underline">Paste the new key in Admin → Integrations →</a>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Shown when Helius (how Merod reads each wallet's trades) is out of requests: every link needed to fix it. */
+export function HeliusFixBanner({ follows }: { follows: any[] }) {
+  const hit = follows.filter((f) => f.status === "active" && /helius/i.test(String(f.last_error ?? "")));
+  if (!hit.length) return null;
+  const limit = hit.some((f) => /429|max usage|limit|credits/i.test(String(f.last_error)));
+  return (
+    <div className="mb-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-[12px]">
+      <div className="font-semibold text-warn">⚠ {hit.length} mimic{hit.length === 1 ? "" : "s"} can't read their wallet{hit.length === 1 ? "" : "s"}: {limit ? "Helius is out of requests (HTTP 429: max usage reached)" : "Helius isn't answering"}</div>
+      <p className="mt-1 text-muted">Helius is the service Merod uses to see each Solana wallet's trades. Until it works again, nothing new gets copied. To fix it:</p>
+      <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-muted">
+        <li><a href="https://dashboard.helius.dev/" target="_blank" rel="noreferrer" className="font-semibold text-accent-2 hover:underline">Open your Helius dashboard ↗</a> and check your plan&apos;s credits.</li>
+        <li>{limit ? "Out of credits: " : ""}<a href="https://www.helius.dev/pricing" target="_blank" rel="noreferrer" className="font-semibold text-accent-2 hover:underline">upgrade the plan ↗</a>, or wait for the monthly reset, or create a new API key in the dashboard (<a href="https://dashboard.helius.dev/api-keys" target="_blank" rel="noreferrer" className="text-accent-2 hover:underline">API keys ↗</a>).</li>
+        <li><a href="/admin/integrations" className="font-semibold text-accent-2 hover:underline">Paste the key in Admin → Integrations → Helius</a>, then press Test. Mimics pick it up within a minute.</li>
+      </ol>
+      <p className="mt-1 text-[11px] text-faint">Fewer wallets use fewer credits: pausing mimics you don&apos;t need makes the plan last longer.</p>
     </div>
   );
 }

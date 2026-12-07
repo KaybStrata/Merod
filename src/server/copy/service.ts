@@ -105,7 +105,9 @@ export async function listFollows(followerId: string) {
        FROM copy_follows f LEFT JOIN user_profiles p ON p.user_id=f.leader_user_id LEFT JOIN trading_accounts t ON t.id=f.account_id
       WHERE f.follower_id=$1 ORDER BY f.created_at DESC`, [followerId]);
   const events = await q(
-    `SELECT e.*, f.label FROM copy_trade_events e JOIN copy_follows f ON f.id=e.follow_id WHERE f.follower_id=$1 ORDER BY e.created_at DESC LIMIT 60`, [followerId]);
+    `SELECT e.*, f.label, o.avg_fill_price AS your_price, o.filled_quantity AS your_qty, o.realized_pnl AS your_pnl, o.status AS order_status
+       FROM copy_trade_events e JOIN copy_follows f ON f.id=e.follow_id LEFT JOIN orders o ON o.id=e.follower_order_id
+      WHERE f.follower_id=$1 ORDER BY e.created_at DESC LIMIT 60`, [followerId]);
   const leaders = await q(
     `SELECT p.handle, p.display_name, p.avatar_color,
             (SELECT COALESCE(sum(o.realized_pnl),0) FROM orders o WHERE o.user_id=p.user_id AND o.status='filled' AND o.updated_at > now() - interval '30 days') AS pnl_30d,

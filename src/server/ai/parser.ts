@@ -195,7 +195,7 @@ export function parsePrompt(raw: string): Instruction {
   // Swing loop: "buy at 3% dip and sell at 5% increase, rinse and repeat"
   const dip = t.match(/(\d+(?:\.\d+)?)\s*%\s*(dip|drop|decline|pullback|down)|(dip|drop|falls?|declines?|down)\s*(of|by)?\s*(\d+(?:\.\d+)?)\s*%/);
   // "sell at 5% profit", "5% gain", and also "sell on a 1% loop", "1% loop", "sell at 2%", "take profit 3%".
-  const rise = t.match(/(\d+(?:\.\d+)?)\s*%\s*(increase|gain|rise|up|profit|pump|loop|target)|(increase|gain|rise|rises|up|profit)\s*(of|by)?\s*(\d+(?:\.\d+)?)\s*%/)
+  const rise = t.match(/((?:\d+)?\.?\d+)\s*%\s*(increase|gain|rise|up|profit|pump|loop|target)|(increase|gain|rise|rises|up|profit)\s*(of|by)?\s*((?:\d+)?\.?\d+)\s*%/)
     ?? (() => { const m = t.match(/\b(?:sell|exit|close)s?\s+(?:on|at|for|when (?:it(?:'s| is)? )?up)\s+(?:a\s+|an\s+)?\+?(\d+(?:\.\d+)?)\s*%|\btake[- ]?profit\s*(?:of|at)?\s*(\d+(?:\.\d+)?)\s*%/); return m ? Object.assign([m[0], m[1] ?? m[2]], { index: m.index }) as RegExpMatchArray : null; })();
   // "buys/buying", "sells/selling" count too; "make a bot … 6% dip … 3% profit" is a loop even without the word "sell".
   const isBot = /\b(bot|bots|agent|agents|strateg(y|ies))\b/.test(t);
@@ -207,7 +207,8 @@ export function parsePrompt(raw: string): Instruction {
   // A buy-now loop needs no dip: "buy $10 each and sell at 2% profit, rinse and repeat".
   // A bot that buys and sells is a loop bot even without "repeat" or a dip number ("make a bot that buys MEME and sells at 2% gain").
   const dipWord = /\b(buy(s|ing)? (the |a |on (a |the )?)?dips?|dip buy(er|ing)?|dips?)\b/.test(t);
-  if ((dip || (ranked && coinWords) || repeatWords || isBot) && rise && /\bbuy(s|ing|er)?\b/.test(t) && (/\bsell(s|ing)?\b/.test(t) || (isBot && /\b(profit|gain|increase|up)\b/.test(t)))) {
+  const buyWord = /\b(buy(s|ing|er)?|purchas(e|es|ing))\b/.test(t);
+  if ((dip || (ranked && coinWords) || repeatWords || isBot) && rise && buyWord && (/\bsell(s|ing)?\b/.test(t) || /\bloop\b/.test(t) || (isBot && /\b(profit|gain|increase|up)\b/.test(t)))) {
     // "buy the dip" with no number: wait for a 3% dip.
     const dipPct = dip ? num(dip[1] ?? dip[5]) : dipWord ? 3 : 0, tpPct = num(rise[1] ?? rise[5]);
     const repeat = isBot || repeatWords;

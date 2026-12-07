@@ -200,6 +200,12 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       [userId, convId, message, card ? JSON.stringify(card) : null, status]);
     return { conversationId: convId!, message: row, userMessageId: um!.id, fallbackReason: null, provider: "merod", model: "deterministic" };
   };
+  // Mimic in Talk: "how are my mimics doing", "pause mimic 9936", "set mimic budget to $100".
+  if (!input.part) {
+    const { mimicTalk } = await import("../copy/talk");
+    const m = await mimicTalk(userId, text).catch((e: any) => `Couldn't read your mimics: ${e.message}`);
+    if (m) return early(m, null, "info", null);
+  }
   // Links (pasted, typed or dropped): learn from them, then train / copy / execute as the words around them ask.
   if (!input.part) {
     const { hasLink, linkCommand } = await import("../link-learn");
