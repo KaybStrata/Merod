@@ -162,25 +162,7 @@ async function runTop20(userId: string, s: any, acct: any, place: any, notes: st
     await q("UPDATE allsee_settings SET top20_basket=$2, top20_refreshed_at=now() WHERE user_id=$1", [userId, JSON.stringify(basket)]);
     notes.push(`Top 20 refreshed: ${basket.filter((b) => b.group === "meme").map((b) => b.symbol).join(", ") || "no meme coins"} | ${basket.filter((b) => b.group === "stock").map((b) => b.symbol).join(", ") || "no stocks"}`);
   }
-  const tpPct = Number(s.top20_tp_pct), usd = Number(s.top20_usd);
-  const open = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' AND t.kind='top20'", [userId]);
-  // Sell every open lot at +Y% (also coins that left the list: they finish their last cycle).
-  for (const t of open) {
-    const px = Number(t.last_price), entry = Number(t.entry_px);
-    if (!(px > 0 && entry > 0) || ((px - entry) / entry) * 100 < tpPct) continue;
-    const tAcct = (await one<any>("SELECT account_id FROM orders WHERE id=$1", [t.buy_order_id]))?.account_id ?? acct.id;
-    const pos = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2", [tAcct, t.asset_id]);
-    const qty = Math.min(Number(t.qty ?? 0), Number(pos?.quantity ?? 0));
-    if (!(qty > 0)) { await q("UPDATE allsee_trades SET status='closed', closed_at=now(), close_reason='Already sold elsewhere', pnl=0, pnl_pct=0 WHERE id=$1", [t.id]); continue; }
-    if (await sellWorking(t.id)) continue;
-    const { order } = await place({ asset: { assetId: t.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: tAcct } as any, ctx(String(t.id), await sellKey(t.id)));
-    if (["filled", "partially_filled"].includes(order.status)) {
-      const pnl = Number(order.realized_pnl ?? 0), exit = Number(order.avg_fill_price);
-      await q("UPDATE allsee_trades SET status='closed', sell_order_id=$2, exit_px=$3, pnl=$4, pnl_pct=$5, closed_at=now(), close_reason=$6 WHERE id=$1",
-        [t.id, order.id, exit, pnl, ((exit - entry) / entry) * 100, `Top 20 loop: sold at +${(((exit - entry) / entry) * 100).toFixed(3)}%`]);
-      notes.push(`Top 20: sold ${t.symbol} ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`);
-    }
-  }
+  const usd = Number(s.top20_usd);
   // Buy every coin on the list that has no open lot (the loop: after each sale it buys again).
   const holding = new Set((await q<any>("SELECT asset_id FROM allsee_trades WHERE user_id=$1 AND status='open' AND kind='top20'", [userId])).map((r) => r.asset_id));
   for (const b of basket) {
@@ -287,55 +269,22 @@ export async function runAllSee(userId: string, o?: { manual?: boolean }) {
   const s0 = await getAllSee(userId);
   // Manual scan: one full round (scan, buy the strong setups, sell what hit its target) per press, even while AllSee is off.
   const s = o?.manual ? { ...s0, active: true } : s0;
-  if (!s.active && !s.top20_active) return { skipped: "off" };
   const acct = await accountFor(userId);
   if (!acct) return { skipped: "no account" };
   const { place } = await import("./engine/engine");
-  const t20notes: string[] = [];
-  if (s.top20_active) await runTop20(userId, s, acct, place, t20notes).catch((e) => t20notes.push(`Top 20 loop error: ${e?.message ?? e}`));
-  if (!s.active) {
-    if (t20notes.length) { const { publish } = await import("./realtime"); await publish(`user:${userId}`, "allsee", { notes: t20notes }).catch(() => {}); }
-    await q("UPDATE allsee_settings SET last_run_at=now() WHERE user_id=$1", [userId]);
-    return { notes: t20notes, seen: 0 };
-  }
-  const ctx = (ref: string, key: string) => ({ userId, source: "allsee" as const, sourceRef: ref, idempotencyKey: key, actor: { type: "system" as const, id: "allsee" }, userConfirmed: true });
   const notes: string[] = [];
-
-  // Open trades.
-  const notes2 = t20notes; notes.push(...notes2);
-  const open = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' AND t.kind='scan'", [userId]);
-  for (const t of open) {
-    const px = Number(t.last_price), entry = Number(t.entry_px);
-    if (!(px > 0 && entry > 0)) continue;
-    const g = ((px - entry) / entry) * 100;
-    const usdGain = (px - entry) * Number(t.qty ?? 0);
-    const hitPct = g >= Number(s.take_profit_pct), hitUsd = Number(s.take_profit_usd ?? 0) > 0 && usdGain >= Number(s.take_profit_usd), hitPrice = Number(t.target_price ?? 0) > 0 && px >= Number(t.target_price);
-    const hitMyPct = t.target_pct != null && Number(t.target_pct) > 0 && g >= Number(t.target_pct);
-    const hitMyUsd = Number(t.target_usd ?? 0) > 0 && usdGain >= Number(t.target_usd);
-    const ownTargets = (t.target_pct != null && Number(t.target_pct) > 0) || Number(t.target_usd ?? 0) > 0;
-    const tp = (ownTargets ? hitMyPct || hitMyUsd : hitPct || hitUsd) || hitPrice, sl = Number(s.stop_loss_pct) > 0 && g <= -Number(s.stop_loss_pct);
-    if (!tp && !sl) continue;
-    const why = hitPrice ? `Reached your sell price $${Number(t.target_price)}` : hitMyPct ? `Reached your +${Number(t.target_pct)}% for this holding` : hitMyUsd ? `Reached your $${Number(t.target_usd)} profit for this holding` : hitUsd ? `Profit reached $${usdGain.toFixed(2)} (target $${Number(s.take_profit_usd)})` : hitPct ? `Take-profit (+${g.toFixed(2)}%)` : `Stop-loss (${g.toFixed(2)}%)`;
-    const tAcct = (await one<any>("SELECT account_id FROM orders WHERE id=$1", [t.buy_order_id]))?.account_id ?? acct.id;
-    const pos = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2", [tAcct, t.asset_id]);
-    const qty = Math.min(Number(t.qty ?? 0), Number(pos?.quantity ?? 0));
-    if (!(qty > 0)) { await q("UPDATE allsee_trades SET status='closed', closed_at=now(), close_reason='Already sold elsewhere', pnl=0, pnl_pct=0 WHERE id=$1", [t.id]); continue; }
-    if (await sellWorking(t.id)) continue;
-    const { order } = await place({ asset: { assetId: t.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: tAcct } as any, ctx(String(t.id), await sellKey(t.id)));
-    if (["filled", "partially_filled"].includes(order.status)) {
-      const pnl = Number(order.realized_pnl ?? 0), exit = Number(order.avg_fill_price), ret = ((exit - entry) / entry) * 100;
-      await q("UPDATE allsee_trades SET status='closed', sell_order_id=$2, exit_px=$3, pnl=$4, pnl_pct=$5, closed_at=now(), close_reason=$6 WHERE id=$1",
-        [t.id, order.id, exit, pnl, ret, why]);
-      await learn(userId, t.signals ?? [], ret);
-      notes.push(`Sold ${t.symbol} ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`);
-      // Loop: buy it again with the same size and sell targets.
-      if (t.loop && t.loop_until && new Date(t.loop_until).getTime() <= Date.now()) notes.push(`Loop for ${t.symbol} ended (its time ran out), so it isn't bought again`);
-      else if (t.loop) {
-        const again = await buyNow(userId, t.asset_id, { usd: Number(t.size_usd) || Number(s.trade_usd), targetPct: t.target_pct != null ? Number(t.target_pct) : null, targetUsd: t.target_usd != null ? Number(t.target_usd) : null, loop: true, loopUntil: t.loop_until ? new Date(t.loop_until).toISOString() : null }).catch((e: any) => `Couldn't buy ${t.symbol} again: ${e.message}`);
-        notes.push(`Loop: ${again}`);
-      }
-    }
-    // Held by your profit-only rule (or anything else): it stays open and is checked again next round.
+  // Sell pass: every open AllSee lot (Scan and Top loop) sells at its target, whether or not AllSee / the Top loop is on.
+  await sellPass(userId, s, acct, notes).catch((e) => notes.push(`Sell check error: ${e?.message ?? e}`));
+  if (!s.active && !s.top20_active) {
+    await q("UPDATE allsee_settings SET last_run_at=now() WHERE user_id=$1", [userId]);
+    if (notes.length) { const { publish } = await import("./realtime"); await publish(`user:${userId}`, "allsee", { notes }).catch(() => {}); return { notes, seen: 0 }; }
+    return { skipped: "off", notes };
+  }
+  if (s.top20_active) await runTop20(userId, s, acct, place, notes).catch((e) => notes.push(`Top loop error: ${e?.message ?? e}`));
+  if (!s.active) {
+    if (notes.length) { const { publish } = await import("./realtime"); await publish(`user:${userId}`, "allsee", { notes }).catch(() => {}); }
+    await q("UPDATE allsee_settings SET last_run_at=now() WHERE user_id=$1", [userId]);
+    return { notes, seen: 0 };
   }
 
   // New setups.
@@ -370,7 +319,7 @@ export async function runAllSee(userId: string, o?: { manual?: boolean }) {
 export async function runDueAllSee() {
   // A Top 20 refresh shorter than the scan interval runs AllSee that often too.
   const due = await q<any>(`UPDATE allsee_settings SET next_run_at = now() + make_interval(secs => CASE WHEN top20_active THEN LEAST(every_sec, GREATEST(15, top20_every_hours * 3600))::int ELSE every_sec END)
-      WHERE (active OR top20_active) AND next_run_at <= now() RETURNING user_id`).catch(() => []);
+      WHERE (active OR top20_active OR EXISTS (SELECT 1 FROM allsee_trades t WHERE t.user_id = allsee_settings.user_id AND t.status='open')) AND next_run_at <= now() RETURNING user_id`).catch(() => []);
   for (const d of due) await runAllSee(d.user_id).catch((e) => console.error("[allsee]", d.user_id, e?.message));
   return due.length;
 }
@@ -423,28 +372,86 @@ async function sellKey(tradeId: number) {
 /** Sell these AllSee holdings right now (works whether AllSee is on or off). Returns what sold and why anything didn't. */
 export async function sellTradesNow(userId: string, tradeIds: number[], why = "You pressed sell") {
   const acct = await accountFor(userId);
-  const { place } = await import("./engine/engine");
   const sold: { symbol: string; pnl: number }[] = [], notSold: { symbol: string; reason: string }[] = [];
   const rows = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' AND t.id = ANY($2::bigint[])", [userId, tradeIds]);
   for (const t of rows) {
-    const entry = Number(t.entry_px);
-    const tAcct = (await one<any>("SELECT account_id FROM orders WHERE id=$1", [t.buy_order_id]))?.account_id ?? acct?.id;
-    if (!tAcct) { notSold.push({ symbol: t.symbol, reason: "no trading account" }); continue; }
-    const pos = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2", [tAcct, t.asset_id]);
-    const qty = Math.min(Number(t.qty ?? 0), Number(pos?.quantity ?? 0));
-    if (!(qty > 0)) { await q("UPDATE allsee_trades SET status='closed', closed_at=now(), close_reason='Already sold elsewhere', pnl=0, pnl_pct=0 WHERE id=$1", [t.id]); notSold.push({ symbol: t.symbol, reason: "already sold elsewhere" }); continue; }
-    if (await sellWorking(t.id)) { notSold.push({ symbol: t.symbol, reason: "a sell is already working" }); continue; }
     try {
-      const { order } = await place({ asset: { assetId: t.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: tAcct } as any,
-        { userId, source: "allsee", sourceRef: String(t.id), idempotencyKey: await sellKey(t.id), actor: { type: "system", id: "allsee" }, userConfirmed: true } as any);
-      if (["filled", "partially_filled"].includes(order.status)) {
-        const pnl = Number(order.realized_pnl ?? 0), exit = Number(order.avg_fill_price);
-        await q("UPDATE allsee_trades SET status='closed', sell_order_id=$2, exit_px=$3, pnl=$4, pnl_pct=$5, closed_at=now(), close_reason=$6 WHERE id=$1",
-          [t.id, order.id, exit, pnl, entry > 0 ? ((exit - entry) / entry) * 100 : 0, why]);
-        await learn(userId, t.signals ?? [], entry > 0 ? ((exit - entry) / entry) * 100 : 0).catch(() => null);
-        sold.push({ symbol: t.symbol, pnl });
-      } else notSold.push({ symbol: t.symbol, reason: String(order.status_reason || order.status) });
+      const r = await sellOne(userId, t, acct?.id ?? null, why);
+      if (r.status === "sold") sold.push({ symbol: t.symbol, pnl: r.pnl }); else notSold.push({ symbol: t.symbol, reason: r.reason });
     } catch (e: any) { notSold.push({ symbol: t.symbol, reason: e?.message ?? String(e) }); }
   }
   return { sold, notSold };
+}
+
+/** Which target (if any) this open lot has reached. Your own per-holding targets win; otherwise the Top loop's % or AllSee's take-profit / $ profit / stop-loss. */
+export function sellSignal(t: any, s: any): string | null {
+  const px = Number(t.last_price), entry = Number(t.entry_px);
+  if (!(px > 0 && entry > 0)) return null;
+  const g = ((px - entry) / entry) * 100, usdGain = (px - entry) * Number(t.qty ?? 0);
+  if (Number(t.target_price ?? 0) > 0 && px >= Number(t.target_price)) return `Reached your sell price $${Number(t.target_price)}`;
+  const myPct = t.target_pct != null && Number(t.target_pct) > 0, myUsd = Number(t.target_usd ?? 0) > 0;
+  if (myPct || myUsd) {
+    if (myPct && g >= Number(t.target_pct)) return `Reached your +${Number(t.target_pct)}% for this holding`;
+    if (myUsd && usdGain >= Number(t.target_usd)) return `Reached your $${Number(t.target_usd)} profit for this holding`;
+  } else if (t.kind === "top20") {
+    if (g >= Number(s.top20_tp_pct ?? 0.02)) return `Top loop: sold at +${g.toFixed(3)}%`;
+  } else {
+    if (g >= Number(s.take_profit_pct)) return `Take-profit (+${g.toFixed(2)}%)`;
+    if (Number(s.take_profit_usd ?? 0) > 0 && usdGain >= Number(s.take_profit_usd)) return `Profit reached $${usdGain.toFixed(2)} (target $${Number(s.take_profit_usd)})`;
+  }
+  if (t.kind !== "top20" && Number(s.stop_loss_pct) > 0 && g <= -Number(s.stop_loss_pct)) return `Stop-loss (${g.toFixed(2)}%)`;
+  return null;
+}
+
+/**
+ * Sell one AllSee lot now. Checks first (no order is placed when it would be refused, e.g. held by your profit-only rule
+ * until the price covers fees), so a waiting sale doesn't pile up refused orders; the reason is kept on the lot.
+ */
+async function sellOne(userId: string, t: any, fallbackAcct: string | null, why: string) {
+  const { place, preview } = await import("./engine/engine");
+  const entry = Number(t.entry_px);
+  const tAcct = (await one<any>("SELECT account_id FROM orders WHERE id=$1", [t.buy_order_id]))?.account_id ?? fallbackAcct;
+  if (!tAcct) return { status: "held" as const, reason: "no trading account" };
+  const pos = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2", [tAcct, t.asset_id]);
+  const qty = Math.min(Number(t.qty ?? 0), Number(pos?.quantity ?? 0));
+  if (!(qty > 0)) { await q("UPDATE allsee_trades SET status='closed', closed_at=now(), close_reason='Already sold elsewhere', pnl=0, pnl_pct=0 WHERE id=$1", [t.id]); return { status: "gone" as const, reason: "already sold elsewhere" }; }
+  if (await sellWorking(t.id)) return { status: "held" as const, reason: "a sell is already working" };
+  const intent = { asset: { assetId: t.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: tAcct } as any;
+  const ctx = (key: string) => ({ userId, source: "allsee", sourceRef: String(t.id), idempotencyKey: key, actor: { type: "system", id: "allsee" }, userConfirmed: true } as any);
+  const plan: any = await preview(intent, ctx(`allsee:${t.id}:check`)).catch((e: any) => ({ decision: "rejected", decisionReason: e?.message ?? String(e) }));
+  if (plan.decision === "rejected") {
+    const reason = String(plan.decisionReason ?? "refused").slice(0, 300);
+    await q("UPDATE allsee_trades SET wait_reason=$2 WHERE id=$1", [t.id, reason]);
+    return { status: "held" as const, reason };
+  }
+  const { order } = await place(intent, ctx(await sellKey(t.id)));
+  if (!["filled", "partially_filled"].includes(order.status)) {
+    const reason = order.status === "pending_approval" ? "waiting for your approval (Portfolio → Orders)" : String(order.status_reason || order.status);
+    await q("UPDATE allsee_trades SET wait_reason=$2 WHERE id=$1", [t.id, reason.slice(0, 300)]);
+    return { status: "held" as const, reason };
+  }
+  const pnl = Number(order.realized_pnl ?? 0), exit = Number(order.avg_fill_price), ret = entry > 0 ? ((exit - entry) / entry) * 100 : 0;
+  await q("UPDATE allsee_trades SET status='closed', sell_order_id=$2, exit_px=$3, pnl=$4, pnl_pct=$5, closed_at=now(), close_reason=$6, wait_reason=NULL WHERE id=$1", [t.id, order.id, exit, pnl, ret, why]);
+  await learn(userId, t.signals ?? [], ret).catch(() => null);
+  return { status: "sold" as const, pnl, ret };
+}
+
+/** Every open lot: sell what reached its target; loop holdings buy again right after. */
+async function sellPass(userId: string, s: any, acct: any, notes: string[]) {
+  const open = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' AND t.entry_px > 0", [userId]);
+  for (const t of open) {
+    const why = sellSignal(t, s);
+    if (!why) { if (t.wait_reason) await q("UPDATE allsee_trades SET wait_reason=NULL WHERE id=$1", [t.id]); continue; }
+    const r = await sellOne(userId, t, acct?.id ?? null, why);
+    if (r.status !== "sold") continue;
+    notes.push(`${t.kind === "top20" ? "Top loop: s" : "S"}old ${t.symbol} ${r.pnl >= 0 ? "+" : "−"}$${Math.abs(r.pnl).toFixed(2)}`);
+    // Scan holdings with Loop on buy again with the same size and targets (Top loop lots re-buy from the list).
+    if (t.kind !== "top20" && t.loop) {
+      if (t.loop_until && new Date(t.loop_until).getTime() <= Date.now()) notes.push(`Loop for ${t.symbol} ended (its time ran out), so it isn't bought again`);
+      else {
+        const again = await buyNow(userId, t.asset_id, { usd: Number(t.size_usd) || Number(s.trade_usd), targetPct: t.target_pct != null ? Number(t.target_pct) : null, targetUsd: t.target_usd != null ? Number(t.target_usd) : null, loop: true, loopUntil: t.loop_until ? new Date(t.loop_until).toISOString() : null }).catch((e: any) => `Couldn't buy ${t.symbol} again: ${e.message}`);
+        notes.push(`Loop: ${again}`);
+      }
+    }
+  }
 }

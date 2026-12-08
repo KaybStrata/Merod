@@ -55,7 +55,7 @@ test("AllSee Top 20 loop: picks top meme coins + stocks, buys $100 each, sells a
     // +1% (well above +0.02% plus fees): it sells, then buys again on the next round.
     await q("UPDATE assets SET last_price=$2, price_updated_at=now() WHERE id=$1", [meme.id, Number(lot.entry_px) * 1.01]);
     const r2: any = await runAllSee(u);
-    assert.match(r2.notes.join(" "), new RegExp(`Top 20: sold ${meme.symbol} \\+\\$`), JSON.stringify(r2));
+    assert.match(r2.notes.join(" "), new RegExp(`Top loop: sold ${meme.symbol} \\+\\$`), JSON.stringify(r2));
     assert.match(r2.notes.join(" "), new RegExp(`Top 20: bought \\$100 of ${meme.symbol}`), "loops: buys it again");
   } finally {
     await q("UPDATE assets SET change_24h=$2, volume_24h=$3, last_price=$4 WHERE id=$1", [meme.id, meme.change_24h, meme.volume_24h, meme.last_price]);
@@ -318,4 +318,59 @@ test("AllSee Manual scan runs one full round per press even while AllSee is off"
   assert.ok(!r.skipped && typeof r.seen === "number", "manual press scans");
   const s = await getAllSee(u);
   assert.ok(s.last_scan?.at && !s.active, "scanned, still off");
+});
+
+/** Make an open AllSee lot look bought at `factor` × today's price (lot + position cost). */
+async function costAt(u: string, tradeId: number, assetId: string, factor: number) {
+  const px = Number((await one<any>("SELECT last_price FROM assets WHERE id=$1", [assetId]))!.last_price);
+  await q("UPDATE allsee_trades SET entry_px=$2 WHERE id=$1", [tradeId, px * factor]);
+  await q("UPDATE positions SET avg_cost=$2 WHERE asset_id=$3 AND account_id IN (SELECT id FROM trading_accounts WHERE user_id=$1)", [u, px * factor, assetId]);
+}
+
+test("AllSee Top loop: buys the list, sells each lot at its +%, buys it again (and lots still sell with the loop off)", async () => {
+  const { setAllSee, runAllSee } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  const sol = (await one<any>("SELECT id, symbol FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  await setAllSee(u, { active: false, top20Active: true, top20Usd: 50, top20TpPct: 1, top20EveryHours: 4 });
+  await q("UPDATE allsee_settings SET top20_basket=$2, top20_refreshed_at=now() WHERE user_id=$1", [u, JSON.stringify([{ assetId: sol.id, symbol: "SOL", group: "meme", change24h: 5 }])]);
+  await runAllSee(u);
+  const lot1 = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status='open' AND kind='top20'", [u]))!;
+  assert.ok(lot1 && Number(lot1.entry_px) > 0, "bought the list");
+  await costAt(u, lot1.id, sol.id, 0.9); // +11%
+  const r: any = await runAllSee(u);
+  assert.match(r.notes.join(" "), /Top loop: sold SOL \+/, JSON.stringify(r));
+  assert.equal((await one<any>("SELECT status FROM allsee_trades WHERE id=$1", [lot1.id]))!.status, "closed");
+  const lot2 = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status='open' AND kind='top20'", [u]))!;
+  assert.ok(lot2 && lot2.id !== lot1.id, "looped: bought again");
+  // Loop switched off: the open lot still sells at its target.
+  await setAllSee(u, { top20Active: false });
+  await costAt(u, lot2.id, sol.id, 0.9);
+  await runAllSee(u);
+  assert.equal((await one<any>("SELECT status FROM allsee_trades WHERE id=$1", [lot2.id]))!.status, "closed", "sold with the loop off");
+  assert.equal((await one<any>("SELECT count(*)::int AS n FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!.n, 0, "not bought again while off");
+});
+
+test("AllSee Scan lot with Loop: sells at its own target and buys again, even with AllSee off; profit-only waits without piling up refused orders", async () => {
+  const { buyNow, runAllSee, setAllSee } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  const sol = (await one<any>("SELECT id FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  await buyNow(u, sol.id, { usd: 100, targetPct: 2, loop: true });
+  await setAllSee(u, { active: false, top20Active: false });
+  const lot = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
+  // Profit-only on, and the lot is only up a hair (+2.04%, less than fees after spread): held, no refused orders, reason kept.
+  await q("UPDATE risk_settings SET sell_only_in_profit=true, min_profit_pct=3 WHERE user_id=$1", [u]);
+  await costAt(u, lot.id, sol.id, 0.98);
+  for (let i = 0; i < 3; i++) await runAllSee(u);
+  assert.equal((await one<any>("SELECT status FROM allsee_trades WHERE id=$1", [lot.id]))!.status, "open", "held by profit-only");
+  assert.equal((await one<any>("SELECT count(*)::int AS n FROM orders WHERE user_id=$1 AND side='sell'", [u]))!.n, 0, "no refused sell orders piled up");
+  assert.match(String((await one<any>("SELECT wait_reason FROM allsee_trades WHERE id=$1", [lot.id]))!.wait_reason), /only selling in profit/);
+  // Now well in profit: sells and the loop buys it again.
+  await costAt(u, lot.id, sol.id, 0.8);
+  const r: any = await runAllSee(u);
+  assert.match(r.notes.join(" "), /Sold SOL \+/, JSON.stringify(r));
+  assert.match(r.notes.join(" "), /Loop:/);
+  const again = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
+  assert.ok(again && again.id !== lot.id && again.loop && Number(again.target_pct) === 2, "bought again with the same target and loop");
 });

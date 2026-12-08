@@ -606,7 +606,7 @@ function SellHoldingsButton({ open, onView }: { open: any[]; onView: (v: any) =>
   const [result, setResult] = useState("");
   const rows = open.filter((t) => Number(t.qty) > 0).map((t) => {
     const now = Number(t.last_price), entry = Number(t.entry_px), qty = Number(t.qty);
-    return { id: Number(t.id), symbol: t.symbol, tag: t.kind === "top20" ? "Top" : "Scan", value: now * qty, gain: entry > 0 ? (now - entry) * qty : 0, pct: entry > 0 ? ((now - entry) / entry) * 100 : 0 };
+    return { id: Number(t.id), symbol: t.symbol, tag: t.kind === "top20" ? "Top" : "Scan", value: now * qty, gain: entry > 0 ? (now - entry) * qty : 0, pct: entry > 0 ? ((now - entry) / entry) * 100 : 0, wait: t.wait_reason as string | null };
   }).sort((a, b) => b.value - a.value);
   const total = rows.reduce((a, r) => a + r.value, 0);
   async function sell(ids: number[], key: string) {
@@ -630,13 +630,14 @@ function SellHoldingsButton({ open, onView }: { open: any[]; onView: (v: any) =>
           {!rows.length ? <div className="text-[11.5px] text-faint">AllSee isn't holding anything.</div> : (
             <ol className="max-h-[280px] divide-y divide-line/60 overflow-y-auto text-[11.5px]">
               {rows.map((r) => (
-                <li key={r.id} className="flex items-center gap-2 py-1">
+                <li key={r.id} className="flex flex-wrap items-center gap-2 py-1" title={r.wait ? `Waiting to sell: ${r.wait}` : undefined}>
                   <input type="checkbox" checked={pick.has(r.id)} onChange={() => flip(r.id)} className="accent-[var(--color-accent)]" aria-label={`Pick ${r.symbol}`} />
                   <span className="w-16 shrink-0 truncate font-semibold">{r.symbol}</span>
                   <span className="rounded bg-panel-2 px-1 text-[10px] text-faint">{r.tag}</span>
                   <span className="num text-faint">${r.value.toFixed(2)}</span>
                   <span className={cx("num ml-auto shrink-0", r.gain > 0 ? "text-up" : r.gain < 0 ? "text-down" : "text-muted")}>{r.gain >= 0 ? "+" : "−"}${Math.abs(r.gain).toFixed(2)} <span className="text-faint">{r.pct >= 0 ? "+" : ""}{r.pct.toFixed(2)}%</span></span>
                   <button onClick={() => sell([r.id], `one-${r.id}`)} disabled={!!busy} className="shrink-0 rounded-md border border-line px-1.5 py-0.5 text-[10.5px] font-semibold hover:border-accent/50 hover:text-accent-2 disabled:opacity-50">{busy === `one-${r.id}` ? "…" : "Sell"}</button>
+                  {r.wait && <span className="w-full pl-6 text-[10px] text-warn">Waiting to sell: {r.wait.length > 110 ? `${r.wait.slice(0, 110)}…` : r.wait}</span>}
                 </li>
               ))}
             </ol>
