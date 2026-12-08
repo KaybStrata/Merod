@@ -167,6 +167,14 @@ export async function auditPaper() {
       const rj = await q<any>(`SELECT source, status, left(regexp_replace(COALESCE(status_reason,''), '[0-9.$]+', '#', 'g'), 90) AS why, count(*)::int AS n FROM orders
           WHERE user_id=$1 AND side='buy' AND status IN ('rejected','cancelled','failed','pending_approval','expired') AND created_at > now() - interval '24 hours' GROUP BY 1,2,3 ORDER BY 4 DESC LIMIT 12`, [u.id]);
       console.warn(`[audit] owner refused buys 24h: ${rj.map((r) => `${r.n}× ${r.source}/${r.status}: ${r.why}`).join(" | ") || "none"}`);
+      // Which kind of account those refusals came from, with one full example each.
+      const byAcct = await q<any>(`SELECT o.source, t.kind, t.provider_id, o.is_paper, count(*)::int AS n, max(o.status_reason) AS sample, max(t.cash_balance) AS cash
+          FROM orders o JOIN trading_accounts t ON t.id=o.account_id
+          WHERE o.user_id=$1 AND o.side='buy' AND o.status IN ('rejected','failed') AND o.created_at > now() - interval '24 hours' GROUP BY 1,2,3,4 ORDER BY 5 DESC LIMIT 8`, [u.id]);
+      console.warn(`[audit] owner refused buys by account 24h: ${byAcct.map((r) => `${r.n}× ${r.source} on ${r.kind}/${r.provider_id}${r.is_paper ? " (paper)" : " (REAL)"} cash ${Number(r.cash).toFixed(2)} e.g. "${String(r.sample ?? "").slice(0, 110)}"`).join(" | ") || "none"}`);
+      const res = await q<any>(`SELECT o.status, count(*)::int AS n, COALESCE(SUM(r.amount),0) AS amt FROM cash_reservations r JOIN orders o ON o.id=r.order_id JOIN trading_accounts t ON t.id=r.account_id
+          WHERE t.user_id=$1 AND t.kind='paper' AND o.status IN ('validated','submitted','partially_filled','pending_approval','unknown') GROUP BY 1`, [u.id]);
+      console.warn(`[audit] owner paper cash held by open orders: ${res.map((r) => `${r.status} ${r.n} orders $${Number(r.amt).toFixed(2)}`).join(" · ") || "none"}`);
     } catch (e: any) { console.warn(`[audit] owner skip check failed: ${String(e?.message ?? e).slice(0, 160)}`); }
     // Profit you can take as cash, per source, and the profit rules that already move it.
     try {
