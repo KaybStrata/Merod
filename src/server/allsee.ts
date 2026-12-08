@@ -332,7 +332,8 @@ export async function runAllSee(userId: string) {
   const cands = await scan(userId);
   const stillOpen = await q<any>("SELECT asset_id, entry_px, qty FROM allsee_trades WHERE user_id=$1 AND status='open' AND kind='scan'", [userId]);
   const inPlay = stillOpen.reduce((a, t) => a + Number(t.entry_px ?? 0) * Number(t.qty ?? 0), 0);
-  let slots = Number(s.max_open) - stillOpen.length, room = Number(s.budget_usd) - inPlay;
+  // No cap on how many at once: the budget ("most money in play") and "each buy" decide.
+  let slots = Number.POSITIVE_INFINITY, room = Number(s.budget_usd) - inPlay;
   const held = new Set(stillOpen.map((t) => t.asset_id));
   // Loop off: a coin/stock AllSee already traded in the last 24h isn't bought again.
   const recent = s.loop === false ? new Set((await q<any>("SELECT DISTINCT asset_id FROM allsee_trades WHERE user_id=$1 AND kind='scan' AND status='closed' AND closed_at > now() - interval '24 hours'", [userId])).map((r) => r.asset_id)) : new Set<string>();

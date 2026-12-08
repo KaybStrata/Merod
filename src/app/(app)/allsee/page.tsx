@@ -77,11 +77,9 @@ export default function AllSeePage() {
         <div className="flex flex-wrap items-end gap-3">
           {field("budgetUsd", "Most money in play", s.budget_usd, "$")}
           {field("tradeUsd", "Each buy", s.trade_usd, "$")}
-          {field("maxOpen", "Max open trades", s.max_open)}
           {field("takeProfitPct", "Take profit", s.take_profit_pct, "%")}
           {field("takeProfitUsd", "Or sell at $ profit (0 = off)", s.take_profit_usd, "$")}
           {field("stopLossPct", "Stop-loss (0 = none)", s.stop_loss_pct, "%")}
-          {field("minScore", "Min score to buy", s.min_score)}
           {Object.keys(edit).length > 0 && <button onClick={() => patch(Object.fromEntries(Object.entries(edit).map(([k, v]) => [k, Number(v)])), "Saved")} disabled={!!busy} className="rounded-lg bg-grad px-3 py-1.5 text-[12.5px] font-semibold text-bg">Save</button>}
         </div>
       </div>
@@ -213,7 +211,7 @@ function Buying({ s, busy, onPatch }: { s: any; busy: boolean; onPatch: (b: any,
           <select value={Number(s.every_sec)} onChange={(e) => onPatch({ everySec: Number(e.target.value) }, "Scan interval saved")} disabled={busy}
             className="rounded-lg border border-line bg-bg px-2 py-1.5 text-[12.5px] text-text">{SCAN_EVERY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       </div>
-      <p className="mt-2 text-[11px] text-faint">How much: “Each buy” ($ per coin/stock), “Max open trades” (how many coins/stocks at once) and “Most money in play” (total) are in Settings below.{s.real_money ? " Real money: the Real money switch, 2FA and your limits apply; some orders may wait for your approval." : ""}</p>
+      <p className="mt-2 text-[11px] text-faint">How much: “Each buy” ($ per coin/stock) and “Most money in play” (total; AllSee keeps buying until it's in use) are in Settings below.{s.real_money ? " Real money: the Real money switch, 2FA and your limits apply; some orders may wait for your approval." : ""}</p>
     </div>
   );
 }

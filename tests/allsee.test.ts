@@ -100,9 +100,9 @@ test("AllSee prompt box customizes everything: amounts, selling, markets, loop, 
   const { getAllSee } = await import("@/server/allsee");
   const u = await newUser(); await freshPrices();
   await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
-  assert.match(await allSeeCommand(u, "$100 each, budget $5000, max 20 at once, sell at 3%, stop loss 4%"), /Done:/);
+  assert.match(await allSeeCommand(u, "$100 each, budget $5000, sell at 3%, stop loss 4%"), /Done:/);
   let s = await getAllSee(u);
-  assert.deepEqual([Number(s.trade_usd), Number(s.budget_usd), s.max_open, Number(s.take_profit_pct), Number(s.stop_loss_pct)], [100, 5000, 20, 3, 4]);
+  assert.deepEqual([Number(s.trade_usd), Number(s.budget_usd), Number(s.take_profit_pct), Number(s.stop_loss_pct)], [100, 5000, 3, 4]);
   await allSeeCommand(u, "only stocks, loop off, watch only, scan every 5 min");
   s = await getAllSee(u);
   assert.deepEqual([s.markets, s.loop, s.auto_buy, s.every_sec], ["stocks", false, false, 300]);

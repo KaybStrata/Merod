@@ -126,8 +126,6 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
     if (each) { changes.tradeUsd = num(each[1]); done.push(`$${each[1]} per buy`); }
     const bud = t.match(/budget\s*(?:of|to|=)?\s*\$\s?(\d[\d,]*(?:\.\d+)?)/) ?? t.match(/\$\s?(\d[\d,]*(?:\.\d+)?)\s*(?:budget|total|in play|max in play)/);
     if (bud) { changes.budgetUsd = num(bud[1]); done.push(`budget $${bud[1]}`); }
-    const mx = t.match(/(?:max|up to|at most)\s+(\d+)\s*(?:at once|open|trades?|coins?|stocks?|holdings?|positions?)?/) ?? t.match(/(\d+)\s+(?:at once|open trades?)/);
-    if (mx) { changes.maxOpen = Math.max(1, Math.min(100, num(mx[1]))); done.push(`up to ${changes.maxOpen} at once`); }
     const ms = t.match(/min(?:imum)?\s+score\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)/);
     if (ms) { changes.minScore = num(ms[1]); done.push(`min score ${ms[1]}`); }
     // Selling rules for all trades.
@@ -152,7 +150,7 @@ function help() {
   return [
     "I can change anything AllSee does. Try:",
     "• “turn on” / “turn off” · “watch only” / “auto buy” · “loop off” · “only stocks” / “only coins” / “both”",
-    "• “$100 each” · “budget $5000” · “max 20 at once” · “min score 1.5” · “scan every 5 min”",
+    "• “$100 each” · “budget $5000” · “scan every 5 min”",
     "• “sell at 3%” · “sell at $5 profit” · “stop loss 4%” / “no stop loss”",
     "• “buy SOL” · “buy $250 of BONK” · “sell SOL at 2%” · “sell SOL at $150” · “sell everything at 2%” · “sell all now”",
     "• “top 20 on” · “top 20 every 2 hours” · “top 20 $50 each” · “top 20 sell at 0.5%”",
@@ -168,7 +166,7 @@ async function statusText(userId: string) {
   const f = (l: string) => v.frames.find((x: any) => x.label === l);
   return [`AllSee is ${s.active ? "ON" : "off"}${s.top20_active ? " · Top 20 loop ON" : ""} · ${s.auto_buy === false ? "watch only" : "auto-buy"} · ${s.real_money ? "REAL money" : "paper"} · ${s.markets ?? "both"} · scans every ${Number(s.every_sec) >= 60 ? `${Number(s.every_sec) / 60} min` : `${s.every_sec} sec`}.`,
     `Profit (sold): ${money(f("24h").profit)} last 24h (${f("24h").wins}/${f("24h").closed} won) · ${money(f("7d").profit)} 7 days · ${money(f("all").profit)} all time.`,
-    `Holding ${v.open.length} · $${Number(s.trade_usd)} per buy · up to ${s.max_open} at once · budget $${Number(s.budget_usd)} · sells at +${Number(s.take_profit_pct)}%${Number(s.take_profit_usd) > 0 ? ` or $${Number(s.take_profit_usd)} profit` : ""}${Number(s.stop_loss_pct) > 0 ? ` · stop −${Number(s.stop_loss_pct)}%` : ""}.`].join("\n");
+    `Holding ${v.open.length} · $${Number(s.trade_usd)} per buy · budget $${Number(s.budget_usd)} · sells at +${Number(s.take_profit_pct)}%${Number(s.take_profit_usd) > 0 ? ` or $${Number(s.take_profit_usd)} profit` : ""}${Number(s.stop_loss_pct) > 0 ? ` · stop −${Number(s.stop_loss_pct)}%` : ""}.`].join("\n");
 }
 function seesText(s: any) {
   const top = (s.last_scan?.top ?? []).slice(0, 10);
