@@ -419,3 +419,22 @@ test("Talk / any prompt box: 'how much profit can I take?' answers from e-wallet
   assert.match(String(await ewalletCommand(u, "how much profit can I take?")), /profit/i);
   assert.equal(await ewalletCommand(u, "take profit at 5%"), null, "a sell rule isn't hijacked");
 });
+
+test("Free cash for taking profit ignores old reservations of finished orders (Take works)", async () => {
+  const { takeableProfit, takeProfit, createWallet } = await import("@/server/ewallets");
+  const u = await newUser(); await freshPrices();
+  const acct = (await one<any>("SELECT id, cash_balance FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const sol = (await one<any>("SELECT id FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  // A finished (filled) buy whose reservation row was never removed, bigger than all the cash.
+  const done = (await one<any>(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price)
+     VALUES ($1,$2,$3,'paper',$4,'allsee','buy','market',1,true,'filled',1,1) RETURNING id`, [u, acct.id, sol.id, randomUUID()]))!;
+  await q("INSERT INTO cash_reservations (order_id, account_id, amount) VALUES ($1,$2,$3)", [done.id, acct.id, Number(acct.cash_balance) * 10]);
+  await q(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl)
+     VALUES ($1,$2,$3,'paper',$4,'allsee','sell','market',1,true,'filled',1,1,12)`, [u, acct.id, sol.id, randomUUID()]);
+  const tp = await takeableProfit(u);
+  assert.ok(tp.freeCash > 1000, `free cash not eaten by a finished order's reservation: ${tp.freeCash}`);
+  assert.equal(tp.canTakeNow, 12);
+  const w = await createWallet(u, "Pot");
+  const r = await takeProfit(u, { walletId: w.id, source: "allsee" });
+  assert.equal(r.amount, 12);
+});

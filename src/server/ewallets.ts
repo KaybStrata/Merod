@@ -58,8 +58,9 @@ export async function addRule(userId: string, walletId: string, o: { percent: nu
 /** Available paper cash in an account: cash minus what open orders have reserved. */
 async function available(c: any, accountId: string) {
   const a = await one<any>("SELECT cash_balance FROM trading_accounts WHERE id=$1 FOR UPDATE", [accountId], c);
-  const res = await one<any>("SELECT COALESCE(SUM(amount),0) AS s FROM cash_reservations WHERE account_id=$1", [accountId], c).catch(() => ({ s: 0 }));
-  return Number(a?.cash_balance ?? 0) - Number(res?.s ?? 0);
+  // Only orders still open hold cash (same rule as the order engine); finished orders' old reservations don't count.
+  const { reservedCash } = await import("./engine/engine");
+  return Number(a?.cash_balance ?? 0) - await reservedCash(accountId, undefined, c);
 }
 
 /** Move money: trading cash ⇄ e-wallet, or e-wallet → e-wallet. Paper money only (real money never leaves your broker). */
@@ -172,8 +173,8 @@ export async function takeableProfit(userId: string) {
          GROUP BY 1)
      SELECT m.source, m.realized, m.sells, COALESCE(t.amt, 0) AS taken FROM made m LEFT JOIN taken t ON t.source = m.source ORDER BY m.realized DESC`, [userId]);
   const acct = await one<any>("SELECT id, cash_balance FROM trading_accounts WHERE user_id=$1 AND kind='paper' ORDER BY created_at LIMIT 1", [userId]);
-  const res = acct ? await one<any>("SELECT COALESCE(SUM(amount),0) AS s FROM cash_reservations WHERE account_id=$1", [acct.id]).catch(() => ({ s: 0 })) : { s: 0 };
-  const freeCash = acct ? r2(Math.max(0, Number(acct.cash_balance) - Number(res?.s ?? 0))) : 0;
+  const { reservedCash } = await import("./engine/engine");
+  const freeCash = acct ? r2(Math.max(0, Number(acct.cash_balance) - await reservedCash(acct.id))) : 0;
   const sources = rows.map((r) => ({ source: String(r.source), label: sourceLabel(String(r.source)), realized: r2(Number(r.realized)), taken: r2(Number(r.taken)), sells: Number(r.sells), canTake: r2(Math.max(0, Number(r.realized) - Number(r.taken))) }));
   const total = r2(sources.reduce((a, x) => a + x.canTake, 0));
   return { sources, total, freeCash, canTakeNow: r2(Math.min(total, freeCash)) };

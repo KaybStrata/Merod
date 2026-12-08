@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Banknote } from "lucide-react";
+import { Banknote, ChevronDown } from "lucide-react";
 import { api, useApi } from "@/lib/api";
 import { cx, useToast } from "@/components/ui";
 
@@ -40,11 +40,7 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
       {busy === "all" ? "Taking…" : `Take ${amount ? money(Number(amount)) : money(can)}`}
     </button>
   );
-  const picker = wallets.length > 1 && (
-    <select value={w} onChange={(e) => setWallet(e.target.value)} className={cx(inp, v === "slim" && "px-1.5 py-1 text-[11.5px]")} aria-label="Into which e-wallet">
-      {wallets.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-    </select>
-  );
+  const picker = <WalletPicker wallets={wallets} value={w} small={v === "slim"} onPick={setWallet} onCreated={(id) => { setWallet(id); ew.refresh(); onDone?.(); }} />;
 
   if (v === "slim") return (
     <div className={cx("border-sky-400/30 bg-sky-400/[0.06]", className)}>
@@ -56,7 +52,7 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
           {data && <Why rows={rows} can={can} sum={sum} freeCash={data.freeCash} />}
         </div>
         <div className="ml-auto flex items-center gap-1.5">
-          {wallets.length ? <>{picker}{takeBtn("px-2 py-1 text-[11.5px]")}</> : <Link href="/e-wallets" className="text-[11px] text-sky-300 hover:underline">Make an e-wallet →</Link>}
+          {picker}{wallets.length > 0 && takeBtn("px-2 py-1 text-[11.5px]")}
         </div>
       </div>
     </div>
@@ -71,13 +67,13 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
           {data && <Why rows={rows} can={can} sum={sum} freeCash={data.freeCash} />}
         </div>
         <div className="ml-auto flex flex-wrap items-end gap-2 text-[12px]">
+          <div className="text-[11px] text-muted">Into<div className="mt-0.5">{picker}</div></div>
           {wallets.length ? (
             <>
-              <label className="text-[11px] text-muted">Into<span className="mt-0.5 block">{picker || <span className={cx(inp, "inline-block")}>{wallets[0].name}</span>}</span></label>
               <label className="text-[11px] text-muted">Amount (blank = all)<input value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder={money(can)} className={cx(inp, "mt-0.5 block w-28")} /></label>
               {takeBtn()}
             </>
-          ) : <span className="text-[12px] text-muted">Create an e-wallet (<Link href="/e-wallets" className="text-sky-300 hover:underline">E-wallets page</Link>, or type “create an e-wallet called Savings”) to take profit into it.</span>}
+          ) : <span className="text-[12px] text-muted">Make an e-wallet with “Into” to take profit into it.</span>}
         </div>
       </div>
       {v === "full" && rows.length > 0 && (
@@ -112,6 +108,52 @@ function Why({ rows, can, sum, freeCash }: { rows: any[]; can: number; sum: numb
       made <span className={made >= 0 ? "text-up" : "text-down"}>{made >= 0 ? "+" : "−"}{money(Math.abs(made))}</span> from sales · <span className="text-sky-300">{money(taken)}</span> already in your e-wallets
       {can < 0.01 && taken > 0 && made > 0 && taken >= made - 0.01 ? <> · all of it was already moved by your e-wallet profit rules (see E-wallets)</> : null}
       {can < sum - 0.01 ? <> · capped at your free trading cash ({money(freeCash)})</> : null}
+    </div>
+  );
+}
+
+/** Foldable e-wallet picker: choose any of your e-wallets (with balances) or create and name a new one right here. */
+function WalletPicker({ wallets, value, onPick, onCreated, small }: { wallets: any[]; value: string; onPick: (id: string) => void; onCreated: (id: string) => void; small?: boolean }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false), [name, setName] = useState(""), [busy, setBusy] = useState(false);
+  const cur = wallets.find((x) => x.id === value);
+  async function create() {
+    const n = name.trim();
+    if (!n) return;
+    setBusy(true);
+    try { const r: any = await api("/api/e-wallets", { method: "POST", json: { name: n } }); toast(`E-wallet “${r.wallet.name}” created`, "up"); setName(""); setOpen(false); onCreated(r.wallet.id); }
+    catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
+  }
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        className={cx("inline-flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-bg-2 font-semibold text-text hover:border-sky-400/70", small ? "px-2 py-1 text-[11.5px]" : "px-2.5 py-1.5 text-[12.5px]")}>
+        {cur ? cur.name : wallets.length ? "Pick an e-wallet" : "+ New e-wallet"}<ChevronDown className={cx("size-3.5 text-sky-300 transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-30 mt-1 w-64 rounded-xl border border-sky-400/40 bg-panel p-2 shadow-xl">
+          {wallets.length > 0 && (
+            <ol className="mb-2 max-h-48 space-y-0.5 overflow-y-auto text-[12px]">
+              {wallets.map((x) => (
+                <li key={x.id}>
+                  <button type="button" onClick={() => { onPick(x.id); setOpen(false); }}
+                    className={cx("flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sky-400/10", x.id === value && "bg-sky-400/15 text-sky-300")}>
+                    <span className="min-w-0 flex-1 truncate font-semibold">{x.name}</span>
+                    <span className="num text-[11px] text-muted">{money(x.balance)}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+          <div className="text-[10.5px] font-semibold uppercase tracking-wide text-faint">New e-wallet</div>
+          <div className="mt-1 flex gap-1">
+            <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void create(); }} placeholder="Savings, Taxes, Trip…" maxLength={40}
+              className="min-w-0 flex-1 rounded-md border border-sky-400/30 bg-bg px-2 py-1 text-[12px] outline-none focus:border-sky-400/70" />
+            <button type="button" onClick={() => void create()} disabled={busy || !name.trim()} className="rounded-md bg-sky-400/20 px-2 py-1 text-[12px] font-semibold text-sky-300 hover:bg-sky-400/30 disabled:opacity-50">{busy ? "…" : "Create"}</button>
+          </div>
+          <Link href="/e-wallets" className="mt-1.5 inline-block text-[11px] text-sky-300 hover:underline">Manage e-wallets →</Link>
+        </div>
+      )}
     </div>
   );
 }
