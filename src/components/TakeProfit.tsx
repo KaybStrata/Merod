@@ -27,7 +27,7 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
   const w = wallet || wallets[0]?.id || "";
   const what = only ? `${LABEL[only] ?? only} profit` : "Profit";
   const foldKey = `merod-take-fold-${only ?? "all"}-${v}`;
-  const [folded, setFolded] = useState<boolean>(() => { try { return localStorage.getItem(foldKey) === "1"; } catch { return false; } });
+  const [folded, setFolded] = useState<boolean>(() => { try { const v = localStorage.getItem(foldKey); return v === null ? window.innerWidth < 640 && v !== "0" : v === "1"; } catch { return false; } });
   const fold = () => { const n = !folded; setFolded(n); try { localStorage.setItem(foldKey, n ? "1" : "0"); } catch { /* ignore */ } };
   const foldBtn = (
     <button type="button" onClick={fold} aria-expanded={!folded} title={folded ? "Show" : "Fold"} className="ml-auto rounded-md p-0.5 text-sky-300/80 hover:bg-sky-400/10 hover:text-sky-300">

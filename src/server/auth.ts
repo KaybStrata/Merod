@@ -81,6 +81,7 @@ export async function login(email: string, password: string) {
     [u.id, sha256(token), !u.totp_enabled, meta.ip, meta.ua, expires]);
   (await cookies()).set(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: isProduction, path: "/", expires });
   await audit({ actorType: "user", actorId: u.id, userId: u.id, action: "auth.login", ip: meta.ip });
+  void import("./push").then(({ sendPush }) => sendPush(u.id, "security", "New sign-in to Merod", `${/iPhone|iPad/.test(meta.ua) ? "iPhone" : /Android/.test(meta.ua) ? "Android" : /Mac/.test(meta.ua) ? "Mac" : /Windows/.test(meta.ua) ? "Windows" : "A browser"} · ${meta.ip}. Not you? Change your password now.`, "/settings?tab=security")).catch(() => {});
   return { mfaRequired: u.totp_enabled };
 }
 
@@ -138,6 +139,7 @@ export async function completeMfa(code: string) {
   const fresh = step != null && !!(await one("UPDATE users SET totp_last_step=$2 WHERE id=$1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id", [s.id, step]));
   if (!fresh) {
     await audit({ actorType: "user", actorId: s.id, userId: s.id, action: "auth.mfa_failed" });
+    void import("./push").then(({ sendPush }) => sendPush(s.id, "security", "Wrong 2FA code entered", "Someone signed in with your password but used a wrong code. Not you? Change your password.", "/settings?tab=security")).catch(() => {});
     throw new HttpError(401, "Invalid code");
   }
   await q("UPDATE sessions SET mfa_passed=true WHERE id=$1", [s.sessionId]);

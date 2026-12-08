@@ -340,6 +340,8 @@ export async function runAllSee(userId: string, o?: { manual?: boolean }) {
   if (notes.length) {
     const { publish } = await import("./realtime");
     await publish(`user:${userId}`, "allsee", { notes }).catch(() => {});
+    const news = notes.filter((n) => /bought|couldn't|error|Real money|Loop for/i.test(n) && !/^(Top loop: )?Sold/i.test(n));
+    if (news.length) void import("./push").then(({ sendPush }) => sendPush(userId, "allsee", `AllSee${I() > 1 ? ` ${I()}` : ""}: ${news[0].slice(0, 90)}`, news.slice(1, 4).join(" · "), "/allsee")).catch(() => {});
   }
   return { notes, seen: cands.length };
 }

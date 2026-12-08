@@ -459,6 +459,7 @@ export async function postMessage(userId: string, m: { room: string; fleetId?: s
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
     [userId, m.room, m.fleetId ?? null, m.senderAgentId ?? null, m.senderLabel.slice(0, 60), m.recipients ?? [], m.msgType, m.body.slice(0, 2000), JSON.stringify(m.refs ?? []), m.correlationId ?? null, m.depth ?? 0]);
   await publish(`user:${userId}`, "agent_message", row).catch(() => {});
+  if (row && ["escalation", "proposal", "finding"].includes(m.msgType)) void import("../push").then(({ sendPush }) => sendPush(userId, "agent", `${m.senderLabel}: ${m.msgType === "escalation" ? "needs you" : m.msgType}`, m.body.slice(0, 200), "/agents")).catch(() => {});
   return row;
 }
 export async function listRooms(userId: string) {

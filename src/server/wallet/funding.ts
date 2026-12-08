@@ -75,6 +75,7 @@ export async function paperCash(userId: string, accountId: string, direction: "d
     await c.query(`INSERT INTO transactions (user_id, account_id, kind, amount, amount_usd, status, reference, receipt) VALUES ($1,$2,$3,$4,$4,'confirmed',$5,$6)`,
       [userId, accountId, direction, delta, req.id, JSON.stringify({ simulated: true, rail: "paper", note: "Virtual funds — no real money moved" })]);
     await audit({ actorType: "user", actorId: userId, userId, action: `funding.paper_${direction}`, target: req.id, data: { amount } }, c);
+    void import("../push").then(({ sendPush }) => sendPush(userId, "funding", `${direction === "deposit" ? "Added" : "Took out"} $${Number(amount).toLocaleString("en-US")} paper cash`, "Virtual funds, no real money moved", "/wallet")).catch(() => {});
     return req;
   });
 }
@@ -184,6 +185,7 @@ export async function confirmCryptoTransfer(userId: string, id: string, txHash: 
     [userId, f.account_id, f.asset_id, -Number(f.amount), -Number(f.amount_usd ?? 0), txHash, id, JSON.stringify({ rail: "crypto", network: f.network, non_custodial: true })]);
   await audit({ actorType: "user", actorId: userId, userId, action: "funding.transfer_signed", target: id, data: { txHash } });
   await publish(`user:${userId}`, "funding", { id, status: "submitted" });
+  void import("../push").then(({ sendPush }) => sendPush(userId, "funding", `Crypto transfer sent: ${Number(f.amount)} ${f.network ?? ""}`.trim(), "Broadcast, waiting for confirmations", "/wallet", { real: true })).catch(() => {});
 }
 
 export async function cancelRequest(userId: string, id: string) {
@@ -245,6 +247,7 @@ export async function achTransfer(userId: string, b: { accountId: string; bankLi
     [userId, acct.id, b.direction, b.amount, bank.id, `ACH ${String(j.status ?? "queued").toLowerCase()} — typically 1–3 business days`, j.id, b.idempotencyKey]);
   await q(`INSERT INTO transactions (user_id, account_id, kind, amount, amount_usd, status, reference, receipt) VALUES ($1,$2,$3,$4,$4,'pending',$5,$6)`,
     [userId, acct.id, b.direction, b.direction === "deposit" ? b.amount : -b.amount, req.id, JSON.stringify({ rail: "ach", provider: "alpaca_broker", provider_ref: j.id })]);
+  void import("../push").then(({ sendPush }) => sendPush(userId, "funding", `Bank ${b.direction} of $${b.amount.toFixed(2)} started`, "Usually 1–3 business days", "/wallet", { real: true })).catch(() => {});
   return req;
 }
 

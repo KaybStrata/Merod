@@ -52,6 +52,7 @@ const histCache = new Map<string, { at: number; v: any }>();
 export async function log(userId: string, conversationId: string | null, kind: "thought" | "analysis" | "decision" | "execution" | "warning", title: string, body?: string, data?: unknown) {
   await q("INSERT INTO auton_events (user_id, conversation_id, kind, title, body, data) VALUES ($1,$2,$3,$4,$5,$6)", [userId, conversationId, kind, title.slice(0, 300), body?.slice(0, 2000) ?? null, data ? JSON.stringify(data) : null]);
   await publish(`user:${userId}`, "auton", { kind, title }).catch(() => {});
+  if (kind === "decision" || kind === "execution" || kind === "warning") void import("../push").then(({ sendPush }) => sendPush(userId, "auton", `Auton: ${title}`.slice(0, 110), body ?? "", "/auton")).catch(() => {});
 }
 async function own(userId: string, kind: string) { return q<any>("SELECT ref_id, label FROM auton_assets WHERE user_id=$1 AND kind=$2", [userId, kind]); }
 async function remember(userId: string, kind: string, ref: string, label: string) {

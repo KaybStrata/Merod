@@ -143,7 +143,7 @@ function TalkTopBar({ onMenu }: { onMenu: () => void }) {
     } catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 sm:px-6">
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-3 sm:gap-3 sm:px-6">
       <button onClick={onMenu} className="rounded-lg p-1.5 text-muted hover:text-text lg:hidden" aria-label="Conversations"><Menu className="size-5" /></button>
       <div className="min-w-0 flex-1 truncate text-[15px]">
         <span className="font-medium">{title?.title ?? "New conversation"}</span>
@@ -154,9 +154,7 @@ function TalkTopBar({ onMenu }: { onMenu: () => void }) {
         className="flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[12.5px] text-muted hover:border-accent/50 hover:text-text">
         <Lightbulb className="size-3.5 text-accent-2" /><span className="hidden sm:inline">Tomo</span>
       </button>
-      <MapLink onOpen={() => openFloat("map")} />
-      <ProfitMapButton />
-      <ModeSwitch force />
+      <span className="hidden sm:contents"><MapLink onOpen={() => openFloat("map")} /><ProfitMapButton /><ModeSwitch force /></span>
       <JumpInButton />
       <TradingModeSwitch mode={user.tradingMode} />
       <button onClick={() => setConfirm(true)} className="flex h-8 items-center gap-1.5 rounded-lg border border-down/40 bg-down-soft px-3 text-[12.5px] font-semibold text-down hover:border-down/70">

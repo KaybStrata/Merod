@@ -187,6 +187,7 @@ const timers = [
   every("e_wallets", 15_000, async () => (await import("@/server/ewallets")).channelProfits()),
   every("advisor", 10_000, async () => (await import("@/server/advisor")).runDueAdvisors()),
   every("allsee", 15_000, async () => (await import("@/server/allsee")).runDueAllSee()),
+  every("daily_recap", 15 * 60_000, async () => (await import("@/server/push")).dailyRecaps()),
   every("trade_recording", 1000, async () => (await import("@/server/trade-updates")).runDueRecordings()),
   every("scheduled_reviews", 60_000, async () => (await import("@/server/review/build")).runScheduledReviews()),
   every("provider_health", 600000, healthChecks),

@@ -30,15 +30,20 @@ export async function removeSubscription(userId: string, endpoint: string) {
   await q("DELETE FROM push_subscriptions WHERE user_id=$1 AND endpoint=$2", [userId, endpoint]);
 }
 
-export type PushPrefs = { trades: "all" | "real" | "off"; profits: boolean; alerts: boolean; bots: boolean; allsee: boolean; mimic: boolean; other: boolean };
-export const DEFAULT_PREFS: PushPrefs = { trades: "real", profits: true, alerts: true, bots: true, allsee: true, mimic: true, other: true };
+export type PushPrefs = { trades: "all" | "real" | "off"; profits: boolean; alerts: boolean; approvals: boolean; bots: boolean; auton: boolean; allsee: boolean; mimic: boolean; money: boolean; security: boolean; summary: boolean; other: boolean };
+export const DEFAULT_PREFS: PushPrefs = { trades: "real", profits: true, alerts: true, approvals: true, bots: true, auton: true, allsee: true, mimic: true, money: true, security: true, summary: true, other: true };
 
 /** Which switch a notification kind belongs to. */
 function category(kind: string): keyof PushPrefs {
   if (kind === "fill") return "trades";
   if (kind === "profit") return "profits";
   if (kind === "alert" || kind === "system" || kind === "signal") return "alerts";
-  if (kind === "bot" || kind === "auto" || kind === "update" || kind === "review" || kind === "advisor") return "bots";
+  if (kind === "approval") return "approvals";
+  if (kind === "bot" || kind === "auto" || kind === "update" || kind === "review" || kind === "advisor" || kind === "agent" || kind === "schedule") return "bots";
+  if (kind === "auton") return "auton";
+  if (kind === "funding" || kind === "e_wallet") return "money";
+  if (kind === "security") return "security";
+  if (kind === "summary") return "summary";
   if (kind === "allsee") return "allsee";
   if (kind === "copy") return "mimic";
   return "other";
@@ -62,7 +67,7 @@ export async function sendPush(userId: string, kind: string, title: string, body
     if (!o?.force) {
       if (cat === "trades" ? prefs.trades === "off" || (prefs.trades === "real" && !o?.real) : !prefs[cat]) return 0;
       const key = `${userId}:${kind}`, now = Date.now(), l = last.get(key);
-      if (l && now - l.at < GAP_MS) { l.skipped++; return 0; }
+      if (l && now - l.at < GAP_MS && cat !== "security" && cat !== "approvals") { l.skipped++; return 0; }
       if (l?.skipped) body = `${body}${body ? " · " : ""}+${l.skipped} more`;
       last.set(key, { at: now, skipped: 0 });
     }
@@ -76,7 +81,7 @@ export async function sendPush(userId: string, kind: string, title: string, body
       const payload = JSON.stringify({ title: `${label}${title}`.slice(0, 120), body: body.slice(0, 300), url: link || "/", tag: kind });
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload,
-          { vapidDetails: { subject: "mailto:notifications@merod.app", publicKey: k.publicKey, privateKey: k.privateKey }, TTL: 3600, urgency: cat === "alerts" ? "high" : "normal" });
+          { vapidDetails: { subject: "mailto:notifications@merod.app", publicKey: k.publicKey, privateKey: k.privateKey }, TTL: 3600, urgency: cat === "alerts" || cat === "approvals" || cat === "security" ? "high" : "normal" });
         sent++;
         await q("UPDATE push_subscriptions SET last_ok_at=now(), failures=0 WHERE id=$1", [s.id]);
       } catch (e: any) {
@@ -87,4 +92,25 @@ export async function sendPush(userId: string, kind: string, title: string, body
     }
     return sent;
   } catch (e: any) { console.error("[push]", e?.message); return 0; }
+}
+
+/** Daily recap at about 8pm in each user's own time zone: sold profit, trades and what's held. Runs from the worker. */
+export async function dailyRecaps() {
+  const due = await q<any>(`SELECT u.id, COALESCE(p.timezone, 'UTC') AS tz FROM users u LEFT JOIN user_profiles p ON p.user_id=u.id
+    WHERE u.status='active' AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = COALESCE(u.parent_user_id, u.id) OR s.user_id = u.id)
+      AND extract(hour FROM now() AT TIME ZONE COALESCE(p.timezone, 'UTC')) = 20
+      AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id=u.id AND n.kind='summary' AND n.created_at > now() - interval '20 hours')`).catch(() => []);
+  for (const u of due) {
+    const r = await one<any>(`SELECT COALESCE(SUM(realized_pnl) FILTER (WHERE side='sell'),0) AS pnl, count(*) FILTER (WHERE side='sell')::int AS sells,
+        count(*) FILTER (WHERE side='buy')::int AS buys, count(*) FILTER (WHERE side='sell' AND realized_pnl > 0)::int AS wins
+      FROM orders WHERE user_id=$1 AND status IN ('filled','partially_filled') AND updated_at > now() - interval '24 hours'`, [u.id]);
+    if (!r || (!r.sells && !r.buys)) continue;
+    const pnl = Number(r.pnl);
+    const title = `Today: ${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)} sold profit`;
+    const body = `${r.sells} sale${r.sells === 1 ? "" : "s"} (${r.wins} won) · ${r.buys} buy${r.buys === 1 ? "" : "s"}. Tap for the full picture.`;
+    // Kept in your notifications list too (and that marks today's recap as sent).
+    await q("INSERT INTO notifications (user_id, kind, title, body, link) VALUES ($1,'summary',$2,$3,'/portfolio')", [u.id, title, body]);
+    await sendPush(u.id, "summary", title, body, "/portfolio");
+  }
+  return due.length;
 }

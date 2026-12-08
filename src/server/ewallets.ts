@@ -143,6 +143,7 @@ export async function channelProfits() {
             await c.query("INSERT INTO e_wallet_entries (user_id, wallet_id, kind, amount, is_paper, order_id, rule_id, note) VALUES ($1,$2,'profit',$3,$4,$5,$6,$7)",
               [userId, r.wallet_id, amt, o.is_paper, o.id, r.id, note]);
             left = r2(left - amt); moved++;
+            void import("./push").then(({ sendPush }) => sendPush(userId, "e_wallet", `+$${amt.toFixed(2)} into ${r.wallet}`, note, "/e-wallets", { real: !o.is_paper })).catch(() => {});
           });
         } catch (e: any) { console.error("[e-wallets]", e?.message); }
       }

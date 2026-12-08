@@ -39,10 +39,11 @@ export default function AdvisorPage() {
       <section className="surface rounded-2xl p-4">
         <div className="flex flex-wrap items-center gap-3">
           <Lightbulb className={cx("size-5", on ? "text-accent-2" : "text-faint")} />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-[60%]">
             <div className="text-[15px] font-semibold">Advisor is {on ? "on" : "off"}</div>
             <div className="text-[12.5px] text-muted">{on ? `Analysing every ${everyLabel(s.every_sec ?? (s.every_min ?? 10) * 60)}, around the clock, until you turn it off${s.last_run_at ? ` · last check ${ago(s.last_run_at)}` : ""}.` : "Turn it on and Merod keeps analysing coin and stock data and your trades, bots, agents and prompts, and suggests improvements. Nothing changes unless you press Apply."}</div>
           </div>
+          <span className="basis-full sm:hidden" />
           <button onClick={checkNow} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[12.5px] text-muted hover:text-text disabled:opacity-60">{busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Check now</button>
           <button onClick={() => save({ active: !on }).then(() => { if (!on) void checkNow(); })} className={cx("rounded-lg px-4 py-1.5 text-[13px] font-semibold", on ? "border border-down/50 text-down" : "bg-grad text-bg")}>{on ? "Turn off" : "Turn on"}</button>
         </div>

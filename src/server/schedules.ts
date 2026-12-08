@@ -158,7 +158,7 @@ export async function runDueSchedules() {
     if (s.spec?.kind === "once") await q("UPDATE prompt_schedules SET active=false, last_result=$2 WHERE id=$1", [s.id, result]);
     else await q("UPDATE prompt_schedules SET next_run_at=$2, last_result=$3 WHERE id=$1", [s.id, nextRun(s.spec), result]);
     const { notify } = await import("./engine/engine");
-    await notify(s.user_id, "bot", `Schedule ran: ${s.label}`, `${s.prompt} → ${result}`.slice(0, 400), "/talk").catch(() => {});
+    await notify(s.user_id, "schedule", `Schedule ran: ${s.label}`, `${s.prompt} → ${result}`.slice(0, 400), "/talk").catch(() => {});
   }
   return due.length;
 }

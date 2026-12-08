@@ -51,6 +51,7 @@ export async function requestReset(email: string, ip: string, reqUrl?: string) {
     console.warn(`[auth] Password reset link for the owner account (works once, ${TTL_MIN} min; set RESEND_API_KEY to get it by email instead): ${link}`);
   }
   await audit({ actorType: "user", actorId: u.id, userId: u.id, action: "auth.reset_requested", data: { emailed: sent }, ip });
+  void import("./push").then(({ sendPush }) => sendPush(u.id, "security", "Password reset requested", `From ${ip}. Not you? Ignore it; your password stays the same.`, "/settings?tab=security")).catch(() => {});
 }
 
 export async function resetInfo(token: string) {
@@ -74,4 +75,5 @@ export async function resetPassword(token: string, password: string, code: strin
     await c.query("DELETE FROM sessions WHERE user_id=$1", [r.user_id]);
   });
   await audit({ actorType: "user", actorId: r.user_id, userId: r.user_id, action: "auth.password_reset", ip });
+  void import("./push").then(({ sendPush }) => sendPush(r.user_id, "security", "Your Merod password was changed", "Every device was signed out. Not you? Contact support right away.", "/login")).catch(() => {});
 }

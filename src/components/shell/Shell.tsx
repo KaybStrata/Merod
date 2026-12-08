@@ -7,7 +7,7 @@ import { AutoEnableSwitch, AutoTradingSwitch, AutoActivityFeed } from "./Sidebar
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Fragment, Suspense, useEffect, useRef, useState } from "react";
-import { ClipboardCheck,
+import { MessageCircle, Eye, Map as MapIcon, ClipboardCheck,
   Home, Wallet, Activity, BarChart3, ArrowLeftRight, Zap, Layers, Search, Bot, Sparkles, Library, LineChart, Settings, Shield, Bell, Menu, LogOut, Sun, Moon, PanelLeftClose, PanelLeftOpen, Plug,
   Radio, Percent, KeyRound, Plus, PieChart, Users, Brain, Copy, Repeat, Cpu, Bitcoin, Newspaper, Crown, ChevronDown, ArrowUpRight, Compass, GitBranch, MessagesSquare, Swords, TrendingUp, Radar,
   Webhook, Lightbulb, PiggyBank,
@@ -32,6 +32,7 @@ const GROUPS: { label: string | null; items: NavItem[] }[] = [
   { label: "Trade", items: [
     { href: "/", label: "Home", icon: Home },
     { href: "/ai", label: "Ask Merod", icon: MessagesSquare },
+    { href: "/talk", label: "Talk mode", icon: MessageCircle },
     { href: "/discover", label: "Markets", icon: BarChart3 },
     { href: "/trade", label: "Trade", icon: ArrowLeftRight, also: ["/terminal"] },
     { href: "/wallet", label: "Wallet & Funds", icon: Wallet },
@@ -39,11 +40,14 @@ const GROUPS: { label: string | null; items: NavItem[] }[] = [
     { href: "/radar", label: "Meme Radar", icon: Radar },
   ] },
   { label: "Automate", items: [
+    { href: "/allsee", label: "AllSee", icon: Eye },
+    { href: "/auton", label: "Auton", icon: Cpu },
     { href: "/bots", label: "Bots", icon: Bot, also: ["/agents"] },
     { href: "/strategies", label: "Strategies", icon: Layers, also: ["/library"] },
     { href: "/auto", label: "Auto trading", icon: Cpu, also: ["/automations", "/sessions", "/modo"] },
     { href: "/mimic", label: "Mimic", icon: Repeat, also: ["/copy", "/signals"] },
     { href: "/shortcuts", label: "Shortcuts", icon: Zap },
+    { href: "/map", label: "Map", icon: MapIcon },
   ] },
   { label: "Insight", items: [
     { href: "/live", label: "Activity", icon: Activity, also: ["/activity", "/world"] },
@@ -81,6 +85,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  useEffect(() => { const h = () => setMobileOpen(true); window.addEventListener("merod-open-menu", h); return () => window.removeEventListener("merod-open-menu", h); }, []);
   const toast = useToast();
   const me = useApi<any>("/api/auth/me", { refreshMs: 30000 });
   const [railOpen, setRailOpen] = useState(false);
@@ -180,8 +185,8 @@ function Frame({ children }: { children: React.ReactNode }) {
         {sidebar}
       </aside>
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={() => setMobileOpen(false)}>
-          <aside className="h-full w-64 border-r border-line bg-bg-2" onClick={(e) => e.stopPropagation()}>{sidebar}</aside>
+        <div className="fixed inset-0 z-50 bg-black/60 lg:hidden" onClick={() => setMobileOpen(false)}>
+          <aside className="h-full w-[min(18rem,85vw)] border-r border-line bg-bg-2 pb-[env(safe-area-inset-bottom)]" onClick={(e) => { e.stopPropagation(); if ((e.target as HTMLElement).closest("a[href]")) setMobileOpen(false); }}>{sidebar}</aside>
         </div>
       )}
       {collapsed && (
@@ -192,7 +197,7 @@ function Frame({ children }: { children: React.ReactNode }) {
       )}
       <RightRail open={railOpen} onToggle={toggleRail} />
       <div className={cx("min-w-0 overflow-x-clip transition-[padding]", collapsed ? "lg:pl-0" : "lg:pl-56", railOpen ? "xl:pr-80" : "xl:pr-0")}>
-        <TopBar onMenu={() => setMobileOpen(true)} unread={me.data?.unread ?? 0} connected={connected} onModo={() => { try { localStorage.setItem("merod-rail-tab", "modo"); } catch {} if (!railOpen) toggleRail(); window.dispatchEvent(new Event("merod-rail-tab")); }} />
+        <TopBar onMenu={() => setMobileOpen(true)} unread={me.data?.unread ?? 0} connected={connected} onModo={() => { if (window.innerWidth < 1280) { window.location.assign("/advisor"); return; } try { localStorage.setItem("merod-rail-tab", "modo"); } catch {} if (!railOpen) toggleRail(); window.dispatchEvent(new Event("merod-rail-tab")); }} />
         <main className="mx-auto max-w-[1680px] px-4 pb-28 pt-4 sm:px-6">{children}</main>
       </div>
       <div className={pathname === "/ai" ? "hidden" : "hidden lg:block"}><PromptBar leftCollapsed={collapsed} railOpen={railOpen} /></div>
@@ -296,8 +301,7 @@ function TopBar({ onMenu, unread, connected, onModo }: { onMenu: () => void; unr
       </div>
       <div className={cx("flex shrink-0 items-center gap-1.5 2xl:gap-2", !title && "ml-auto")}>
         <span title={mkt.text} className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-2.5 py-1 text-[11px] text-muted lg:flex"><span className={cx("size-1.5 shrink-0 rounded-full", mkt.open ? "bg-up pulse-dot" : "bg-faint")} /><span className="2xl:hidden">{mkt.short}</span><span className="hidden 2xl:inline">{mkt.text}</span></span>
-        <MapLink />
-        <ProfitMapButton />
+        <span className="hidden sm:contents"><MapLink /><ProfitMapButton /></span>
         <ModeSwitch callout />
         <JumpInButton />
         <TradingModeSwitch mode={user.tradingMode} className="hidden sm:flex" />
