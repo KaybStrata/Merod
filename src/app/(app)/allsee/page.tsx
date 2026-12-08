@@ -546,7 +546,6 @@ function SellProfitsButton({ open }: { open: any[] }) {
   const all = rows.reduce((a, r) => a + r.gain, 0);
   async function go() {
     if (!wins.length) return;
-    if (!confirm(`Sell the ${wins.length} holding${wins.length === 1 ? "" : "s"} in profit now (about +$${total.toFixed(2)} before fees)? Holdings at a loss stay open.`)) return;
     setBusy(true);
     try { const r: any = await api("/api/allsee", { method: "POST", json: { command: "sell all profitable" } }); toast(r.reply, "up"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
