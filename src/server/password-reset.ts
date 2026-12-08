@@ -29,7 +29,9 @@ async function sendEmail(to: string, subject: string, text: string, html: string
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({ from: process.env.EMAIL_FROM || "Merod <onboarding@resend.dev>", to: [to], subject, text, html }),
-  }).catch(() => null);
+  }).catch((e) => { console.error("[auth] email send failed:", e?.message); return null; });
+  // Resend's own error (e.g. sender domain not verified) — never the link itself.
+  if (r && !r.ok) console.error(`[auth] email send refused by Resend (${r.status}): ${(await r.text().catch(() => "")).slice(0, 300)}`);
   return !!r?.ok;
 }
 

@@ -10,5 +10,6 @@ export const POST = route(async (req) => {
   await rateLimit(`forgot:${ip}`, 10, 3600);
   await rateLimit(`forgot:${b.email.toLowerCase()}`, 4, 3600);
   await requestReset(b.email, ip, req.url).catch((e) => console.error("[auth] reset request failed", e?.message));
-  return ok({ sent: true });
+  // Whether this Merod can send email at all (server setup, not about any account).
+  return ok({ sent: true, emailConfigured: !!process.env.RESEND_API_KEY });
 });
