@@ -10,6 +10,7 @@ import { AccountTab as AccountTabUI, ChangePassword } from "@/components/setting
 import { SecurityOverview, useSecurityScore, Panel } from "@/components/settings/SecurityOverview";
 import { usePageTitle, useShell, TALK_FLAG } from "@/components/shell/context";
 import { InterfaceSettings } from "@/components/talk/InterfaceSettings";
+import { LockScreenCard } from "@/components/LockScreenNotifications";
 
 const TABS = [
   { id: "account", label: "Profile", icon: User }, { id: "security", label: "Security", icon: ShieldCheck },
@@ -61,7 +62,7 @@ function SettingsInner() {
           {tab === "keys" && <KeysTab data={data} refresh={refresh} />}
           {tab === "risk" && <div className="space-y-4"><TradingTab data={data} /><RiskTab data={data} refresh={refresh} /><AutomationTab data={data} refresh={refresh} /></div>}
           {tab === "interface" && <InterfaceSettings />}
-          {tab === "notifications" && <NotificationsTab data={data} refresh={refresh} />}
+          {tab === "notifications" && <div className="space-y-4"><LockScreenCard /><NotificationsTab data={data} refresh={refresh} /></div>}
           {tab === "appearance" && <AppearanceTab data={data} refresh={refresh} />}
           {tab === "billing" && <BillingTab />}
           {tab === "data" && <div className="space-y-4"><PrivacyTab data={data} refresh={refresh} /><DataTab /></div>}

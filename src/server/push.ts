@@ -1,0 +1,90 @@
+import "@/lib/server-only-shim";
+import webpush from "web-push";
+import { one, q } from "./db";
+import { decrypt, encrypt } from "./crypto";
+
+/**
+ * Lock-screen notifications (Web Push). Works on iPhone for Merod added to the Home Screen (iOS 16.4+), and on
+ * Android / desktop browsers. The server keys are made once and kept encrypted in the database (no setup needed).
+ * Each kind can be switched off; busy bots are rate-limited so a phone never gets flooded.
+ */
+type Keys = { publicKey: string; privateKey: string };
+let cached: Keys | null = null;
+export async function vapidKeys(): Promise<Keys> {
+  if (cached) return cached;
+  const row = await one<any>("SELECT value_enc FROM app_secrets WHERE key='vapid'");
+  if (row) { cached = JSON.parse(decrypt(row.value_enc, "app:vapid")); return cached!; }
+  const k = webpush.generateVAPIDKeys();
+  await q("INSERT INTO app_secrets (key, value_enc) VALUES ('vapid', $1) ON CONFLICT (key) DO NOTHING", [encrypt(JSON.stringify(k), "app:vapid")]);
+  const again = await one<any>("SELECT value_enc FROM app_secrets WHERE key='vapid'");
+  cached = JSON.parse(decrypt(again!.value_enc, "app:vapid"));
+  return cached!;
+}
+
+export async function saveSubscription(userId: string, sub: { endpoint: string; keys: { p256dh: string; auth: string } }, device?: string) {
+  if (!/^https:\/\//.test(sub.endpoint)) throw new Error("Bad push address");
+  await q(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, device) VALUES ($1,$2,$3,$4,$5)
+           ON CONFLICT (endpoint) DO UPDATE SET user_id=$1, p256dh=$3, auth=$4, device=$5, failures=0`, [userId, sub.endpoint, sub.keys.p256dh, sub.keys.auth, (device ?? "").slice(0, 120)]);
+}
+export async function removeSubscription(userId: string, endpoint: string) {
+  await q("DELETE FROM push_subscriptions WHERE user_id=$1 AND endpoint=$2", [userId, endpoint]);
+}
+
+export type PushPrefs = { trades: "all" | "real" | "off"; profits: boolean; alerts: boolean; bots: boolean; allsee: boolean; mimic: boolean; other: boolean };
+export const DEFAULT_PREFS: PushPrefs = { trades: "real", profits: true, alerts: true, bots: true, allsee: true, mimic: true, other: true };
+
+/** Which switch a notification kind belongs to. */
+function category(kind: string): keyof PushPrefs {
+  if (kind === "fill") return "trades";
+  if (kind === "profit") return "profits";
+  if (kind === "alert" || kind === "system" || kind === "signal") return "alerts";
+  if (kind === "bot" || kind === "auto" || kind === "update" || kind === "review" || kind === "advisor") return "bots";
+  if (kind === "allsee") return "allsee";
+  if (kind === "copy") return "mimic";
+  return "other";
+}
+
+// Rate limit per user and kind (in this process): at most one push per kind every 30s; the rest are counted and
+// mentioned in the next one ("+4 more").
+const last = new Map<string, { at: number; skipped: number }>();
+const GAP_MS = 30_000;
+
+/**
+ * Send one lock-screen notification to every device of this user (and, for a sub-account, to the main account's
+ * devices too, labelled with the sub-account's name). `real` marks real-money trades (for the "real money only" choice).
+ */
+export async function sendPush(userId: string, kind: string, title: string, body = "", link?: string | null, o?: { real?: boolean; force?: boolean }) {
+  try {
+    const u = await one<any>("SELECT push_prefs, parent_user_id, profile_name FROM users WHERE id=$1", [userId]);
+    if (!u) return 0;
+    const prefs: PushPrefs = { ...DEFAULT_PREFS, ...(u.push_prefs ?? {}) };
+    const cat = category(kind);
+    if (!o?.force) {
+      if (cat === "trades" ? prefs.trades === "off" || (prefs.trades === "real" && !o?.real) : !prefs[cat]) return 0;
+      const key = `${userId}:${kind}`, now = Date.now(), l = last.get(key);
+      if (l && now - l.at < GAP_MS) { l.skipped++; return 0; }
+      if (l?.skipped) body = `${body}${body ? " · " : ""}+${l.skipped} more`;
+      last.set(key, { at: now, skipped: 0 });
+    }
+    const owners = [userId, ...(u.parent_user_id ? [u.parent_user_id] : [])];
+    const subs = await q<any>("SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ANY($1::uuid[])", [owners]);
+    if (!subs.length) return 0;
+    const k = await vapidKeys();
+    let sent = 0;
+    for (const s of subs) {
+      const label = s.user_id !== userId && u.profile_name ? `[${u.profile_name}] ` : "";
+      const payload = JSON.stringify({ title: `${label}${title}`.slice(0, 120), body: body.slice(0, 300), url: link || "/", tag: kind });
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload,
+          { vapidDetails: { subject: "mailto:notifications@merod.app", publicKey: k.publicKey, privateKey: k.privateKey }, TTL: 3600, urgency: cat === "alerts" ? "high" : "normal" });
+        sent++;
+        await q("UPDATE push_subscriptions SET last_ok_at=now(), failures=0 WHERE id=$1", [s.id]);
+      } catch (e: any) {
+        // Gone (app deleted / permission removed): forget this device. Other errors: count and drop after 10.
+        if (e?.statusCode === 404 || e?.statusCode === 410) await q("DELETE FROM push_subscriptions WHERE id=$1", [s.id]);
+        else await q("UPDATE push_subscriptions SET failures=failures+1 WHERE id=$1", [s.id]).then(() => q("DELETE FROM push_subscriptions WHERE id=$1 AND failures >= 10", [s.id]));
+      }
+    }
+    return sent;
+  } catch (e: any) { console.error("[push]", e?.message); return 0; }
+}

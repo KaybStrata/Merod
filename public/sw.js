@@ -1,6 +1,6 @@
 // Merod service worker: lets Merod open as an app and shows an offline screen instead of a blank page.
 // It never caches API calls, prices or account pages: those always come live from the server.
-const CACHE = "merod-shell-v1";
+const CACHE = "merod-shell-v2";
 const SHELL = ["/offline.html", "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -23,4 +23,22 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname.startsWith("/icons/")) {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req)));
   }
+});
+
+// Lock-screen notifications from Merod's server.
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: "Merod", body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Merod", {
+    body: d.body || "", icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", tag: d.tag || undefined, data: { url: d.url || "/" },
+  }));
+});
+// Tapping a notification opens Merod on that page (reusing an open Merod window when there is one).
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "/", self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ("focus" in c) { c.navigate(url).catch(() => {}); return c.focus(); } }
+    return self.clients.openWindow(url);
+  }));
 });

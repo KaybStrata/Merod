@@ -640,6 +640,9 @@ export async function applyFill(orderId: string, f: { quantity: number; price: n
     await (await import("../skills")).applySizingSkills(o.user_id, o.source, o.source_ref, Number(o.realized_pnl), o.symbol).catch(() => null);
   await notify(o.user_id, "fill", `${o.is_paper ? "[Paper] " : ""}${o.side === "buy" ? "Bought" : "Sold"} ${fmtQty(f.quantity)} ${o.symbol}`, `@ $${fmtPrice(f.price)} · fee $${f.feeUsd.toFixed(2)}`, `/terminal/${o.asset_id}`);
   await publish(`user:${o.user_id}`, "fill", { orderId, symbol: o.symbol, side: o.side, quantity: f.quantity, price: f.price, paper: o.is_paper, source: o.source });
+  // Lock screen: a sale that made money ("Profit +$12.40 on SOL").
+  if (o.side === "sell" && o.status === "filled" && Number(o.realized_pnl) > 0)
+    void import("../push").then(({ sendPush }) => sendPush(o.user_id, "profit", `${o.is_paper ? "" : "💵 "}Profit +$${Number(o.realized_pnl).toFixed(2)} on ${o.symbol}`, `${o.is_paper ? "Paper" : "Real money"} · sold ${fmtQty(f.quantity)} @ $${fmtPrice(f.price)}${o.source && o.source !== "manual" ? ` · ${o.source === "allsee" ? "AllSee" : o.source === "copy" ? "Mimic" : o.source}` : ""}`, `/terminal/${o.asset_id}`, { real: !o.is_paper })).catch(() => {});
   // Platform-wide live tape: anonymized (no user, account or order identifiers).
   await publish("activity", "trade", { assetId: o.asset_id, symbol: o.symbol, side: o.side, quantity: f.quantity, price: f.price, paper: o.is_paper, source: o.source, ts: Date.now() });
   // OCO: when a bracket child fills, cancel its sibling
@@ -773,6 +776,8 @@ export async function reconcileLiveOrders() {
 export async function notify(userId: string, kind: string, title: string, body = "", link?: string) {
   const r = await one<any>("INSERT INTO notifications (user_id, kind, title, body, link) VALUES ($1,$2,$3,$4,$5) RETURNING *", [userId, kind, title, body, link ?? null]);
   await publish(`user:${userId}`, "notification", r);
+  // Lock screen too (if a device allowed it), by your notification choices; never blocks the caller.
+  void import("../push").then(({ sendPush }) => sendPush(userId, kind, title, body, link, { real: kind === "fill" ? !/^\[Paper\]/.test(title) : /real money|\(real\)/i.test(`${title} ${body}`) })).catch(() => {});
 }
 
 export const fmtQty = (n: number) => (n >= 1000 ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : n >= 1 ? n.toFixed(4).replace(/\.?0+$/, "") : n.toPrecision(4));
