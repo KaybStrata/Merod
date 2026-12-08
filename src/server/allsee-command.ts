@@ -55,6 +55,17 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
   // Real money: only the button.
   if (/\breal money\b|\buse real\b|\blive money\b/.test(t)) return "Switching AllSee to REAL money is done with the Money → Real button above (it asks you to confirm, and the Real money switch + 2FA apply). Paper is unchanged.";
 
+  // Sell only the holdings that are in profit right now: "sell all profitable", "sell profits", "sell winners".
+  if (/^sell\s+(?:all\s+)?(?:the\s+|my\s+)?(?:profitable|profits?|winners|in[- ]profit|green)(?:\s+(?:ones|holdings|trades|positions))?(?:\s+now)?$/.test(t)) {
+    const rows = await q<any>(
+      `SELECT t.id, t.symbol, (a.last_price - t.entry_px) * t.qty AS gain FROM allsee_trades t JOIN assets a ON a.id=t.asset_id
+        WHERE t.user_id=$1 AND t.status='open' AND t.entry_px > 0 AND t.qty > 0 AND a.last_price > t.entry_px`, [userId]);
+    if (!rows.length) return "None of AllSee's holdings are in profit right now, so nothing was sold.";
+    for (const r of rows) await setTargetPct(userId, r.id, 0.0001);
+    await runAllSee(userId).catch(() => null);
+    const sum = rows.reduce((a: number, r: any) => a + Number(r.gain), 0);
+    return `Selling ${rows.length} profitable holding${rows.length === 1 ? "" : "s"} (${rows.map((r: any) => r.symbol).join(", ")}): about +$${sum.toFixed(2)} before fees. Holdings at a loss stay open.`;
+  }
   // Sell now.
   const sellNow = t.match(/^sell\s+(all|everything|[a-z0-9$]{2,12})\s+(now|immediately|right now)\b/) ?? t.match(/^sell\s+(all|everything)$/);
   if (sellNow) {
@@ -152,7 +163,7 @@ function help() {
     "• “turn on” / “turn off” · “watch only” / “auto buy” · “loop off” · “only stocks” / “only coins” / “both”",
     "• “$100 each” · “budget $5000” · “scan every 5 min”",
     "• “sell at 3%” · “sell at $5 profit” · “stop loss 4%” / “no stop loss”",
-    "• “buy SOL” · “buy $250 of BONK” · “sell SOL at 2%” · “sell SOL at $150” · “sell everything at 2%” · “sell all now”",
+    "• “buy SOL” · “buy $250 of BONK” · “sell SOL at 2%” · “sell SOL at $150” · “sell everything at 2%” · “sell all now” · “sell all profitable”",
     "• “top 20 on” · “top 20 every 2 hours” · “top 20 $50 each” · “top 20 sell at 0.5%”",
     "• Schedules: “every day at 9:30am turn on” · “every weekday at 4pm turn off” · “every 4 hours buy SOL $50”",
     "• Questions: “how is AllSee doing?” · “what do you see?” · “what did you learn?” · “show my holdings”",

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Eye, Loader2, Play, Power } from "lucide-react";
+import { ChevronDown, Eye, Loader2, Play, Power } from "lucide-react";
 import { api, useApi } from "@/lib/api";
 import { useRealtime, usePageTitle } from "@/components/shell/context";
 import { cx, useToast } from "@/components/ui";
@@ -75,7 +75,7 @@ export default function AllSeePage() {
 
       <AllSeeActivity data={data} />
       <AllSeeBox onView={(v) => setData(v)} />
-      <Buying s={s} busy={!!busy} onPatch={patch} />
+      <Buying s={s} busy={!!busy} onPatch={patch} open={data.open} />
       <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} pctOf={pctOf} win={win} onPick={pickWin} />
 
       <div className="rounded-xl border border-line bg-panel p-3">
@@ -203,7 +203,7 @@ function Top20({ s, open, busy, onPatch, pctOf, win, onPick }: { s: any; open: a
 
 const SCAN_EVERY: [number, string][] = [[15, "15 sec"], [30, "30 sec"], [60, "1 min"], [300, "5 min"], [900, "15 min"], [1800, "30 min"], [3600, "1 hour"], [14400, "4 hours"]];
 /** Buying: auto-buy or watch only, paper or real money, loop, which markets, how much, and how often it scans. */
-function Buying({ s, busy, onPatch }: { s: any; busy: boolean; onPatch: (b: any, msg?: string) => void }) {
+function Buying({ s, busy, onPatch, open }: { s: any; busy: boolean; onPatch: (b: any, msg?: string) => void; open: any[] }) {
   const seg = (on: boolean, label: string, onClick: () => void, tone = "accent") => (
     <button onClick={onClick} disabled={busy} className={cx("rounded-md px-2.5 py-1 text-[12px] font-semibold", on ? (tone === "real" ? "bg-down/20 text-down" : "bg-accent/20 text-accent-2") : "text-muted hover:text-text")}>{label}</button>
   );
@@ -217,6 +217,7 @@ function Buying({ s, busy, onPatch }: { s: any; busy: boolean; onPatch: (b: any,
         {box("Loop", <>{seg(s.loop !== false, "On", () => onPatch({ loop: true }, "Loop on: after a sale it can buy the same coin again"))}{seg(s.loop === false, "Off", () => onPatch({ loop: false }, "Loop off: each coin/stock is traded once a day at most"))}</>)}
         {box("Markets", <>{seg(s.markets === "both" || !s.markets, "Both", () => onPatch({ markets: "both" }))}{seg(s.markets === "crypto", "Coins", () => onPatch({ markets: "crypto" }))}{seg(s.markets === "stocks", "Stocks", () => onPatch({ markets: "stocks" }))}</>)}
         <SellAllButton />
+        <SellProfitsButton open={open} />
         <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">Scan every</span>
           <select value={Number(s.every_sec)} onChange={(e) => onPatch({ everySec: Number(e.target.value) }, "Scan interval saved")} disabled={busy}
             className="rounded-lg border border-line bg-bg px-2 py-1.5 text-[12.5px] text-text">{SCAN_EVERY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
@@ -527,6 +528,55 @@ function RescanBar({ s, onView, onEvery }: { s: any; onView: (v: any) => void; o
         {custom && <button onClick={applyCustom} className="rounded bg-grad px-1.5 py-0.5 font-semibold text-bg">Set</button>}
       </span>
       <span className="ml-auto text-faint">{lastAt ? `last scan ${ago(lastAt)}` : "not scanned yet"}{s.active ? "" : " · AllSee is off, so it only rescans when you press Rescan"}</span>
+    </div>
+  );
+}
+
+/** Foldable "Sell all profitable": shows every holding's profit right now and sells only the ones in profit. */
+function SellProfitsButton({ open }: { open: any[] }) {
+  const toast = useToast();
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const rows = open.filter((t) => Number(t.entry_px) > 0 && Number(t.qty) > 0).map((t) => {
+    const now = Number(t.last_price), entry = Number(t.entry_px), qty = Number(t.qty);
+    return { id: t.id, symbol: t.symbol, tag: t.kind === "top20" ? "Top 20" : "Scan", entry, now, gain: (now - entry) * qty, pct: ((now - entry) / entry) * 100, value: now * qty };
+  }).sort((a, b) => b.gain - a.gain);
+  const wins = rows.filter((r) => r.gain > 0);
+  const total = wins.reduce((a, r) => a + r.gain, 0);
+  const all = rows.reduce((a, r) => a + r.gain, 0);
+  async function go() {
+    if (!wins.length) return;
+    if (!confirm(`Sell the ${wins.length} holding${wins.length === 1 ? "" : "s"} in profit now (about +$${total.toFixed(2)} before fees)? Holdings at a loss stay open.`)) return;
+    setBusy(true);
+    try { const r: any = await api("/api/allsee", { method: "POST", json: { command: "sell all profitable" } }); toast(r.reply, "up"); }
+    catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
+  }
+  return (
+    <div className="relative flex flex-col gap-1"><span className="text-[11px] text-faint">Profits</span>
+      <button onClick={() => setShow((v) => !v)} className="inline-flex items-center gap-1.5 rounded-lg border border-up/50 px-3 py-1.5 text-[12px] font-semibold text-up hover:bg-up/10">
+        Sell all profitable · {wins.length ? `+$${total.toFixed(2)}` : "none"}<ChevronDown className={cx("size-3.5 transition-transform", show && "rotate-180")} />
+      </button>
+      {show && (
+        <div className="absolute left-0 top-full z-20 mt-1 w-[340px] max-w-[90vw] rounded-xl border border-line bg-panel p-2.5 shadow-xl">
+          <div className="mb-1.5 flex items-center justify-between text-[12px]"><span className="font-semibold">Profit on each holding now</span><span className={cx("num", all >= 0 ? "text-up" : "text-down")}>all: {all >= 0 ? "+" : "−"}${Math.abs(all).toFixed(2)}</span></div>
+          {!rows.length ? <div className="text-[11.5px] text-faint">AllSee isn't holding anything.</div> : (
+            <ol className="max-h-[260px] divide-y divide-line/60 overflow-y-auto text-[11.5px]">
+              {rows.map((r) => (
+                <li key={r.id} className="flex items-center gap-2 py-1">
+                  <span className="w-16 shrink-0 font-semibold">{r.symbol}</span>
+                  <span className="rounded bg-panel-2 px-1 text-[10px] text-faint">{r.tag}</span>
+                  <span className="min-w-0 flex-1 truncate text-faint">{px(r.entry)} → {px(r.now)}</span>
+                  <span className={cx("num shrink-0 text-right", r.gain > 0 ? "text-up" : r.gain < 0 ? "text-down" : "text-muted")}>{r.gain >= 0 ? "+" : "−"}${Math.abs(r.gain).toFixed(2)} <span className="text-faint">{r.pct >= 0 ? "+" : ""}{r.pct.toFixed(2)}%</span></span>
+                </li>
+              ))}
+            </ol>
+          )}
+          <button onClick={go} disabled={busy || !wins.length} className="mt-2 w-full rounded-lg bg-up/15 px-3 py-1.5 text-[12px] font-semibold text-up hover:bg-up/25 disabled:opacity-50">
+            {busy ? "Selling…" : wins.length ? `Sell ${wins.length} in profit · +$${total.toFixed(2)}` : "Nothing in profit right now"}
+          </button>
+          <p className="mt-1 text-[10.5px] text-faint">Profit = (price now − buy price) × amount, before fees. Holdings at a loss stay open (profit-only rule).</p>
+        </div>
+      )}
     </div>
   );
 }

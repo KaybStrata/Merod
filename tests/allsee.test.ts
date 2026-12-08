@@ -241,3 +241,17 @@ test("AllSee Rescan refreshes what it sees without buying anything", async () =>
   assert.equal((await one<any>("SELECT count(*)::int AS n FROM allsee_trades WHERE user_id=$1", [u]))!.n, 0, "nothing bought");
   await q("UPDATE allsee_settings SET active=false WHERE user_id=$1", [u]);
 });
+
+test("AllSee 'sell all profitable' only sells holdings in profit", async () => {
+  const { allSeeCommand } = await import("@/server/allsee-command");
+  const u = await newUser(); await freshPrices();
+  const a = (await one<any>("SELECT id, symbol, last_price FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  const b = (await one<any>("SELECT id, symbol, last_price FROM assets WHERE symbol<>'SOL' AND last_price > 0 LIMIT 1"))!;
+  const win = (await one<any>("INSERT INTO allsee_trades (user_id, asset_id, symbol, status, entry_px, qty, kind) VALUES ($1,$2,$3,'open',$4,1,'scan') RETURNING id", [u, a.id, a.symbol, Number(a.last_price) / 2]))!;
+  const lose = (await one<any>("INSERT INTO allsee_trades (user_id, asset_id, symbol, status, entry_px, qty, kind) VALUES ($1,$2,$3,'open',$4,1,'scan') RETURNING id", [u, b.id, b.symbol, Number(b.last_price) * 2]))!;
+  const r = await allSeeCommand(u, "sell all profitable");
+  assert.match(String(r), /Selling 1 profitable holding/);
+  const t = (id: number) => one<any>("SELECT target_pct FROM allsee_trades WHERE id=$1", [id]);
+  assert.ok((await t(win.id))!.target_pct != null, "winner marked to sell");
+  assert.equal((await t(lose.id))!.target_pct, null, "loser untouched");
+});
