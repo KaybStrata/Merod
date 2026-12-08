@@ -469,3 +469,15 @@ test("Several AllSees (tabs): each has its own settings, holdings, P&L and comma
   await assert.rejects(() => removeAllSee(u, 2), /still holds/);
   await assert.rejects(() => removeAllSee(u, 1), /first AllSee/);
 });
+
+test("After Jump in, the Top loop buys with real money (never falls back to paper) and says so once if there's no live account", async () => {
+  const { setAllSee, runAllSee } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  const sol = (await one<any>("SELECT id FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  const bonk = (await one<any>("SELECT id FROM assets WHERE symbol<>'SOL' AND last_price > 0 LIMIT 1"))!;
+  await setAllSee(u, { active: false, top20Active: true, top20Usd: 50, realMoney: true });
+  await q("UPDATE allsee_settings SET top20_basket=$2, top20_refreshed_at=now() WHERE user_id=$1", [u, JSON.stringify([{ assetId: sol.id, symbol: "SOL", group: "meme", change24h: 5 }, { assetId: bonk.id, symbol: "X", group: "meme", change24h: 4 }])]);
+  const r: any = await runAllSee(u);
+  assert.equal((await one<any>("SELECT count(*)::int AS n FROM orders WHERE user_id=$1 AND side='buy' AND is_paper", [u]))!.n, 0, "no paper buys after Jump in");
+  assert.equal(r.notes.filter((n: string) => /Real money/.test(n)).length, 1, JSON.stringify(r.notes));
+});

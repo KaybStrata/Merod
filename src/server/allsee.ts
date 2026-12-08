@@ -175,12 +175,21 @@ async function runTop20(userId: string, s: any, acct: any, place: any, notes: st
     const t = await one<any>(`INSERT INTO allsee_trades (user_id, instance, asset_id, symbol, kind, score, signals) VALUES ($1,${I()},$2,$3,'top20',0,$4) RETURNING id`,
       [userId, b.assetId, b.symbol, JSON.stringify([{ key: "momentum", strength: 1, note: `Top 10 ${b.group === "meme" ? "Solana meme coin" : "stock"} (+${b.change24h.toFixed(1)}% in 24h)` }])]);
     try {
-      const { order } = await place({ asset: { assetId: b.assetId }, side: "buy", orderType: "market", notionalUsd: usd, timeInForce: "gtc", accountId: acct.id } as any, ctx(String(t!.id), `allsee:${t!.id}:buy`));
+      // Real money (after Jump in): buy from your live account for this coin/stock, with the same checks as any real order.
+      const { liveAccountFor } = await import("./engine/engine");
+      const bAcct = s.real_money ? await liveAccountFor(userId, b.assetId).catch((e: any) => { throw new Error(`Real money: ${e.message}`); }) : acct;
+      const { order } = await place({ asset: { assetId: b.assetId }, side: "buy", orderType: "market", notionalUsd: usd, timeInForce: "gtc", accountId: bAcct.id } as any,
+        { ...ctx(String(t!.id), `allsee:${t!.id}:buy`), userConfirmed: !s.real_money });
       if (["filled", "partially_filled"].includes(order.status)) {
         await q("UPDATE allsee_trades SET buy_order_id=$2, entry_px=$3, qty=$4 WHERE id=$1", [t!.id, order.id, Number(order.avg_fill_price), Number(order.filled_quantity)]);
-        notes.push(`Top 20: bought $${usd} of ${b.symbol}`);
-      } else await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [t!.id, String(order.status_reason ?? order.status).slice(0, 200)]);
-    } catch (e: any) { await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [t!.id, String(e?.message ?? e).slice(0, 200)]); }
+        notes.push(`Top 20: bought $${usd} of ${b.symbol}${s.real_money ? " (real money)" : ""}`);
+      } else await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [t!.id, (order.status === "pending_approval" ? "Waiting for your approval (Portfolio → Orders)" : String(order.status_reason ?? order.status)).slice(0, 200)]);
+    } catch (e: any) {
+      const msg = String(e?.message ?? e);
+      await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [t!.id, msg.slice(0, 200)]);
+      // No live account / switch off: say it once this round instead of trying every coin.
+      if (/^Real money:/.test(msg)) { notes.push(`Top loop: ${msg}`); break; }
+    }
   }
 }
 

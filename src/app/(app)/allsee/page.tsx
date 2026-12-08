@@ -24,6 +24,7 @@ export default function AllSeePage() {
   const { data, refresh, setData } = useApi<any>(A("/api/allsee"), { refreshMs: 10_000 });
   useRealtime((e) => { if (e.type === "allsee" || e.type === "fill") refresh(); });
   const [busy, setBusy] = useState<string | null>(null);
+  const [jumpOpen, setJumpOpen] = useState(false);
   const [edit, setEdit] = useState<Record<string, string>>({});
   const s = data?.settings;
   const scan = s?.last_scan ?? {};
@@ -101,7 +102,7 @@ export default function AllSeePage() {
         <span className="text-[12px] text-faint">{s.last_run_at ? `last scan ${ago(s.last_run_at)} · ${scan.seen ?? 0} coins & stocks seen` : "hasn't scanned yet"}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <span className="flex items-center gap-1.5 rounded-lg border border-line px-2 py-1" title="Merod's Real money switch (for all of Merod; needs 2FA)"><RealMoneySwitch owner={owner} /></span>
-          <AllSeeJumpIn s={s} onPatch={patch} />
+          <AllSeeJumpIn s={s} onPatch={patch} open={jumpOpen} onToggle={() => setJumpOpen((o) => !o)} />
           <button onClick={runNow} disabled={!!busy} title="Refresh what AllSee sees (doesn't buy or sell)" className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[12.5px] text-muted hover:text-text">{busy === "run" ? <Loader2 className="size-3.5 animate-spin" /> : <Eye className="size-3.5" />}Scan now</button>
           <button onClick={manualScan} disabled={!!busy} title="One full round per press: scan everything, buy the strong setups (your settings and skills apply), sell anything that hit its target. Works even while AllSee is off."
             className="inline-flex items-center gap-1.5 rounded-lg border border-accent/50 px-3 py-1.5 text-[12.5px] font-semibold text-accent-2 hover:bg-accent/10">{busy === "manual" ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}Manual scan</button>
@@ -111,6 +112,7 @@ export default function AllSeePage() {
       </div>
       <p className="text-[12.5px] text-muted">AllSee scans everything at once: what made <b>you</b> money, what the wallets you mimic and the top public wallets are trading, what other Merod traders are buying, the strongest movers in crypto and stocks, and what Tomo learned. It buys what the most signals agree on, sells at its take-profit (or stop-loss), and after every closed trade gives the signals that really made money more say. {s.real_money ? "REAL money (your live accounts; the Real money switch, 2FA and your limits apply)" : "Paper money"}; your skills and profit-only rule still apply.</p>
 
+      {jumpOpen && <JumpInPanel data={data} owner={owner} name={list.find((t) => t.instance === inst)?.name ?? "AllSee"} onPatch={patch} onClose={() => setJumpOpen(false)} />}
       <div>
         <div className="flex items-end gap-0.5 overflow-x-auto border-b border-line px-1" role="tablist" aria-label="Your AllSees">
           {list.map((t) => {
@@ -791,16 +793,112 @@ function AllSeeTakeProfit() {
   );
 }
 
-/** Jump in: move AllSee from paper to real money (or back). Real buys need Merod's Real money switch on, 2FA and a connected live account. */
-function AllSeeJumpIn({ s, onPatch }: { s: any; onPatch: (b: any, msg?: string) => void }) {
+/** Jump in button: opens the Jump in panel (paper → real money), or shows that this AllSee is on real money. */
+function AllSeeJumpIn({ s, onPatch, open, onToggle }: { s: any; onPatch: (b: any, msg?: string) => void; open: boolean; onToggle: () => void }) {
   if (s.real_money) return (
-    <button onClick={() => { if (confirm("Move AllSee back to paper money? Real holdings it already bought stay in your live account and still sell at their targets.")) onPatch({ realMoney: false }, "AllSee is back on paper money"); }}
-      title="AllSee is trading REAL money. Tap to go back to paper."
-      className="inline-flex items-center gap-1.5 rounded-lg border border-down/60 bg-down/10 px-3 py-1.5 text-[12.5px] font-semibold text-down hover:bg-down/20"><Rocket className="size-3.5" />Real money · back to paper</button>
+    <button onClick={onToggle} title="This AllSee trades REAL money. Open to see it or go back to paper."
+      className="inline-flex items-center gap-1.5 rounded-lg border border-down/60 bg-down/10 px-3 py-1.5 text-[12.5px] font-semibold text-down hover:bg-down/20"><Rocket className="size-3.5" />Real money{open ? " ▴" : " ▾"}</button>
   );
   return (
-    <button onClick={() => { if (confirm("Jump in: AllSee buys with REAL money from your connected live accounts from now on. Merod's Real money switch must be on (2FA), and your limits and profit-only rule still apply; some orders may wait for your approval. Continue?")) onPatch({ realMoney: true }, "Jumped in: AllSee now buys with real money (Real money switch + 2FA apply)"); }}
-      title="Jump in: run AllSee with real money"
-      className="inline-flex items-center gap-1.5 rounded-lg border border-warn/50 px-3 py-1.5 text-[12.5px] font-semibold text-warn hover:bg-warn/10"><Rocket className="size-3.5" />Jump in</button>
+    <button onClick={onToggle} aria-expanded={open} title="Jump in: see what this AllSee does on paper, then switch it to real money and keep it running"
+      className={cx("inline-flex items-center gap-1.5 rounded-lg border border-warn/50 px-3 py-1.5 text-[12.5px] font-semibold text-warn hover:bg-warn/10", open && "bg-warn/10")}><Rocket className="size-3.5" />Jump in{open ? " ▴" : " ▾"}</button>
+  );
+}
+
+/**
+ * Jump in panel: everything this AllSee is doing on paper (loops, trades, scans of profitable and watched coins/stocks),
+ * whether real money is ready, and one button that switches it to real money and keeps it all running.
+ */
+function JumpInPanel({ data, owner, name, onPatch, onClose }: { data: any; owner: boolean; name: string; onPatch: (b: any, msg?: string) => void; onClose: () => void }) {
+  const s = data.settings;
+  const rm = useApi<any>(owner ? "/api/admin/real-money" : null).data;
+  const live = !!rm?.flags?.some((f: any) => (f.key === "live_crypto_trading" || f.key === "live_brokerage_trading") && f.enabled);
+  const [each, setEach] = useState(String(Number(s.trade_usd)));
+  const [topEach, setTopEach] = useState(String(Number(s.top20_usd ?? 100)));
+  const [keepOn, setKeepOn] = useState(true);
+  const open: any[] = data.open ?? [];
+  const value = open.reduce((a, t) => a + Number(t.last_price) * Number(t.qty ?? 0), 0);
+  const unreal = open.reduce((a, t) => a + (Number(t.last_price) - Number(t.entry_px)) * Number(t.qty ?? 0), 0);
+  const loops = open.filter((t) => t.loop).length;
+  const top: any[] = (s.last_scan?.top ?? []).slice(0, 8);
+  const held = new Set(open.map((t) => t.asset_id));
+  const ready = { sw: live, twoFa: !!rm?.twoFactor, acct: (rm?.liveAccounts?.length ?? 0) > 0 };
+  const allReady = owner && ready.sw && ready.twoFa && ready.acct;
+  const go = () => {
+    if (!confirm(`Switch “${name}” to REAL money and keep it running?\n\n• New buys and loop re-buys use your live accounts: $${Number(each) || Number(s.trade_usd)} each (scan)${s.top20_active ? `, $${Number(topEach) || Number(s.top20_usd)} each (Top loop)` : ""}.\n• Paper holdings stay on paper and still sell at their targets.\n• Your limits, 2FA and profit-only rule apply; some orders may wait for your approval.`)) return;
+    const body: any = { realMoney: true };
+    if (Number(each) > 0) body.tradeUsd = Number(each);
+    if (Number(topEach) > 0) body.top20Usd = Number(topEach);
+    if (keepOn && !s.active && !s.top20_active) body.active = true;
+    onPatch(body, `Jumped in: ${name} now trades real money and keeps running`);
+    onClose();
+  };
+  const tick = (ok: boolean, label: string, href?: string) => <li className="flex items-center gap-1.5">{ok ? "✅" : "❌"} {href && !ok ? <Link href={href} className="underline hover:text-text">{label}</Link> : label}</li>;
+  return (
+    <section className="rounded-2xl border border-warn/40 bg-warn/[0.04] p-4">
+      <div className="flex items-center gap-2">
+        <Rocket className="size-4 text-warn" />
+        <div className="text-[14px] font-semibold">Jump in · {name}: paper → real money</div>
+        <button onClick={onClose} className="ml-auto rounded-md px-1.5 text-faint hover:text-text" aria-label="Close">✕</button>
+      </div>
+      <p className="mt-1 text-[12px] text-muted">Here&apos;s what {name} is doing on {s.real_money ? "REAL money" : "paper"} right now. Switch it to real money and it keeps going with the same loops, scans and sell rules.</p>
+
+      <div className="mt-3 grid gap-3 lg:grid-cols-3">
+        <div className="rounded-xl border border-line bg-panel p-3 text-[12px]">
+          <div className="mb-1 font-semibold">Loops</div>
+          <ul className="space-y-0.5 text-muted">
+            <li><span className={s.top20_active ? "text-up" : "text-faint"}>●</span> Top loop {s.top20_active ? <>on: top {Number(s.top_coins ?? 10)} coins + {Number(s.top_stocks ?? 10)} stocks · ${Number(s.top20_usd)} each · sell at +{Number(s.top20_tp_pct)}% · buys again</> : "off"}</li>
+            <li><span className={s.active ? "text-up" : "text-faint"}>●</span> Scan {s.active ? <>on: every {Number(s.every_sec) >= 60 ? `${Number(s.every_sec) / 60} min` : `${s.every_sec} sec`} · ${Number(s.trade_usd)} each · sell at +{Number(s.take_profit_pct)}%{Number(s.take_profit_usd) > 0 ? ` or $${Number(s.take_profit_usd)} profit` : ""}</> : "off (Manual scan only)"}</li>
+            <li><span className={loops ? "text-up" : "text-faint"}>●</span> {loops} holding{loops === 1 ? "" : "s"} on loop (sell → buy again){s.loop === false ? " · Loop is off" : ""}</li>
+          </ul>
+        </div>
+        <div className="rounded-xl border border-line bg-panel p-3 text-[12px]">
+          <div className="mb-1 font-semibold">Trades</div>
+          <div className="text-muted">Holding <b className="text-text">{open.length}</b> · worth ${value.toFixed(2)} · <span className={unreal >= 0 ? "text-up" : "text-down"}>{unreal >= 0 ? "+" : "−"}${Math.abs(unreal).toFixed(2)}</span> open</div>
+          {(data.frames ?? []).map((f: any) => <div key={f.label} className="text-muted">Sold {f.label === "all" ? "all time" : `last ${f.label}`}: <span className={f.profit >= 0 ? "text-up" : "text-down"}>{money(f.profit)}</span> · {f.wins}/{f.closed} won</div>)}
+        </div>
+        <div className="rounded-xl border border-line bg-panel p-3 text-[12px]">
+          <div className="mb-1 font-semibold">Scans · profitable &amp; watched</div>
+          {!top.length ? <div className="text-faint">Press Scan now to see what it finds.</div> : (
+            <ol className="space-y-0.5">{top.map((c) => (
+              <li key={c.assetId} className="flex items-center gap-1.5">
+                <span className="w-16 truncate font-semibold">{c.symbol}</span>
+                <span className={Number(c.change24h) >= 0 ? "text-up" : "text-down"}>{Number(c.change24h) >= 0 ? "+" : ""}{Number(c.change24h ?? 0).toFixed(1)}%</span>
+                <span className="text-faint">score {Number(c.score).toFixed(1)}</span>
+                <span className={cx("ml-auto rounded px-1 text-[10px]", held.has(c.assetId) ? "bg-up/15 text-up" : "bg-panel-2 text-faint")}>{held.has(c.assetId) ? "Holding" : "Watching"}</span>
+              </li>
+            ))}</ol>
+          )}
+        </div>
+      </div>
+
+      {s.real_money ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-down/40 bg-down/10 p-3 text-[12.5px]">
+          <span className="font-semibold text-down">{name} is trading REAL money.</span>
+          <button onClick={() => { if (confirm(`Move ${name} back to paper? Real holdings stay in your live account and still sell at their targets.`)) { onPatch({ realMoney: false }, `${name} is back on paper money`); onClose(); } }} className="ml-auto rounded-lg border border-line px-3 py-1.5 font-semibold hover:bg-panel-2">Back to paper</button>
+        </div>
+      ) : (
+        <div className="mt-3 grid gap-3 rounded-xl border border-line bg-panel p-3 text-[12px] lg:grid-cols-[1fr_1.2fr]">
+          <div>
+            <div className="mb-1 font-semibold">Real money ready?</div>
+            {!owner ? <p className="text-muted">Real money is for the account owner only.</p> : (
+              <ul className="space-y-0.5 text-muted">
+                {tick(ready.sw, "Real money switch on (top of this page)")}
+                {tick(ready.twoFa, "Two-factor authentication", "/settings?tab=security")}
+                {tick(ready.acct, "A connected real account", "/wallet")}
+              </ul>
+            )}
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-[11px] text-muted">Each buy (scan)<span className="mt-0.5 flex items-center gap-1"><input value={each} onChange={(e) => setEach(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" className="w-20 rounded-md border border-line bg-bg px-2 py-1 text-[12.5px] text-text" /><span>$</span></span></label>
+            <label className="text-[11px] text-muted">Each buy (Top loop)<span className="mt-0.5 flex items-center gap-1"><input value={topEach} onChange={(e) => setTopEach(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" className="w-20 rounded-md border border-line bg-bg px-2 py-1 text-[12.5px] text-text" /><span>$</span></span></label>
+            {!s.active && !s.top20_active && <label className="flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={keepOn} onChange={(e) => setKeepOn(e.target.checked)} />Turn it on</label>}
+            <button onClick={go} disabled={!allReady} title={allReady ? "" : "Finish the checklist first"}
+              className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-warn/90 px-3 py-2 text-[12.5px] font-semibold text-bg hover:bg-warn disabled:opacity-50"><Rocket className="size-3.5" />Switch to real money &amp; continue</button>
+            <p className="w-full text-[10.5px] text-faint">Paper holdings stay on paper and finish their sells. From now on, new buys and loop re-buys use real money, with the same loops, scans and sell rules. Your limits, 2FA and profit-only rule apply.</p>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
