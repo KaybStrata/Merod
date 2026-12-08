@@ -150,6 +150,15 @@ export async function auditPaper() {
           COUNT(*) FILTER (WHERE updated_at > now() - interval '${iv}')::int AS c${i}`).join(",")}
          FROM orders WHERE user_id=$1 AND is_paper AND side='sell' AND status IN ('filled','partially_filled')`, [u.id]);
     console.warn(`[audit] owner paper: cash=$${cash.toFixed(2)} held=$${held.toFixed(2)} total=$${(cash + held).toFixed(2)} e-wallets=$${ew.toFixed(2)} put-in=$${put.toFixed(2)}`);
+    // Which account the owner signs in with (no passwords — those are only stored as hashes).
+    try {
+      const acc = await one<any>(`SELECT u.email, u.created_at,
+          (SELECT max(created_at) FROM audit_logs a WHERE a.user_id=u.id AND a.action='auth.login') AS last_login,
+          (SELECT max(created_at) FROM orders o WHERE o.user_id=u.id) AS last_order, u.totp_enabled,
+          (SELECT max(created_at) FROM password_resets r WHERE r.user_id=u.id) AS last_reset
+        FROM users u WHERE u.id=$1`, [u.id]);
+      if (acc) console.warn(`[audit] owner account: email=${acc.email} · created ${new Date(acc.created_at).toISOString().slice(0, 10)} · last sign-in ${acc.last_login ? new Date(acc.last_login).toISOString() : "unknown"} · last trade ${acc.last_order ? new Date(acc.last_order).toISOString() : "none"} · 2FA ${acc.totp_enabled ? "on" : "off"} · last reset link asked for ${acc.last_reset ? new Date(acc.last_reset).toISOString() : "never"}`);
+    } catch (e: any) { console.warn(`[audit] owner account check failed: ${String(e?.message ?? e).slice(0, 160)}`); }
     // Profit you can take as cash, per source, and the profit rules that already move it.
     try {
       const { takeableProfit } = await import("./ewallets");
