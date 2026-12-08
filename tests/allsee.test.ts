@@ -385,3 +385,27 @@ test("AllSee box creates and names e-wallets and channels AllSee's profits to th
   assert.match(await allSeeCommand(u, "send 10% of profits from everything to Rainy Day"), /all your profits/);
   assert.match(await allSeeCommand(u, "show my e-wallets"), /Rainy Day/);
 });
+
+test("Take AllSee profit as cash into an e-wallet (only what's left, tagged AllSee)", async () => {
+  const { allSeeCommand } = await import("@/server/allsee-command");
+  const { takeableProfit, listWallets } = await import("@/server/ewallets");
+  const u = await newUser(); await freshPrices();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const sol = (await one<any>("SELECT id FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  // Two AllSee sales made $30 and $10 profit; one Mimic sale made $5.
+  for (const [src, pnl] of [["allsee", 30], ["allsee", 10], ["copy", 5]] as const)
+    await q(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl)
+             VALUES ($1,$2,$3,'paper',$4,$5,'sell','market',1,true,'filled',1,1,$6)`, [u, acct.id, sol.id, randomUUID(), src, pnl]);
+  let t = await takeableProfit(u);
+  assert.equal(t.sources.find((x) => x.source === "allsee")!.canTake, 40);
+  assert.match(await allSeeCommand(u, "how much profit can I take?"), /\$40/);
+  await allSeeCommand(u, "create an e-wallet called Vault");
+  assert.match(await allSeeCommand(u, "take $25 of profit to Vault"), /Took \$25 of AllSee profit/);
+  t = await takeableProfit(u);
+  assert.equal(t.sources.find((x) => x.source === "allsee")!.canTake, 15, "only what's left");
+  assert.equal(t.sources.find((x) => x.source === "copy")!.canTake, 5, "Mimic untouched");
+  const v = (await listWallets(u)).find((w) => w.name === "Vault")!;
+  assert.equal(v.balance, 25); assert.equal(v.from_allsee, 25);
+  assert.match(await allSeeCommand(u, "take my profit to Vault"), /Took \$15/);
+  assert.match(await allSeeCommand(u, "take my profit to Vault"), /no AllSee profit left/i);
+});

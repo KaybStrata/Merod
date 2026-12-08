@@ -5,10 +5,11 @@ import { api, useApi } from "@/lib/api";
 import { usePageTitle, useRealtime } from "@/components/shell/context";
 import { cx, Empty, useToast } from "@/components/ui";
 import { ago } from "@/lib/format";
+import { TakeProfit } from "@/components/TakeProfit";
 
 const money = (n: number) => `$${Number(n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const inp = "rounded-lg border border-line bg-bg-2 px-2.5 py-1.5 text-[12.5px] outline-none focus:border-accent/60";
-const SOURCES: [string, string][] = [["copy", "Mimic / copy"], ["auto", "Auto trading"], ["manual", "Manual trades"], ["prompt", "Prompt trades"], ["signal", "Signal bots"]];
+const SOURCES: [string, string][] = [["allsee", "AllSee"], ["copy", "Mimic / copy"], ["auto", "Auto trading"], ["manual", "Manual trades"], ["prompt", "Prompt trades"], ["signal", "Signal bots"]];
 
 /**
  * E-wallets: named money pots inside Merod (not crypto wallets). Profit rules channel a share of every winning sell into
@@ -41,6 +42,8 @@ export default function EWalletsPage() {
         </div>
         <p className="mt-3 text-[12px] text-muted">E-wallets are money pots inside Merod, not crypto wallets. Add a rule like “20% of all profits” and after every winning sell that share moves out of your trading cash into the e-wallet, so it's kept, not traded again. Paper profits really move; real-money profits are set aside here and stay in your broker account. You can also type it: “send 20% of all my profits to Savings”, “move $100 from Savings to trading”.</p>
       </section>
+
+      <TakeProfit wallets={wallets} onDone={refresh} />
 
       {!data ? <div className="flex items-center gap-2 p-4 text-muted"><Loader2 className="size-4 animate-spin" />Loading…</div> : !wallets.length ? (
         <Empty icon={<PiggyBank className="size-6" />} title="No e-wallets yet">Create one above, then add a profit rule.</Empty>

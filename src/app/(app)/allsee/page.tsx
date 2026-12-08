@@ -7,6 +7,8 @@ import { cx, useToast } from "@/components/ui";
 import { ago } from "@/lib/format";
 import { ScopePnlCard } from "@/components/ScopePnl";
 import { SkillsMenu } from "@/components/shell/SkillsMenu";
+import { TakeProfit } from "@/components/TakeProfit";
+import Link from "next/link";
 
 const money = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const px = (n: any) => (Number(n) >= 1 ? `$${Number(n).toFixed(2)}` : `$${Number(n).toPrecision(4)}`);
@@ -85,6 +87,7 @@ export default function AllSeePage() {
       </div>
 
       <AllSeeActivity data={data} />
+      <AllSeeTakeProfit />
       <AllSeeBox onView={(v) => setData(v)} />
       <Buying s={s} busy={!!busy} onPatch={patch} open={data.open} onView={(v) => setData(v)} />
       <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} pctOf={pctOf} win={win} onPick={pickWin} />
@@ -652,6 +655,65 @@ function SellHoldingsButton({ open, onView }: { open: any[]; onView: (v: any) =>
           <p className="mt-1 text-[10.5px] text-faint">Sells right away. Anything at a loss waits and sells as soon as it&apos;s in profit (your profit-only rule).</p>
         </div>
       )}
+    </div>
+  );
+}
+
+/** AllSee's e-wallets: take AllSee profit as cash, see which e-wallets get AllSee money, create one, and add an AllSee profit rule. */
+function AllSeeTakeProfit() {
+  const toast = useToast();
+  const ew = useApi<any>("/api/e-wallets", { refreshMs: 30_000 });
+  const wallets: any[] = ew.data?.wallets ?? [];
+  const [name, setName] = useState(""), [pct, setPct] = useState("20"), [to, setTo] = useState(""), [busy, setBusy] = useState<string | null>(null);
+  const allseeRules = (w: any) => w.rules.filter((r: any) => r.active && (r.scope === "all" || (r.scope === "source" && r.scope_ref === "allsee")));
+  const mine = wallets.filter((w) => allseeRules(w).length || w.from_allsee > 0);
+  const target = to || wallets[0]?.id || "";
+  async function run(key: string, fn: () => Promise<any>, msg: string) {
+    setBusy(key);
+    try { await fn(); toast(msg, "up"); ew.refresh(); } catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
+  }
+  return (
+    <div className="grid gap-3 lg:grid-cols-2">
+      <TakeProfit wallets={wallets} only="allsee" compact onDone={() => ew.refresh()} />
+      <section className="rounded-xl border border-line bg-panel p-3">
+        <div className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold">AllSee e-wallets <Link href="/e-wallets" className="ml-auto text-[11px] font-normal text-accent-2 hover:underline">All e-wallets →</Link></div>
+        {!ew.data ? <div className="text-[12px] text-faint">Loading…</div> : !mine.length ? (
+          <div className="text-[12px] text-faint">{wallets.length ? "None of your e-wallets get AllSee money yet. Add a rule below, or press Take." : "No e-wallets yet. Create one below (or type “create an e-wallet called Savings” in the AllSee box)."}</div>
+        ) : (
+          <ol className="space-y-1.5 text-[12px]">
+            {mine.map((w) => {
+              const prog = w.goal_usd ? Math.min(100, ((w.balance + w.earmarked) / w.goal_usd) * 100) : null;
+              return (
+                <li key={w.id} className="rounded-lg border border-line/70 px-2 py-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold">{w.name}</span>
+                    <span className="num ml-auto">${w.balance.toFixed(2)}</span>
+                  </div>
+                  <div className="text-[11px] text-muted">
+                    {w.from_allsee > 0 ? <span className="text-up">${w.from_allsee.toFixed(2)} from AllSee</span> : "nothing from AllSee yet"}
+                    {allseeRules(w).length > 0 && <> · gets {allseeRules(w).map((r: any) => `${r.percent}% of ${r.scope === "all" ? "all profits" : "AllSee profits"}`).join(", ")}</>}
+                  </div>
+                  {prog != null && <div className="mt-1 h-1 rounded-full bg-panel-2"><div className="h-1 rounded-full bg-grad" style={{ width: `${prog}%` }} /></div>}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-line pt-2 text-[12px]">
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New e-wallet name" className="w-36 rounded-md border border-line bg-bg px-2 py-1 text-[12px] outline-none focus:border-accent/60" />
+          <button onClick={() => name.trim() && run("create", () => api("/api/e-wallets", { method: "POST", json: { name: name.trim() } }).then(() => setName("")), `E-wallet “${name.trim()}” created`)} disabled={!!busy || !name.trim()} className="rounded-md bg-grad px-2 py-1 font-semibold text-bg disabled:opacity-50">Create</button>
+        </div>
+        {wallets.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
+            <span className="text-muted">Send</span>
+            <input value={pct} onChange={(e) => setPct(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" className="w-12 rounded-md border border-line bg-bg px-1.5 py-1 text-[12px]" />
+            <span className="text-muted">% of every AllSee profit to</span>
+            <select value={target} onChange={(e) => setTo(e.target.value)} className="rounded-md border border-line bg-bg px-1.5 py-1 text-[12px]">{wallets.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
+            <button onClick={() => run("rule", () => api("/api/e-wallets/rules", { method: "POST", json: { walletId: target, percent: Number(pct), scope: "source", scopeRef: "allsee", scopeLabel: "AllSee" } }), `${pct}% of AllSee profits now go to ${wallets.find((w) => w.id === target)?.name}`)}
+              disabled={!!busy || !(Number(pct) > 0 && Number(pct) <= 100)} className="rounded-md border border-accent/50 px-2 py-1 font-semibold text-accent-2 hover:bg-accent/10 disabled:opacity-50">Add rule</button>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import "@/lib/server-only-shim";
 import { q } from "./db";
-import { listWallets, findWallet, createWallet, addRule, moveMoney } from "./ewallets";
+import { listWallets, findWallet, createWallet, addRule, moveMoney, takeableProfit, takeProfit, sourceLabel } from "./ewallets";
 
 /**
  * Prompt box for e-wallets:
@@ -19,6 +19,33 @@ export async function ewalletCommand(userId: string, raw: string, o?: { allsee?:
   const nameIn = (s: string) => wallets.filter((w) => new RegExp(`\\b${w.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(s)).sort((a, b) => b.name.length - a.name.length)[0];
   const mentionsEw = /\be-?wallets?\b|\be wallets?\b/i.test(t);
   const mentionsKnown = !!nameIn(t);
+  // Take profit as cash.
+  const takeAsk = !/%/.test(t) && (/\b(how much|what)\b[^?]*\bprofits?\b[^?]*\b(take|cash out|withdraw|move|put|keep)\b/i.test(t) || /\bprofits?\b[^?]*\b(can i|i can|could i)\b[^?]*\b(take|cash out|withdraw|keep)\b/i.test(t) || /\b(take|cash out)\s*able\b|\btakeable\b/i.test(t));
+  const takeDo = !takeAsk && !/%/.test(t) && /^(please\s+)?(take|cash out|move|put|send|bank|lock in)\b/i.test(t) && /\bprofits?\b/i.test(t) && (mentionsEw || mentionsKnown || /\b(as cash|to cash|into cash|cash out)\b/i.test(t));
+  if (takeAsk || takeDo) {
+    const SRCS: [RegExp, string][] = [[/\ball ?see\b/i, "allsee"], [/\b(mimic|copy)\b/i, "copy"], [/\bauto\b/i, "auto"], [/\bbots?\b/i, "bot"], [/\bagents?\b/i, "agent"], [/\bprompts?\b/i, "prompt"], [/\bmanual\b/i, "manual"]];
+    const everything = /\b(everything|all (my )?(trading|profits?)|every (bot|trade)|across merod|total)\b/i.test(t);
+    const source = SRCS.find(([re]) => re.test(t))?.[1] ?? (o?.allsee && !everything ? "allsee" : null);
+    const tp = await takeableProfit(userId);
+    const pool = source ? tp.sources.filter((x) => x.source === source) : tp.sources;
+    const can = Math.min(pool.reduce((a, x) => a + x.canTake, 0), tp.freeCash);
+    const what = source ? `${sourceLabel(source)} profit` : "profit";
+    if (takeAsk) {
+      if (!pool.length) return `No ${what} from sales yet, so there's nothing to take as cash.`;
+      const lines = pool.filter((x) => x.realized !== 0).map((x) => `• ${x.label}: made ${money(x.realized)} from sales · ${money(x.taken)} already in e-wallets · ${money(x.canTake)} you can take`);
+      const capped = can < pool.reduce((a, x) => a + x.canTake, 0) ? ` (capped at your free trading cash, ${money(tp.freeCash)}; the rest is in holdings)` : "";
+      return `You can take ${money(can)} of ${what} as cash${capped}.\n${lines.join("\n")}\nTake it with “take my ${source ? `${sourceLabel(source)} ` : ""}profit to Savings”, or use Profit you can take on the E-wallets page.`;
+    }
+    let w = nameIn(t);
+    const toName = t.match(/\b(?:to|into|in)\s+(?:my\s+|the\s+)?["“']?([^"”',.]+?)["”']?(?:\s+e-?\s?wallet)?\s*$/i)?.[1]?.trim();
+    if (!w && toName && !/^(cash|my cash|an? e-?wallet|e-?wallets?)$/i.test(toName)) w = (await findWallet(userId, toName)) ?? await createWallet(userId, toName.replace(/\s+e-?\s?wallet$/i, ""));
+    if (!w) return wallets.length ? `Which e-wallet should get it? You have ${wallets.map((x) => x.name).join(", ")}. e.g. “take my ${source ? `${sourceLabel(source)} ` : ""}profit to ${wallets[0].name}”.` : "Make an e-wallet first, e.g. “create an e-wallet called Savings”, then “take my profit to Savings”.";
+    const a = amt(t);
+    try {
+      const r = await takeProfit(userId, { walletId: w.id, source, amount: a });
+      return `Took ${money(r.amount)} of ${what} as cash into “${r.wallet}”${r.moved.length > 1 ? ` (${r.moved.map((m) => `${m.label} ${money(m.amount)}`).join(", ")})` : ""}. It's out of trading cash now, so it won't be traded again.${r.left >= 0.01 ? ` ${money(r.left)} more is still available to take.` : ""}`;
+    } catch (e: any) { return e.message; }
+  }
   if (!mentionsEw && !(mentionsKnown && /\b(profits?|move|transfer|send|put|channel|route|how much|balance|stop)\b/i.test(t))) return null;
 
   // Show / balance

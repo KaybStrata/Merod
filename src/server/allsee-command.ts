@@ -30,6 +30,13 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
   const t = text.toLowerCase();
   if (!t) return help();
 
+  // E-wallets: "create an e-wallet called Savings", "send 20% of profits to Savings" (AllSee's profits), "show my e-wallets", "move $100 to Savings", "how much profit can I take?", "take my profit to Savings".
+  {
+    const { ewalletCommand } = await import("./ewallet-prompt");
+    const r = await ewalletCommand(userId, text, { allsee: true });
+    if (r) return r;
+  }
+
   // Scheduling a timed action ("every day at 9:30am turn on", "at 4pm turn off", "every 4 hours buy SOL $50").
   if (/^(every|at|on|daily|weekdays?|tomorrow|tonight|in \d)\b/.test(t) && !/^every\s+\d+\s*(s|sec|min|m|h|hours?|hr)\b.*\bscan\b/.test(t) && !/^(scan|check)/.test(t)) {
     const { parseSchedule, createSchedule, describe } = await import("./schedules");
@@ -55,12 +62,6 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
   // Real money: only the button.
   if (/\breal money\b|\buse real\b|\blive money\b/.test(t)) return "Switching AllSee to REAL money is done with the Money → Real button above (it asks you to confirm, and the Real money switch + 2FA apply). Paper is unchanged.";
 
-  // E-wallets: "create an e-wallet called Savings", "send 20% of profits to Savings" (AllSee's profits), "show my e-wallets", "move $100 to Savings".
-  {
-    const { ewalletCommand } = await import("./ewallet-prompt");
-    const r = await ewalletCommand(userId, raw.trim(), { allsee: true });
-    if (r) return r;
-  }
   // AllSee-only skills / points / rules: "skill: …", "point: focus on …", "rule: never buy BONK", "create a skill …".
   if (/^(?:please\s+)?(?:(?:create|add|make|new|save|teach|set)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+)?(?:new\s+)?)?(?:allsee\s+)?(?:skill|point|rule)\b/i.test(raw.trim())) {
     const { skillCommand } = await import("./skills");
