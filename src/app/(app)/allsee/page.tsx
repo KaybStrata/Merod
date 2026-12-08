@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
-import { ChevronDown, Eye, Loader2, Play, Power } from "lucide-react";
+import { ChevronDown, Eye, Loader2, Play, Power, Rocket } from "lucide-react";
 import { api, useApi } from "@/lib/api";
-import { useRealtime, usePageTitle } from "@/components/shell/context";
+import { useRealtime, usePageTitle, useShell } from "@/components/shell/context";
+import { RealMoneySwitch } from "@/components/shell/RealMoneySwitch";
 import { cx, useToast } from "@/components/ui";
 import { ago } from "@/lib/format";
 import { ScopePnlCard } from "@/components/ScopePnl";
@@ -29,6 +30,12 @@ export default function AllSeePage() {
   const ids = [...new Set([...(scan.top ?? []).map((c: any) => c.assetId), ...((s?.top20_basket ?? []) as any[]).map((b: any) => b.assetId)])].join(",");
   const chg = useApi<any>(win !== 86400 && ids ? `/api/allsee/changes?secs=${win}&ids=${ids}` : null, { refreshMs: 30_000 }).data?.changes ?? null;
   const pctOf = (id: string, fallback24: number | null) => (win === 86400 ? fallback24 : chg ? chg[id] ?? null : null);
+  // Tabs (remembered per browser).
+  const TABS = [["overview", "Overview"], ["buying", "Buying & selling"], ["top", "Top loop"], ["sees", "What it sees"], ["trades", "Trades"], ["learned", "Learned"], ["wallets", "E-wallets"]] as const;
+  type Tab = (typeof TABS)[number][0];
+  const [tab, setTab] = useState<Tab>(() => { try { return (localStorage.getItem("merod-allsee-tab") as Tab) || "overview"; } catch { return "overview"; } });
+  const pickTab = (k: Tab) => { setTab(k); try { localStorage.setItem("merod-allsee-tab", k); } catch { /* ignore */ } };
+  const owner = useShell().user?.role === "super_admin";
 
   async function patch(body: any, msg?: string) {
     setBusy("save");
@@ -66,7 +73,9 @@ export default function AllSeePage() {
         <div className="flex items-center gap-2 text-xl font-semibold"><Eye className="size-5 text-accent-2" /> AllSee</div>
         <span className={cx("rounded-full border px-2 py-0.5 text-[11px] font-semibold", s.active ? "border-up/40 text-up" : "border-line text-muted")}>{s.active ? "● Running" : "Off"}</span>
         <span className="text-[12px] text-faint">{s.last_run_at ? `last scan ${ago(s.last_run_at)} · ${scan.seen ?? 0} coins & stocks seen` : "hasn't scanned yet"}</span>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1.5 rounded-lg border border-line px-2 py-1" title="Merod's Real money switch (for all of Merod; needs 2FA)"><RealMoneySwitch owner={owner} /></span>
+          <AllSeeJumpIn s={s} onPatch={patch} />
           <button onClick={runNow} disabled={!!busy} title="Refresh what AllSee sees (doesn't buy or sell)" className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[12.5px] text-muted hover:text-text">{busy === "run" ? <Loader2 className="size-3.5 animate-spin" /> : <Eye className="size-3.5" />}Scan now</button>
           <button onClick={manualScan} disabled={!!busy} title="One full round per press: scan everything, buy the strong setups (your settings and skills apply), sell anything that hit its target. Works even while AllSee is off."
             className="inline-flex items-center gap-1.5 rounded-lg border border-accent/50 px-3 py-1.5 text-[12.5px] font-semibold text-accent-2 hover:bg-accent/10">{busy === "manual" ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}Manual scan</button>
@@ -74,8 +83,16 @@ export default function AllSeePage() {
             className={cx("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold", s.active ? "border border-down/50 text-down" : "bg-grad text-bg")}><Power className="size-3.5" />{s.active ? "Turn off" : "Turn on"}</button>
         </div>
       </div>
-      <p className="text-[12.5px] text-muted">AllSee scans everything at once: what made <b>you</b> money, what the wallets you mimic and the top public wallets are trading, what other Merod traders are buying, the strongest movers in crypto and stocks, and what Tomo learned. It buys what the most signals agree on, sells at its take-profit (or stop-loss), and after every closed trade gives the signals that really made money more say. Paper money; your skills and profit-only rule still apply.</p>
+      <p className="text-[12.5px] text-muted">AllSee scans everything at once: what made <b>you</b> money, what the wallets you mimic and the top public wallets are trading, what other Merod traders are buying, the strongest movers in crypto and stocks, and what Tomo learned. It buys what the most signals agree on, sells at its take-profit (or stop-loss), and after every closed trade gives the signals that really made money more say. {s.real_money ? "REAL money (your live accounts; the Real money switch, 2FA and your limits apply)" : "Paper money"}; your skills and profit-only rule still apply.</p>
 
+      <nav className="flex flex-wrap gap-1 rounded-2xl border border-line bg-panel p-1" aria-label="AllSee sections">
+        {TABS.map(([k, label]) => (
+          <button key={k} onClick={() => pickTab(k)} aria-current={tab === k ? "page" : undefined}
+            className={cx("rounded-xl px-3 py-1.5 text-[12.5px]", tab === k ? "bg-accent/15 font-semibold text-text" : "text-muted hover:text-text")}>{label}{k === "trades" && data.open.length ? <span className="ml-1 text-[10.5px] text-faint">{data.open.length}</span> : null}</button>
+        ))}
+      </nav>
+
+      {tab === "overview" && <>
       <div className="grid gap-3 sm:grid-cols-3">
         {data.frames.map((f: any) => (
           <div key={f.label} className="rounded-xl border border-line bg-panel p-3">
@@ -85,13 +102,14 @@ export default function AllSeePage() {
           </div>
         ))}
       </div>
-
       <AllSeeActivity data={data} />
       <AllSeeTakeProfit />
       <AllSeeBox onView={(v) => setData(v)} />
-      <Buying s={s} busy={!!busy} onPatch={patch} open={data.open} onView={(v) => setData(v)} />
-      <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} pctOf={pctOf} win={win} onPick={pickWin} />
+      </>}
 
+      {tab === "buying" && <>
+      <AllSeeBox onView={(v) => setData(v)} />
+      <Buying s={s} busy={!!busy} onPatch={patch} open={data.open} onView={(v) => setData(v)} />
       <div className="rounded-xl border border-line bg-panel p-3">
         <div className="mb-2 text-[13px] font-semibold">Settings</div>
         <div className="flex flex-wrap items-end gap-3">
@@ -102,8 +120,11 @@ export default function AllSeePage() {
           {Object.keys(edit).length > 0 && <button onClick={() => patch(Object.fromEntries(Object.entries(edit).map(([k, v]) => [k, Number(v)])), "Saved")} disabled={!!busy} className="rounded-lg bg-grad px-3 py-1.5 text-[12.5px] font-semibold text-bg">Save</button>}
         </div>
       </div>
+      </>}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      {tab === "top" && <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} pctOf={pctOf} win={win} onPick={pickWin} />}
+
+      {tab === "sees" && <div className="space-y-4">
         <div className="rounded-xl border border-line bg-panel p-3">
           <RescanBar s={s} onView={(v) => setData(v)} onEvery={(sec) => patch({ everySec: sec }, "Rescan interval saved")} />
           <WindowPicker win={win} onPick={pickWin} />
@@ -126,7 +147,10 @@ export default function AllSeePage() {
             </ol>
           )}
         </div>
-        <div className="space-y-4">
+      </div>}
+
+      {tab === "trades" && <>
+      <Buying s={s} busy={!!busy} onPatch={patch} open={data.open} onView={(v) => setData(v)} />
           <div className="rounded-xl border border-line bg-panel p-3">
             <div className="mb-2 text-[13px] font-semibold">Open trades from the scan ({data.open.filter((t: any) => t.kind !== "top20").length})</div>
             {!data.open.filter((t: any) => t.kind !== "top20").length ? <div className="text-[12px] text-faint">None yet.</div> : data.open.filter((t: any) => t.kind !== "top20").map((t: any) => {
@@ -135,16 +159,6 @@ export default function AllSeePage() {
                 <SellAt trade={t} onSaved={(view) => setData(view)} /></div>;
             })}
           </div>
-          <div className="rounded-xl border border-line bg-panel p-3">
-            <div className="mb-2 text-[13px] font-semibold">What AllSee learned <span className="text-[11px] font-normal text-faint">weight = how much say each signal gets (starts at 1.0)</span></div>
-            {!data.weights.length ? <div className="text-[12px] text-faint">It learns after its first closed trades.</div> : data.weights.map((w: any) => (
-              <div key={w.signal} className="flex items-center gap-2 py-0.5 text-[12px]"><span className="min-w-0 flex-1 truncate">{w.label}</span><span className="text-faint">{w.wins}/{w.trades} won · avg {(Number(w.sum_ret) / Math.max(1, Number(w.trades))).toFixed(2)}%</span>
-                <span className={cx("num w-12 text-right font-semibold", Number(w.weight) > 1 ? "text-up" : Number(w.weight) < 1 ? "text-down" : "text-muted")}>{Number(w.weight).toFixed(2)}×</span></div>
-            ))}
-          </div>
-        </div>
-      </div>
-
       <div className="rounded-xl border border-line bg-panel p-3">
         <div className="mb-2 text-[13px] font-semibold">Closed trades</div>
         {!data.closed.length ? <div className="text-[12px] text-faint">None yet.</div> : (
@@ -158,6 +172,19 @@ export default function AllSeePage() {
             ))}</tbody></table></div>
         )}
       </div>
+      </>}
+
+      {tab === "learned" && <>
+          <div className="rounded-xl border border-line bg-panel p-3">
+            <div className="mb-2 text-[13px] font-semibold">What AllSee learned <span className="text-[11px] font-normal text-faint">weight = how much say each signal gets (starts at 1.0)</span></div>
+            {!data.weights.length ? <div className="text-[12px] text-faint">It learns after its first closed trades.</div> : data.weights.map((w: any) => (
+              <div key={w.signal} className="flex items-center gap-2 py-0.5 text-[12px]"><span className="min-w-0 flex-1 truncate">{w.label}</span><span className="text-faint">{w.wins}/{w.trades} won · avg {(Number(w.sum_ret) / Math.max(1, Number(w.trades))).toFixed(2)}%</span>
+                <span className={cx("num w-12 text-right font-semibold", Number(w.weight) > 1 ? "text-up" : Number(w.weight) < 1 ? "text-down" : "text-muted")}>{Number(w.weight).toFixed(2)}×</span></div>
+            ))}
+          </div>
+      </>}
+
+      {tab === "wallets" && <AllSeeTakeProfit />}
 
       <MasterSwitches s={s} open={data.open} onDone={(v) => setData(v)} />
     </div>
@@ -715,5 +742,19 @@ function AllSeeTakeProfit() {
         )}
       </section>
     </div>
+  );
+}
+
+/** Jump in: move AllSee from paper to real money (or back). Real buys need Merod's Real money switch on, 2FA and a connected live account. */
+function AllSeeJumpIn({ s, onPatch }: { s: any; onPatch: (b: any, msg?: string) => void }) {
+  if (s.real_money) return (
+    <button onClick={() => { if (confirm("Move AllSee back to paper money? Real holdings it already bought stay in your live account and still sell at their targets.")) onPatch({ realMoney: false }, "AllSee is back on paper money"); }}
+      title="AllSee is trading REAL money. Tap to go back to paper."
+      className="inline-flex items-center gap-1.5 rounded-lg border border-down/60 bg-down/10 px-3 py-1.5 text-[12.5px] font-semibold text-down hover:bg-down/20"><Rocket className="size-3.5" />Real money · back to paper</button>
+  );
+  return (
+    <button onClick={() => { if (confirm("Jump in: AllSee buys with REAL money from your connected live accounts from now on. Merod's Real money switch must be on (2FA), and your limits and profit-only rule still apply; some orders may wait for your approval. Continue?")) onPatch({ realMoney: true }, "Jumped in: AllSee now buys with real money (Real money switch + 2FA apply)"); }}
+      title="Jump in: run AllSee with real money"
+      className="inline-flex items-center gap-1.5 rounded-lg border border-warn/50 px-3 py-1.5 text-[12.5px] font-semibold text-warn hover:bg-warn/10"><Rocket className="size-3.5" />Jump in</button>
   );
 }
