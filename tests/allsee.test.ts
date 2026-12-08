@@ -374,3 +374,14 @@ test("AllSee Scan lot with Loop: sells at its own target and buys again, even wi
   const again = (await one<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
   assert.ok(again && again.id !== lot.id && again.loop && Number(again.target_pct) === 2, "bought again with the same target and loop");
 });
+
+test("AllSee box creates and names e-wallets and channels AllSee's profits to them", async () => {
+  const { allSeeCommand } = await import("@/server/allsee-command");
+  const u = await newUser();
+  assert.match(await allSeeCommand(u, "create an e-wallet called Rainy Day"), /Rainy Day/);
+  assert.match(await allSeeCommand(u, "send 25% of profits to Rainy Day"), /AllSee profits/);
+  const r = (await one<any>("SELECT r.scope, r.scope_ref, r.percent FROM e_wallet_rules r JOIN e_wallets w ON w.id=r.wallet_id WHERE r.user_id=$1 AND w.name='Rainy Day'", [u]))!;
+  assert.equal(r.scope, "source"); assert.equal(r.scope_ref, "allsee"); assert.equal(Number(r.percent), 25);
+  assert.match(await allSeeCommand(u, "send 10% of profits from everything to Rainy Day"), /all your profits/);
+  assert.match(await allSeeCommand(u, "show my e-wallets"), /Rainy Day/);
+});

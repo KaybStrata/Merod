@@ -74,7 +74,7 @@ export function ScopePnlCard({ scope, conv, refId, title, className }: { scope: 
         <>
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className={cx("num text-[22px] font-semibold", up ? "text-up" : "text-down")}>{up ? "+" : "−"}{usd(Math.abs(p))}</span>
-            <span className="text-[11px] text-muted">{nowLabel}</span>
+            <span className="text-[11px] text-muted" title="Total change in this period: profit from sales PLUS how much the coins/stocks you still hold went up or down. Held coins can fall even while sales make profit.">{nowLabel} · incl. holdings</span>
             {profitOnly && <span className="num text-[11.5px] font-semibold text-[#39ff14] [text-shadow:0_0_8px_#39ff14]" title="Profit from closed (sold) trades in this period">profit {d.period.realized >= 0 ? "+" : "−"}{usd(Math.abs(d.period.realized))}</span>}
           </div>
           {prev != null && (

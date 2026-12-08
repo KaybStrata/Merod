@@ -13,7 +13,7 @@ const money = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigi
 const amt = (t: string) => { const m = t.match(/\$\s*([\d,]+(?:\.\d+)?k?)|([\d,]+(?:\.\d+)?k?)\s*(?:\$|usd|dollars?)/i); if (!m) return null; const r = (m[1] ?? m[2]).replace(/,/g, ""); return r.endsWith("k") ? Number(r.slice(0, -1)) * 1000 : Number(r); };
 const TRADING = /\b(trading|my account|paper account|trading cash|cash|portfolio|buying power)\b/i;
 
-export async function ewalletCommand(userId: string, raw: string): Promise<string | null> {
+export async function ewalletCommand(userId: string, raw: string, o?: { allsee?: boolean }): Promise<string | null> {
   const t = raw.trim();
   const wallets = await q<any>("SELECT id, name FROM e_wallets WHERE user_id=$1", [userId]);
   const nameIn = (s: string) => wallets.filter((w) => new RegExp(`\\b${w.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(s)).sort((a, b) => b.name.length - a.name.length)[0];
@@ -60,8 +60,9 @@ export async function ewalletCommand(userId: string, raw: string): Promise<strin
     // Scope: a named bot/agent, a kind of trading (Mimic, Auto, manual…), or all.
     const bots = await q<any>("SELECT id, name, 'bot' AS kind FROM trading_bots WHERE user_id=$1 UNION ALL SELECT id, name, 'agent' FROM agents WHERE user_id=$1", [userId]);
     const named = bots.filter((b) => b.name.length > 2 && t.toLowerCase().includes(b.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0];
-    const SRC: [RegExp, string, string][] = [[/\b(mimic|copy)\b/i, "copy", "Mimic"], [/\bauto\b/i, "auto", "Auto trading"], [/\b(manual|my own)\b/i, "manual", "manual trades"], [/\bprompts?\b/i, "prompt", "prompt trades"], [/\bsignal\b/i, "signal", "signal bots"]];
-    const src = SRC.find(([re]) => re.test(t));
+    const SRC: [RegExp, string, string][] = [[/\ball ?see\b/i, "allsee", "AllSee"], [/\b(mimic|copy)\b/i, "copy", "Mimic"], [/\bauto\b/i, "auto", "Auto trading"], [/\b(manual|my own)\b/i, "manual", "manual trades"], [/\bprompts?\b/i, "prompt", "prompt trades"], [/\bsignal\b/i, "signal", "signal bots"]];
+    // In the AllSee box, profits mean AllSee's profits unless you say everything / every bot / all trading.
+    const src = SRC.find(([re]) => re.test(t)) ?? (o?.allsee && !named && !/\b(everything|every (bot|trade|agent)|all (my )?trading|all (of )?merod|across merod)\b/i.test(t) ? SRC[0] : undefined);
     const rule = named ? await addRule(userId, w.id, { percent: p, scope: named.kind, scopeRef: named.id, scopeLabel: named.name })
       : src ? await addRule(userId, w.id, { percent: p, scope: "source", scopeRef: src[1], scopeLabel: src[2] })
       : await addRule(userId, w.id, { percent: p, scope: "all" });

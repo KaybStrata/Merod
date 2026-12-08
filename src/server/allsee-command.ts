@@ -55,6 +55,12 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
   // Real money: only the button.
   if (/\breal money\b|\buse real\b|\blive money\b/.test(t)) return "Switching AllSee to REAL money is done with the Money → Real button above (it asks you to confirm, and the Real money switch + 2FA apply). Paper is unchanged.";
 
+  // E-wallets: "create an e-wallet called Savings", "send 20% of profits to Savings" (AllSee's profits), "show my e-wallets", "move $100 to Savings".
+  {
+    const { ewalletCommand } = await import("./ewallet-prompt");
+    const r = await ewalletCommand(userId, raw.trim(), { allsee: true });
+    if (r) return r;
+  }
   // AllSee-only skills / points / rules: "skill: …", "point: focus on …", "rule: never buy BONK", "create a skill …".
   if (/^(?:please\s+)?(?:(?:create|add|make|new|save|teach|set)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+)?(?:new\s+)?)?(?:allsee\s+)?(?:skill|point|rule)\b/i.test(raw.trim())) {
     const { skillCommand } = await import("./skills");
@@ -177,6 +183,7 @@ function help() {
     "• “sell at 3%” · “sell at $5 profit” · “stop loss 4%” / “no stop loss”",
     "• “buy SOL” · “buy $250 of BONK” · “sell SOL at 2%” · “sell SOL at $150” · “sell everything at 2%” · “sell all now” · “sell all profitable”",
     "• “top 20 on” · “top 20 every 2 hours” · “top 20 $50 each” · “top 20 sell at 0.5%”",
+    "• E-wallets: “create an e-wallet called Savings” · “send 20% of profits to Savings” (AllSee's profits) · “show my e-wallets” · “move $100 to Savings”",
     "• Schedules: “every day at 9:30am turn on” · “every weekday at 4pm turn off” · “every 4 hours buy SOL $50”",
     "• Questions: “how is AllSee doing?” · “what do you see?” · “what did you learn?” · “show my holdings”",
     "Real money is the Money → Real button (it asks you to confirm).",

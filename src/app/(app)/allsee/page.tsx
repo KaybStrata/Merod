@@ -274,7 +274,7 @@ function SellAt({ trade, onSaved }: { trade: any; onSaved: (view: any) => void }
   );
 }
 
-const EXAMPLES = ["how is AllSee doing?", "$100 each, sell at 3%, stop loss 4%", "only stocks, scan every 5 min", "top 20 every 2 hours $50 each sell at 0.5%", "sell everything at 2%", "every day at 9:30am turn on"];
+const EXAMPLES = ["how is AllSee doing?", "create an e-wallet called Savings", "send 20% of profits to Savings", "$100 each, sell at 3%, stop loss 4%", "only stocks, scan every 5 min", "top 20 every 2 hours $50 each sell at 0.5%", "sell everything at 2%", "every day at 9:30am turn on"];
 /** AllSee's own prompt box: change anything it does, buy/sell, schedule actions, or ask how it's doing. */
 function AllSeeBox({ onView }: { onView: (v: any) => void }) {
   const [text, setText] = useState("");
@@ -454,7 +454,7 @@ function AllSeeActivity({ data }: { data: any }) {
   ev.sort((a, b) => +new Date(b.at) - +new Date(a.at));
   return (
     <div className="grid gap-3 lg:grid-cols-[1.2fr_1fr]">
-      <ScopePnlCard scope={"allsee" as any} title="AllSee · P&L" className="rounded-xl border border-line bg-panel p-3" />
+      <ScopePnlCard scope={"allsee" as any} title="AllSee" className="rounded-xl border border-line bg-panel p-3" />
       <div className="flex max-h-[360px] flex-col rounded-xl border border-line bg-panel p-3">
         <div className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold"><span className="size-1.5 rounded-full bg-up pulse-dot" />AllSee activity <span className="text-[11px] font-normal text-faint">live · buys, sells, skips</span></div>
         {!ev.length ? <div className="text-[12px] text-faint">Nothing yet. Turn on Automate (bottom) or the Top 20 loop, or Buy a candidate.</div> : (
