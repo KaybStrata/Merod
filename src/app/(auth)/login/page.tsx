@@ -31,6 +31,7 @@ function LoginForm() {
       <form onSubmit={submit} className="mt-6 space-y-4">
         <Input label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <Input label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        <div className="-mt-2 text-right"><Link href="/forgot" className="text-[12.5px] text-accent-2 hover:underline">Forgot password?</Link></div>
         {error && <p className="rounded-lg bg-down-soft px-3 py-2 text-sm text-down">{error}</p>}
         <Button type="submit" variant="primary" size="lg" className="w-full" loading={loading}>Sign in</Button>
       </form>
