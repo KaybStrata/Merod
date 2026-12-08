@@ -1,6 +1,6 @@
 "use client";
 import { RealMoneySwitch } from "./RealMoneySwitch";
-import { ProfileSwitcher } from "./ProfileSwitcher";
+import { ProfileSwitcher, AccountCard } from "./ProfileSwitcher";
 import { TradingModeSwitch } from "./TradingModeSwitch";
 import { JumpInButton } from "@/components/JumpInButton";
 import { AutoEnableSwitch, AutoTradingSwitch, AutoActivityFeed } from "./SidebarControls";
@@ -152,13 +152,13 @@ function Frame({ children }: { children: React.ReactNode }) {
       </div>
       <div className="shrink-0 border-t border-line p-2.5">
         <AdvisorPanel className="mb-2" />
-        <Link href="/settings" className="flex items-center gap-2.5 rounded-lg p-1.5 hover:bg-panel-2">
+        <AccountCard className="rounded-lg p-1.5 hover:bg-panel-2">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-grad text-[13px] font-semibold text-bg">{user.displayName.slice(0, 1).toUpperCase()}</span>
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-[13px] font-semibold">{user.displayName}</span>
             <span className="block truncate text-[11px] text-muted">{user.tradingMode === "live" ? "Live" : "Paper"}{Number.isFinite(equity) ? ` · $${equity >= 1000 ? `${(equity / 1000).toFixed(equity >= 100_000 ? 0 : 1)}k` : equity.toFixed(0)}` : ""}</span>
           </span>
-        </Link>
+        </AccountCard>
         <div className="mt-1.5 flex items-center justify-between rounded-lg px-1.5 py-1 text-[12px] text-muted">
           <span>Real money</span>
           <span className="flex items-center gap-1.5"><RealMoneySwitch owner={owner} bare /><button onClick={toggle} className="hidden rounded p-1 text-faint hover:bg-panel-2 hover:text-text lg:block" title="Hide menu  ( [ )" aria-label="Hide menu"><PanelLeftClose className="size-3.5" /></button></span>

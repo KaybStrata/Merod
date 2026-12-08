@@ -38,3 +38,25 @@ export function ProfileSwitcher({ onDone }: { onDone?: () => void }) {
     </div>
   );
 }
+
+/** The account card at the bottom of a sidebar: click it to switch sub-accounts (opens upward), or open Settings. */
+export function AccountCard({ children, settingsHref = "/settings", className }: { children: React.ReactNode; settingsHref?: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Switch sub-account" className={cx("flex w-full items-center gap-2.5 text-left", className)}>
+        {children}
+        <Users className="ml-auto size-3.5 shrink-0 text-faint" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute bottom-full left-0 z-50 mb-1.5 w-60 overflow-hidden rounded-xl border border-line bg-panel shadow-2xl">
+            <ProfileSwitcher onDone={() => setOpen(false)} />
+            <Link href={settingsHref} onClick={() => setOpen(false)} className="block px-4 py-2 text-sm hover:bg-panel-2">Settings</Link>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

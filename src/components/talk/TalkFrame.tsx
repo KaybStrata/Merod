@@ -17,6 +17,7 @@ import { api, useApi } from "@/lib/api";
 import { Button, Modal, cx, useToast } from "@/components/ui";
 import { SummaryPanel } from "./SummaryPanel";
 import { ProfitMapButton } from "@/components/ProfitMap";
+import { AccountCard } from "@/components/shell/ProfileSwitcher";
 
 type Conv = { id: string; title: string | null; created_at: string; last_at: string | null };
 const GROUPS = ["Today", "Yesterday", "This week", "Earlier"] as const;
@@ -112,13 +113,13 @@ function Rail({ onNavigate }: { onNavigate?: () => void }) {
               className={cx("flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-panel-2 hover:text-text", tab === "edit" || tab === "map" || tab === "auton" || tab === "train" ? "text-accent-2" : "text-muted")}><I className="size-3.5" />{label}</button>
           ))}
         </div>
-        <Link href="/settings?tab=interface" className="mt-2 flex items-center gap-2.5 rounded-xl border border-line bg-panel/60 p-2 hover:border-line-2">
+        <AccountCard settingsHref="/settings?tab=interface" className="mt-2 rounded-xl border border-line bg-panel/60 p-2 hover:border-line-2">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-grad text-[12px] font-semibold text-bg">{user.displayName.slice(0, 2).toUpperCase()}</span>
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-[13px] font-semibold">{user.displayName}</span>
             <span className="block truncate text-[11px] text-muted">{user.tradingMode === "live" ? "Live" : "Paper"}{Number.isFinite(total) ? ` · $${total >= 1000 ? `${(total / 1000).toFixed(total >= 100_000 ? 0 : 1)}k` : total.toFixed(0)} virtual` : ""}</span>
           </span>
-        </Link>
+        </AccountCard>
       </div>
     </nav>
   );
