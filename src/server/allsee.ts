@@ -378,3 +378,14 @@ export async function allSeeView(userId: string) {
   const frames = ["24h", "7d", "all"].map((label, i) => ({ label, profit: Number(stats?.[`p${i}`] ?? 0), wins: stats?.[`w${i}`] ?? 0, closed: stats?.[`n${i}`] ?? 0 }));
   return { settings: s, open, closed, weights: w.map((x) => ({ ...x, label: SIGNAL_LABEL[x.signal as SignalKey] ?? x.signal })), frames, labels: SIGNAL_LABEL };
 }
+
+/** % change of each coin/stock over any window (from Merod's recorded prices): now vs the last price at or before `secs` ago. */
+export async function priceChanges(assetIds: string[], secs: number) {
+  if (!assetIds.length) return {} as Record<string, number | null>;
+  const s = Math.max(60, Math.min(Math.round(secs), 120 * 86400));
+  const rows = await q<any>(
+    `SELECT a.id, a.last_price, (SELECT b.close FROM price_bars b WHERE b.asset_id=a.id AND b.ts <= now() - make_interval(secs => $2) AND b.ts > now() - make_interval(secs => $2) - make_interval(secs => GREATEST(3600, $2 / 4))
+                              ORDER BY b.ts DESC LIMIT 1) AS was
+       FROM assets a WHERE a.id = ANY($1::uuid[])`, [assetIds, s]);
+  return Object.fromEntries(rows.map((r) => [r.id, Number(r.was) > 0 && Number(r.last_price) > 0 ? ((Number(r.last_price) - Number(r.was)) / Number(r.was)) * 100 : null])) as Record<string, number | null>;
+}

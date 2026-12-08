@@ -20,6 +20,12 @@ export default function AllSeePage() {
   const [edit, setEdit] = useState<Record<string, string>>({});
   const s = data?.settings;
   const scan = s?.last_scan ?? {};
+  // % change window for every percentage on this page (24h by default).
+  const [win, setWin] = useState<number>(() => { try { return Number(localStorage.getItem("merod-allsee-win")) || 86400; } catch { return 86400; } });
+  const pickWin = (w: number) => { setWin(w); try { localStorage.setItem("merod-allsee-win", String(w)); } catch { /* ignore */ } };
+  const ids = [...new Set([...(scan.top ?? []).map((c: any) => c.assetId), ...((s?.top20_basket ?? []) as any[]).map((b: any) => b.assetId)])].join(",");
+  const chg = useApi<any>(win !== 86400 && ids ? `/api/allsee/changes?secs=${win}&ids=${ids}` : null, { refreshMs: 30_000 }).data?.changes ?? null;
+  const pctOf = (id: string, fallback24: number | null) => (win === 86400 ? fallback24 : chg ? chg[id] ?? null : null);
 
   async function patch(body: any, msg?: string) {
     setBusy("save");
@@ -70,7 +76,7 @@ export default function AllSeePage() {
       <AllSeeActivity data={data} />
       <AllSeeBox onView={(v) => setData(v)} />
       <Buying s={s} busy={!!busy} onPatch={patch} />
-      <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} />
+      <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} pctOf={pctOf} win={win} onPick={pickWin} />
 
       <div className="rounded-xl border border-line bg-panel p-3">
         <div className="mb-2 text-[13px] font-semibold">Settings</div>
@@ -86,13 +92,14 @@ export default function AllSeePage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-line bg-panel p-3">
+          <WindowPicker win={win} onPick={pickWin} />
           <div className="mb-2 text-[13px] font-semibold">What AllSee sees now <span className="text-[11px] font-normal text-faint">candidates it&apos;s watching (not holdings) · {s.auto_buy === false ? "auto-buy is off: use Buy" : `auto-buys at score ≥ ${Number(s.min_score)} with 2+ signals`}</span></div>
           {!(scan.top ?? []).length ? <div className="text-[12px] text-faint">Press “Scan now” to see what it finds.</div> : (
             <ol className="divide-y divide-line/60 text-[12px]">
               {scan.top.map((c: any) => (
                 <li key={c.assetId} className="py-1.5">
                   <div className="flex items-center gap-2"><span className="font-semibold">{c.symbol}</span><span className="text-faint">{c.assetClass}</span><span className="text-faint">{px(c.price)}</span>
-                    {c.change24h != null && <span className={c.change24h >= 0 ? "text-up" : "text-down"}>{c.change24h >= 0 ? "+" : ""}{Number(c.change24h).toFixed(1)}%</span>}
+                    {(() => { const v = pctOf(c.assetId, c.change24h); return v != null ? <span className={v >= 0 ? "text-up" : "text-down"} title={`Change over ${winLabel(win)}`}>{v >= 0 ? "+" : ""}{Number(v).toFixed(2)}% <span className="text-faint">{winLabel(win)}</span></span> : <span className="text-faint">— {winLabel(win)}</span>; })()}
                     <span className={cx("ml-auto num rounded px-1.5 font-semibold", c.score >= Number(s.min_score) && c.signals.length >= 2 ? "bg-up/15 text-up" : "bg-panel-2 text-muted")}>score {Number(c.score).toFixed(2)}</span></div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1">{c.signals.map((g: any) => <span key={g.key} title={g.note} className="rounded bg-accent-soft px-1.5 text-[10.5px] text-accent-2">{data.labels[g.key] ?? g.key}</span>)}
                     {data.open.some((t: any) => t.asset_id === c.assetId)
@@ -144,7 +151,7 @@ export default function AllSeePage() {
 }
 
 /** Top 20 loop: every N hours the top 10 Solana meme coins + top 10 stocks; $X each, sold at +Y%, bought again. */
-function Top20({ s, open, busy, onPatch }: { s: any; open: any[]; busy: boolean; onPatch: (b: any, msg?: string) => void }) {
+function Top20({ s, open, busy, onPatch, pctOf, win, onPick }: { s: any; open: any[]; busy: boolean; onPatch: (b: any, msg?: string) => void; pctOf: (id: string, f: number | null) => number | null; win: number; onPick: (w: number) => void }) {
   const [v, setV] = useState<Record<string, string>>({});
   const basket: any[] = Array.isArray(s.top20_basket) ? s.top20_basket : [];
   const next = s.top20_refreshed_at ? new Date(new Date(s.top20_refreshed_at).getTime() + Number(s.top20_every_hours) * 3600_000) : null;
@@ -157,7 +164,7 @@ function Top20({ s, open, busy, onPatch }: { s: any; open: any[]; busy: boolean;
     <div className="rounded-xl border border-accent/30 bg-panel p-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="text-[13px] font-semibold">Top 20 loop</div>
-        <span className="text-[11.5px] text-muted">every {Number(s.top20_every_hours)}h: top 10 Solana meme coins + top 10 stocks · ${Number(s.top20_usd)} each · sell each at +{Number(s.top20_tp_pct)}% · buy again</span>
+        <span className="text-[11.5px] text-muted">every {fmtHours(Number(s.top20_every_hours))}: top 10 Solana meme coins + top 10 stocks · ${Number(s.top20_usd)} each · sell each at +{Number(s.top20_tp_pct)}% · buy again</span>
         <button onClick={() => onPatch({ top20Active: !s.top20_active }, s.top20_active ? "Top 20 loop is off. Open lots still sell at their target." : "Top 20 loop is on: it picks the 20 now and loops them.")} disabled={busy}
           role="switch" aria-checked={!!s.top20_active}
           className={cx("ml-auto relative h-6 w-11 rounded-full border transition-colors", s.top20_active ? "border-up/50 bg-up/30" : "border-line bg-panel-2")}>
@@ -171,6 +178,7 @@ function Top20({ s, open, busy, onPatch }: { s: any; open: any[]; busy: boolean;
         {Object.keys(v).length > 0 && <button onClick={() => { onPatch(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Number(x)])), "Saved"); setV({}); }} disabled={busy} className="rounded-lg bg-grad px-3 py-1.5 text-[12.5px] font-semibold text-bg">Save</button>}
         <span className="text-[11px] text-faint">{s.top20_refreshed_at ? `picked ${ago(s.top20_refreshed_at)}${next ? ` · next pick ${next.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}` : "not picked yet"}</span>
       </div>
+      {basket.length > 0 && <div className="mt-2"><WindowPicker win={win} onPick={onPick} /></div>}
       {basket.length > 0 && (
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {(["meme", "stock"] as const).map((g) => (
@@ -179,7 +187,7 @@ function Top20({ s, open, busy, onPatch }: { s: any; open: any[]; busy: boolean;
               {basket.filter((b) => b.group === g).map((b) => {
                 const lot = open.find((t) => t.asset_id === b.assetId);
                 const gp = lot && Number(lot.entry_px) > 0 ? ((Number(lot.last_price) - Number(lot.entry_px)) / Number(lot.entry_px)) * 100 : null;
-                return <div key={b.assetId} className="flex gap-2"><span className="w-20 truncate font-semibold">{b.symbol}</span><span className="text-faint">+{Number(b.change24h).toFixed(1)}% 24h</span>
+                return <div key={b.assetId} className="flex gap-2"><span className="w-20 truncate font-semibold">{b.symbol}</span>{(() => { const v = pctOf(b.assetId, Number(b.change24h)); return <span className={cx(v == null ? "text-faint" : v >= 0 ? "text-up" : "text-down")}>{v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`} <span className="text-faint">{winLabel(win)}</span></span>; })()}
                   <span className={cx("ml-auto num", gp == null ? "text-faint" : gp >= 0 ? "text-up" : "text-down")}>{gp == null ? "buying…" : `holding ${gp >= 0 ? "+" : ""}${gp.toFixed(3)}%`}</span></div>;
               })}
               {!basket.filter((b) => b.group === g).length && <div className="text-faint">{g === "stock" ? "No stock qualifies right now (market closed or no gainers with volume)." : "No meme coin qualifies right now."}</div>}
@@ -207,6 +215,7 @@ function Buying({ s, busy, onPatch }: { s: any; busy: boolean; onPatch: (b: any,
         {box("Money", <>{seg(!s.real_money, "Paper", () => onPatch({ realMoney: false }, "Paper money"))}{seg(!!s.real_money, "Real", () => { if (confirm("Use REAL money for AllSee? It buys from your live account for each coin/stock. The Real money switch, 2FA and your limits still apply, and orders may wait for your approval.")) onPatch({ realMoney: true }, "Real money: AllSee buys from your live accounts (switch + 2FA still apply)"); }, "real")}</>)}
         {box("Loop", <>{seg(s.loop !== false, "On", () => onPatch({ loop: true }, "Loop on: after a sale it can buy the same coin again"))}{seg(s.loop === false, "Off", () => onPatch({ loop: false }, "Loop off: each coin/stock is traded once a day at most"))}</>)}
         {box("Markets", <>{seg(s.markets === "both" || !s.markets, "Both", () => onPatch({ markets: "both" }))}{seg(s.markets === "crypto", "Coins", () => onPatch({ markets: "crypto" }))}{seg(s.markets === "stocks", "Stocks", () => onPatch({ markets: "stocks" }))}</>)}
+        <SellAllButton />
         <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">Scan every</span>
           <select value={Number(s.every_sec)} onChange={(e) => onPatch({ everySec: Number(e.target.value) }, "Scan interval saved")} disabled={busy}
             className="rounded-lg border border-line bg-bg px-2 py-1.5 text-[12.5px] text-text">{SCAN_EVERY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
@@ -444,6 +453,44 @@ function AllSeeActivity({ data }: { data: any }) {
           </ol>
         )}
       </div>
+    </div>
+  );
+}
+
+const winLabel = (w: number) => (w < 3600 ? `${Math.round(w / 60)}m` : w < 86400 ? `${+(w / 3600).toFixed(1)}h` : `${+(w / 86400).toFixed(1)}d`);
+const WINDOWS: [number, string][] = [[300, "5m"], [900, "15m"], [3600, "1h"], [14400, "4h"], [86400, "24h"], [604800, "7d"]];
+/** Pick the window every % on the page covers (5m … 7d, or custom). */
+function WindowPicker({ win, onPick }: { win: number; onPick: (w: number) => void }) {
+  const [custom, setCustom] = useState("");
+  const [unit, setUnit] = useState("hours");
+  const isPreset = WINDOWS.some(([w]) => w === win);
+  const apply = () => { const n = Number(custom); if (n > 0) onPick(Math.round(n * (unit === "min" ? 60 : unit === "hours" ? 3600 : 86400))); };
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-1 text-[11px]">
+      <span className="text-faint">% change over</span>
+      {WINDOWS.map(([w, l]) => <button key={w} onClick={() => onPick(w)} className={cx("rounded px-1.5 py-0.5", win === w ? "bg-accent/20 font-semibold text-accent-2" : "text-muted hover:text-text")}>{l}</button>)}
+      <span className={cx("ml-1 flex items-center gap-1 rounded px-1", !isPreset && "bg-accent/20")}>
+        <input value={custom} onChange={(e) => setCustom(e.target.value.replace(/[^\d.]/g, ""))} onKeyDown={(e) => { if (e.key === "Enter") apply(); }} placeholder={isPreset ? "custom" : winLabel(win)} inputMode="decimal"
+          className="w-14 rounded border border-line bg-bg px-1 py-0.5 text-[11px] text-text outline-none focus:border-accent/60" />
+        <select value={unit} onChange={(e) => setUnit(e.target.value)} className="rounded border border-line bg-bg px-1 py-0.5 text-[11px] text-text"><option value="min">min</option><option value="hours">hours</option><option value="days">days</option></select>
+        {custom && <button onClick={apply} className="rounded bg-grad px-1.5 py-0.5 font-semibold text-bg">Go</button>}
+      </span>
+    </div>
+  );
+}
+/** Sell everything AllSee holds now (anything at a loss waits for profit because of your profit-only rule). */
+function SellAllButton() {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    if (!confirm("Sell everything AllSee holds now? (Anything at a loss waits until it's in profit, because of your profit-only rule.)")) return;
+    setBusy(true);
+    try { const r: any = await api("/api/allsee", { method: "POST", json: { command: "sell all now" } }); toast(r.reply, "up"); }
+    catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
+  }
+  return (
+    <div className="flex flex-col gap-1"><span className="text-[11px] text-faint">Holdings</span>
+      <button onClick={go} disabled={busy} className="rounded-lg border border-down/50 px-3 py-1.5 text-[12px] font-semibold text-down hover:bg-down/10 disabled:opacity-60">{busy ? "Selling…" : "Sell all"}</button>
     </div>
   );
 }

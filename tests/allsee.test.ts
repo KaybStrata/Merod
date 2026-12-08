@@ -221,3 +221,12 @@ test("“buy the top 10 stocks and coins (so 20 total) and sell each at .02% pro
   assert.equal(Number(s.top20_tp_pct), 0.02);
   await q("UPDATE allsee_settings SET top20_active=false WHERE user_id=$1", [u]);
 });
+
+test("AllSee % change over any window comes from recorded prices", async () => {
+  const { priceChanges } = await import("@/server/allsee");
+  await freshPrices();
+  const a = (await one<any>("SELECT id, last_price FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  await q("INSERT INTO price_bars (asset_id, timeframe, ts, open, high, low, close, source) VALUES ($1,'5m', now() - interval '2 hours 2 minutes', 1,1,1,$2,'test') ON CONFLICT DO NOTHING", [a.id, Number(a.last_price) / 1.1]);
+  const c = await priceChanges([a.id], 7200);
+  assert.ok(c[a.id] != null && Math.abs(c[a.id]! - 10) < 0.5, `about +10% over 2h: ${c[a.id]}`);
+});
