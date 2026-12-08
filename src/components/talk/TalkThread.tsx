@@ -1,5 +1,5 @@
 "use client";
-import { CheckCircle2, Megaphone, Sparkles, Info, Loader2 } from "lucide-react";
+import { CheckCircle2, Megaphone, Sparkles, Info, Loader2, TrendingUp, TrendingDown } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { PlanCard } from "@/components/shell/PlanCard";
@@ -99,6 +99,13 @@ function Announcement({ m }: { m: any }) {
       <div className="group flex items-start gap-2">
         <Megaphone className="mt-0.5 size-3.5 shrink-0 text-accent-2" />
         <span className="whitespace-pre-wrap">{m.content}</span>
+        {typeof m.pnl === "number" && m.pnl !== 0 && (
+          <span title={m.pnl > 0 ? "Profit on this sale (after fees)" : "Loss on this sale (after fees)"}
+            className={cx("inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold", m.pnl > 0 ? "bg-up/15 text-up" : "bg-down/15 text-down")}>
+            {m.pnl > 0 ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
+            {m.pnl > 0 ? "Profit" : "Loss"} {m.pnl > 0 ? "+" : "−"}${Math.abs(m.pnl).toFixed(2)}{typeof m.pnlPct === "number" ? ` · ${m.pnlPct >= 0 ? "+" : ""}${m.pnlPct.toFixed(2)}%` : ""}
+          </span>
+        )}
         <button onClick={toggle} title="Explain this: what happened, why, and what to do"
           className={cx("ml-1 inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px]", open ? "border-accent/50 text-accent-2" : "border-line text-faint hover:border-accent/40 hover:text-text")}>
           {busy ? <Loader2 className="size-3 animate-spin" /> : <Info className="size-3" />}Explain

@@ -57,11 +57,11 @@ function Talk() {
       if (!lines.length || !talk?.talkPrefs.voice || typeof window === "undefined" || !("speechSynthesis" in window)) return;
       for (const l of lines.slice(-2)) window.speechSynthesis.speak(new SpeechSynthesisUtterance(l.replace(/\$/g, " dollars ").slice(0, 200)));
     };
-    const post = (msgs: { id: string; content: string; at?: string }[]) => {
+    const post = (msgs: { id: string; content: string; at?: string; pnl?: number; pnlPct?: number }[]) => {
       if (!msgs.length) return;
       setMessages((m) => {
         const seen = new Set(m.map((x: any) => x.id));
-        const add = msgs.filter((x) => !seen.has(x.id)).map((x) => ({ id: x.id, role: "assistant", narration: true, created_at: x.at, content: x.content }));
+        const add = msgs.filter((x) => !seen.has(x.id)).map((x) => ({ id: x.id, role: "assistant", narration: true, created_at: x.at, content: x.content, pnl: x.pnl, pnlPct: x.pnlPct }));
         speak(add.map((a) => a.content));
         return add.length ? [...m, ...add] : m;
       });
@@ -76,8 +76,8 @@ function Talk() {
         if (!live || narrKey.current !== key) return;
         narrSince.current = Math.max(r.now ?? Date.now(), ann.now ?? 0);
         const items = (r.items ?? []).filter((i: any) => ["execution", "decision", "warning", "state"].includes(i.kind) && i.source !== "merod").reverse();
-        const line = (i: any) => `${i.coin?.symbol ? `${i.coin.symbol} · ` : ""}${i.actor}: ${i.title}${i.pnl != null ? ` (${i.pnl >= 0 ? "+" : "−"}$${Math.abs(i.pnl).toFixed(2)})` : ""}`;
-        const out: { id: string; content: string; at?: string }[] = [];
+        const line = (i: any) => `${i.coin?.symbol ? `${i.coin.symbol} · ` : ""}${i.actor}: ${i.title}`;
+        const out: { id: string; content: string; at?: string; pnl?: number; pnlPct?: number }[] = [];
         const trades = items.filter((i: any) => i.kind === "execution");
         const rest = items.filter((i: any) => i.kind !== "execution");
         // A busy burst becomes one grouped message instead of flooding the chat.
@@ -88,11 +88,11 @@ function Talk() {
           for (const t of trades) who.set(t.source, (who.get(t.source) ?? 0) + 1);
           const W: Record<string, string> = { bot: "bots", agent: "AI bots", auton: "Auton", auto: "auto", modo: "Tomo", copy: "Mimic", order: "orders" };
           out.push({ id: `n-burst-${trades[0].id}-${trades.length}`, at: trades[trades.length - 1].at,
-            content: `📊 ${trades.length} trades just now — ${buys} buys, ${sells} sells (${[...who.entries()].map(([k, n]) => `${W[k] ?? k} ${n}`).join(", ")})${pnl ? ` · realized ${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)}` : ""}. Latest: ${trades.slice(-3).map(line).join(" | ")}` });
-        } else for (const t of trades) out.push({ id: `n-${t.id}`, at: t.at, content: line(t) });
+            content: `📊 ${trades.length} trades just now — ${buys} buys, ${sells} sells (${[...who.entries()].map(([k, n]) => `${W[k] ?? k} ${n}`).join(", ")}). Latest: ${trades.slice(-3).map(line).join(" | ")}`, pnl: pnl || undefined});
+        } else for (const t of trades) out.push({ id: `n-${t.id}`, at: t.at, content: line(t), pnl: t.pnl ?? undefined, pnlPct: t.pnlPct ?? undefined });
         // Warnings / decisions: the same message only once per burst.
         const distinct = [...new Map(rest.map((i: any) => [String(i.title).replace(/\d+/g, "#"), i])).values()].slice(-5) as any[];
-        for (const i of distinct) out.push({ id: `n-${i.id}`, at: i.at, content: `${i.kind === "warning" ? "⚠️ " : ""}${line(i)}` });
+        for (const i of distinct) out.push({ id: `n-${i.id}`, at: i.at, content: `${i.kind === "warning" ? "⚠️ " : ""}${line(i)}`, pnl: i.pnl ?? undefined, pnlPct: i.pnlPct ?? undefined });
         for (const a of (ann.items ?? []).slice(-8)) out.push({ id: `n-a-${a.id}`, at: a.at, content: `${a.icon} ${a.text}` });
         post(out);
       } catch { /* try again */ }
