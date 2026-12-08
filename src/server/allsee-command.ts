@@ -104,8 +104,16 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
   }
 
   // Switches.
-  const top20Words = /\b(top ?20|top twenty)\b|\b20 total\b|\btop\s*10\b[^.]*\b(stocks?\b[^.]*\b(coins?|crypto|meme)|(coins?|crypto|meme)\b[^.]*\bstocks?)\b/.test(t);
+  const top20Words = /\b(top ?20|top twenty)\b|\btop\s*\d+\s*(loop|(meme\s*)?coins?|stocks?)\b|\b20 total\b|\btop\s*10\b[^.]*\b(stocks?\b[^.]*\b(coins?|crypto|meme)|(coins?|crypto|meme)\b[^.]*\bstocks?)\b/.test(t);
   if (top20Words) {
+    // How many: "top 5 coins", "top 15 stocks", "top 8 coins and 4 stocks", "top 10 stocks and coins" (10 of each).
+    const nc = t.match(/\b(\d+)\s*(?:solana\s*)?(?:meme\s*)?(?:coins?|crypto|memes?)\b/), ns = t.match(/\b(\d+)\s*stocks?\b/);
+    const both = t.match(/\btop\s*(\d+)\s*(?:stocks?\s*(?:and|&|\+)\s*(?:coins?|crypto|memes?)|(?:coins?|crypto|memes?)\s*(?:and|&|\+)\s*stocks?)\b/);
+    if (both) { changes.topCoins = changes.topStocks = Math.min(50, num(both[1])); done.push(`Top loop picks ${both[1]} meme coins + ${both[1]} stocks`); }
+    else {
+      if (nc && num(nc[1]) <= 50) { changes.topCoins = num(nc[1]); done.push(`Top loop picks ${nc[1]} meme coins`); }
+      if (ns && num(ns[1]) <= 50) { changes.topStocks = num(ns[1]); done.push(`Top loop picks ${ns[1]} stocks`); }
+    }
     // "buy the top 10 stocks and coins … sell each at .02% … loop" = switch the Top 20 loop on with those settings.
     if (/\b(buy|purchase|trade)\b/.test(t) && !/\b(off|stop|disable|pause)\b/.test(t)) changes.top20Active = true;
     if ((/\b(on|start|enable|turn on)\b/.test(t) || changes.top20Active) && !/\boff\b/.test(t)) { changes.top20Active = true; done.push("Top 20 loop on (top 10 Solana meme coins + top 10 stocks)"); }
@@ -175,7 +183,7 @@ async function statusText(userId: string) {
   const f = (l: string) => v.frames.find((x: any) => x.label === l);
   return [`AllSee is ${s.active ? "ON" : "off"}${s.top20_active ? " · Top 20 loop ON" : ""} · ${s.auto_buy === false ? "watch only" : "auto-buy"} · ${s.real_money ? "REAL money" : "paper"} · ${s.markets ?? "both"} · scans every ${Number(s.every_sec) >= 60 ? `${Number(s.every_sec) / 60} min` : `${s.every_sec} sec`}.`,
     `Profit (sold): ${money(f("24h").profit)} last 24h (${f("24h").wins}/${f("24h").closed} won) · ${money(f("7d").profit)} 7 days · ${money(f("all").profit)} all time.`,
-    `Holding ${v.open.length} · $${Number(s.trade_usd)} per buy · budget $${Number(s.budget_usd)} · sells at +${Number(s.take_profit_pct)}%${Number(s.take_profit_usd) > 0 ? ` or $${Number(s.take_profit_usd)} profit` : ""}${Number(s.stop_loss_pct) > 0 ? ` · stop −${Number(s.stop_loss_pct)}%` : ""}.`].join("\n");
+    `Holding ${v.open.length} · $${Number(s.trade_usd)} per buy · sells at +${Number(s.take_profit_pct)}%${Number(s.take_profit_usd) > 0 ? ` or $${Number(s.take_profit_usd)} profit` : ""}${Number(s.stop_loss_pct) > 0 ? ` · stop −${Number(s.stop_loss_pct)}%` : ""}.`].join("\n");
 }
 function seesText(s: any) {
   const top = (s.last_scan?.top ?? []).slice(0, 10);

@@ -81,7 +81,6 @@ export default function AllSeePage() {
       <div className="rounded-xl border border-line bg-panel p-3">
         <div className="mb-2 text-[13px] font-semibold">Settings</div>
         <div className="flex flex-wrap items-end gap-3">
-          {field("budgetUsd", "Most money in play", s.budget_usd, "$")}
           {field("tradeUsd", "Each buy", s.trade_usd, "$")}
           {field("takeProfitPct", "Take profit", s.take_profit_pct, "%")}
           {field("takeProfitUsd", "Or sell at $ profit (0 = off)", s.take_profit_usd, "$")}
@@ -155,6 +154,7 @@ export default function AllSeePage() {
 function Top20({ s, open, busy, onPatch, pctOf, win, onPick }: { s: any; open: any[]; busy: boolean; onPatch: (b: any, msg?: string) => void; pctOf: (id: string, f: number | null) => number | null; win: number; onPick: (w: number) => void }) {
   const [v, setV] = useState<Record<string, string>>({});
   const basket: any[] = Array.isArray(s.top20_basket) ? s.top20_basket : [];
+  const nC = Number(s.top_coins ?? 10), nS = Number(s.top_stocks ?? 10);
   const next = s.top20_refreshed_at ? new Date(new Date(s.top20_refreshed_at).getTime() + Number(s.top20_every_hours) * 3600_000) : null;
   const inp = (k: string, label: string, val: any, suffix: string) => (
     <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">{label}</span>
@@ -164,19 +164,21 @@ function Top20({ s, open, busy, onPatch, pctOf, win, onPick }: { s: any; open: a
   return (
     <div className="rounded-xl border border-accent/30 bg-panel p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="text-[13px] font-semibold">Top 20 loop</div>
-        <span className="text-[11.5px] text-muted">every {fmtHours(Number(s.top20_every_hours))}: top 10 Solana meme coins + top 10 stocks · ${Number(s.top20_usd)} each · sell each at +{Number(s.top20_tp_pct)}% · buy again</span>
-        <button onClick={() => onPatch({ top20Active: !s.top20_active }, s.top20_active ? "Top 20 loop is off. Open lots still sell at their target." : "Top 20 loop is on: it picks the 20 now and loops them.")} disabled={busy}
+        <div className="text-[13px] font-semibold">Top {nC + nS} loop</div>
+        <span className="text-[11.5px] text-muted">every {fmtHours(Number(s.top20_every_hours))}: top {nC} Solana meme coins + top {nS} stocks · ${Number(s.top20_usd)} each · sell each at +{Number(s.top20_tp_pct)}% · buy again</span>
+        <button onClick={() => onPatch({ top20Active: !s.top20_active }, s.top20_active ? `Top ${nC + nS} loop is off. Open lots still sell at their target.` : `Top ${nC + nS} loop is on: it picks them now and loops them.`)} disabled={busy}
           role="switch" aria-checked={!!s.top20_active}
           className={cx("ml-auto relative h-6 w-11 rounded-full border transition-colors", s.top20_active ? "border-up/50 bg-up/30" : "border-line bg-panel-2")}>
           <span className={cx("absolute top-0.5 size-4.5 rounded-full bg-text transition-all", s.top20_active ? "left-[22px]" : "left-0.5")} style={{ width: 18, height: 18 }} />
         </button>
       </div>
       <div className="mt-2 flex flex-wrap items-end gap-3">
-        <RefreshEvery hours={Number(s.top20_every_hours)} busy={busy} onSave={(h) => onPatch({ top20EveryHours: h }, `Top 20 refreshes every ${fmtHours(h)}`)} />
+        {inp("topCoins", "Meme coins", nC, "#")}
+        {inp("topStocks", "Stocks", nS, "#")}
+        <RefreshEvery hours={Number(s.top20_every_hours)} busy={busy} onSave={(h) => onPatch({ top20EveryHours: h }, `Top ${nC + nS} refreshes every ${fmtHours(h)}`)} />
         {inp("top20Usd", "Each buy", s.top20_usd, "$")}
         {inp("top20TpPct", "Sell at", s.top20_tp_pct, "%")}
-        {Object.keys(v).length > 0 && <button onClick={() => { onPatch(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Number(x)])), "Saved"); setV({}); }} disabled={busy} className="rounded-lg bg-grad px-3 py-1.5 text-[12.5px] font-semibold text-bg">Save</button>}
+        {Object.keys(v).length > 0 && <button onClick={() => { onPatch(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "topCoins" || k === "topStocks" ? Math.min(50, Math.round(Number(x))) : Number(x)])), "Saved"); setV({}); }} disabled={busy} className="rounded-lg bg-grad px-3 py-1.5 text-[12.5px] font-semibold text-bg">Save</button>}
         <span className="text-[11px] text-faint">{s.top20_refreshed_at ? `picked ${ago(s.top20_refreshed_at)}${next ? ` · next pick ${next.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}` : "not picked yet"}</span>
       </div>
       {basket.length > 0 && <div className="mt-2"><WindowPicker win={win} onPick={onPick} /></div>}
@@ -184,7 +186,7 @@ function Top20({ s, open, busy, onPatch, pctOf, win, onPick }: { s: any; open: a
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {(["meme", "stock"] as const).map((g) => (
             <div key={g} className="rounded-lg border border-line p-2 text-[11.5px]">
-              <div className="mb-1 font-semibold text-faint">{g === "meme" ? "Top 10 Solana meme coins" : "Top 10 stocks"}</div>
+              <div className="mb-1 font-semibold text-faint">{g === "meme" ? `Top ${nC} Solana meme coins` : `Top ${nS} stocks`}</div>
               {basket.filter((b) => b.group === g).map((b) => {
                 const lot = open.find((t) => t.asset_id === b.assetId);
                 const gp = lot && Number(lot.entry_px) > 0 ? ((Number(lot.last_price) - Number(lot.entry_px)) / Number(lot.entry_px)) * 100 : null;
@@ -222,7 +224,7 @@ function Buying({ s, busy, onPatch, open, onView }: { s: any; busy: boolean; onP
           <select value={Number(s.every_sec)} onChange={(e) => onPatch({ everySec: Number(e.target.value) }, "Scan interval saved")} disabled={busy}
             className="rounded-lg border border-line bg-bg px-2 py-1.5 text-[12.5px] text-text">{SCAN_EVERY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       </div>
-      <p className="mt-2 text-[11px] text-faint">How much: “Each buy” ($ per coin/stock) and “Most money in play” (total; AllSee keeps buying until it's in use) are in Settings below.{s.real_money ? " Real money: the Real money switch, 2FA and your limits apply; some orders may wait for your approval." : ""}</p>
+      <p className="mt-2 text-[11px] text-faint">How much: “Each buy” ($ per coin/stock) is in Settings below; there's no total cap, so it keeps buying good setups while you have cash.{s.real_money ? " Real money: the Real money switch, 2FA and your limits apply; some orders may wait for your approval." : ""}</p>
     </div>
   );
 }

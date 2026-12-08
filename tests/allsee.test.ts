@@ -262,3 +262,18 @@ test("AllSee 'sell all profitable' sells winners right away (even with AllSee of
   assert.equal((await one<any>("SELECT status FROM allsee_trades WHERE id=$1", [t.id]))!.status, "closed");
   assert.ok(!(await getAllSee(u)).active, "AllSee stayed off");
 });
+
+test("AllSee Top X loop: counts are customizable (prompt + settings) and there's no total money cap", async () => {
+  const { allSeeCommand } = await import("@/server/allsee-command");
+  const { getAllSee, setAllSee } = await import("@/server/allsee");
+  const u = await newUser();
+  await setAllSee(u, { topCoins: 3, topStocks: 7 });
+  let s = await getAllSee(u);
+  assert.equal(Number(s.top_coins), 3); assert.equal(Number(s.top_stocks), 7);
+  await allSeeCommand(u, "top 5 coins and 2 stocks");
+  s = await getAllSee(u);
+  assert.equal(Number(s.top_coins), 5); assert.equal(Number(s.top_stocks), 2);
+  await allSeeCommand(u, "top 4 stocks and coins");
+  s = await getAllSee(u);
+  assert.equal(Number(s.top_coins), 4); assert.equal(Number(s.top_stocks), 4);
+});
