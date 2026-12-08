@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Sparkles, MessageSquareText, Bot, ShieldCheck, Repeat, Zap, Check, LineChart, OctagonX, KeyRound } from "lucide-react";
 import { Logo } from "@/components/shell/Logo";
+import { InstallAppButton } from "@/components/InstallAppButton";
 
 export const metadata: Metadata = { title: "Merod — Trade everything. Just say it.", description: "Stocks, crypto and meme coins in one terminal. Type what you want; Merod drafts a risk-checked plan and waits for your approval." };
 
@@ -73,9 +74,11 @@ export default function Landing() {
       <header className="mx-auto flex max-w-[1240px] items-center gap-6 px-4 py-4 sm:px-6">
         <Link href="/" aria-label="Merod"><Logo /></Link>
         <nav className="hidden items-center gap-5 text-[13px] text-muted md:flex">{NAV.map(([l, h]) => <a key={l} href={h} className="hover:text-text">{l}</a>)}</nav>
-        <div className="ml-auto flex items-center gap-2">
-          <Link href="/login" className="rounded-lg px-3 py-2 text-[13px] text-muted hover:text-text">Sign in</Link>
-          <Link href="/signup" className="flex h-9 items-center rounded-lg bg-grad px-3.5 text-[13px] font-semibold">Start paper trading</Link>
+        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+          <InstallAppButton className="hidden sm:flex" />
+          <InstallAppButton variant="icon" className="sm:hidden" />
+          <Link href="/login" className="whitespace-nowrap rounded-lg px-2 py-2 text-[13px] text-muted hover:text-text sm:px-3">Sign in</Link>
+          <Link href="/signup" className="flex h-9 items-center whitespace-nowrap rounded-lg bg-grad px-3.5 text-[13px] font-semibold"><span className="sm:hidden">Start</span><span className="hidden sm:inline">Start paper trading</span></Link>
         </div>
       </header>
 
@@ -87,6 +90,7 @@ export default function Landing() {
             <p className="mt-5 max-w-lg text-[15px] leading-relaxed text-muted">Stocks, crypto and meme coins in one terminal. Type what you want: Merod drafts a risk-checked plan, runs it through your limits, and waits for your approval.</p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link href="/signup" className="flex h-11 items-center gap-2 rounded-xl bg-grad px-5 text-[14px] font-semibold">Start with $100k paper <ArrowRight className="size-4" /></Link>
+              <InstallAppButton variant="outline" label="Get the app" />
               <a href="#how" className="flex h-11 items-center gap-2 rounded-xl border border-line-2 px-5 text-[14px] text-muted hover:text-text">See how it works</a>
             </div>
             <p className="mt-4 text-[12px] text-faint">Paper trading with virtual funds by default. No card required.</p>
