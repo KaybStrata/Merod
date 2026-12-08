@@ -26,6 +26,14 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
   const can = Math.min(sum, data?.freeCash ?? 0);
   const w = wallet || wallets[0]?.id || "";
   const what = only ? `${LABEL[only] ?? only} profit` : "Profit";
+  const foldKey = `merod-take-fold-${only ?? "all"}-${v}`;
+  const [folded, setFolded] = useState<boolean>(() => { try { return localStorage.getItem(foldKey) === "1"; } catch { return false; } });
+  const fold = () => { const n = !folded; setFolded(n); try { localStorage.setItem(foldKey, n ? "1" : "0"); } catch { /* ignore */ } };
+  const foldBtn = (
+    <button type="button" onClick={fold} aria-expanded={!folded} title={folded ? "Show" : "Fold"} className="ml-auto rounded-md p-0.5 text-sky-300/80 hover:bg-sky-400/10 hover:text-sky-300">
+      <ChevronDown className={cx("size-4 transition-transform", !folded && "rotate-180")} />
+    </button>
+  );
   async function take(source: string | null, key: string) {
     if (!w) return toast("Create an e-wallet first (E-wallets page, or type “create an e-wallet called Savings”)", "down");
     setBusy(key);
@@ -47,12 +55,13 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
       <div className="flex flex-wrap items-center gap-2">
         <Banknote className="size-4 shrink-0 text-sky-300" />
         <div className="min-w-0">
-          <div className="text-[10.5px] font-semibold uppercase tracking-wide text-sky-300/80">{what} you can take as cash</div>
-          <div className="num text-[15px] font-semibold text-sky-300">{data ? money(can) : "…"}</div>
-          {data && <Why rows={rows} can={can} sum={sum} freeCash={data.freeCash} />}
+          <div className="text-[10.5px] font-semibold uppercase tracking-wide text-sky-300/80">{what} you can take as cash{folded && data ? <span className="num ml-1.5 text-[12px] normal-case text-sky-300">{money(can)}</span> : null}</div>
+          {!folded && <div className="num text-[15px] font-semibold text-sky-300">{data ? money(can) : "…"}</div>}
+          {!folded && data && <Why rows={rows} can={can} sum={sum} freeCash={data.freeCash} />}
         </div>
         <div className="ml-auto flex items-center gap-1.5">
-          {picker}{wallets.length > 0 && takeBtn("px-2 py-1 text-[11.5px]")}
+          {!folded && <>{picker}{wallets.length > 0 && takeBtn("px-2 py-1 text-[11.5px]")}</>}
+          {foldBtn}
         </div>
       </div>
     </div>
@@ -62,11 +71,12 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
     <section className={cx("rounded-2xl border border-sky-400/40 bg-sky-400/[0.05] p-4", v === "compact" && "rounded-xl p-3", className)}>
       <div className="flex flex-wrap items-end gap-3">
         <div>
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-sky-300/80"><Banknote className="size-3.5" />{what} you can take as cash</div>
-          <div className="num text-[1.5rem] font-semibold text-sky-300">{data ? money(can) : "…"}</div>
-          {data && <Why rows={rows} can={can} sum={sum} freeCash={data.freeCash} />}
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-sky-300/80"><Banknote className="size-3.5" />{what} you can take as cash{folded && data ? <span className="num ml-1 text-[13px] normal-case text-sky-300">{money(can)}</span> : null}</div>
+          {!folded && <div className="num text-[1.5rem] font-semibold text-sky-300">{data ? money(can) : "…"}</div>}
+          {!folded && data && <Why rows={rows} can={can} sum={sum} freeCash={data.freeCash} />}
         </div>
-        <div className="ml-auto flex flex-wrap items-end gap-2 text-[12px]">
+        {folded && foldBtn}
+        {!folded && <div className="ml-auto flex flex-wrap items-end gap-2 text-[12px]">
           <div className="text-[11px] text-muted">Into<div className="mt-0.5">{picker}</div></div>
           {wallets.length ? (
             <>
@@ -74,9 +84,10 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
               {takeBtn()}
             </>
           ) : <span className="text-[12px] text-muted">Make an e-wallet with “Into” to take profit into it.</span>}
-        </div>
+        </div>}
+        {!folded && <div className="self-start">{foldBtn}</div>}
       </div>
-      {v === "full" && rows.length > 0 && (
+      {!folded && v === "full" && rows.length > 0 && (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-[12px]">
             <thead className="text-left text-[10.5px] uppercase tracking-wide text-faint"><tr><th className="py-1">Made by</th><th className="text-right">Profit from sales</th><th className="text-right">Already in e-wallets</th><th className="text-right">You can take</th><th /></tr></thead>
@@ -94,18 +105,22 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
           </table>
         </div>
       )}
-      <p className="mt-2 text-[11px] text-faint">{v === "full" ? "Profit from sales = what sold trades made after fees (losses subtracted), paper money. Taking it moves that cash out of trading into the e-wallet so it isn't traded again. Coins and stocks you still hold aren't profit until sold. Real-money profit stays at your broker. " : "Sold-trade profit after fees, minus what's already in e-wallets. "}You can also type “how much profit can I take?” or “take my profit to Savings”.</p>
+      {!folded && <p className="mt-2 text-[11px] text-faint">{v === "full" ? "Profit from sales = what sold trades made after fees (losses subtracted), paper money. Taking it moves that cash out of trading into the e-wallet so it isn't traded again. Coins and stocks you still hold aren't profit until sold. Real-money profit stays at your broker. " : "Sold-trade profit after fees, minus what's already in e-wallets. "}You can also type “how much profit can I take?” or “take my profit to Savings”.</p>}
     </section>
   );
 }
 
 /** The math behind the number: profit made from sales − already in e-wallets (profit rules move it there on their own) = what's left. */
 function Why({ rows, can, sum, freeCash }: { rows: any[]; can: number; sum: number; freeCash: number }) {
-  const made = rows.reduce((a, x) => a + x.realized, 0), taken = rows.reduce((a, x) => a + x.taken, 0);
+  const pos = rows.filter((x) => x.realized > 0);
+  const made = pos.reduce((a, x) => a + x.realized, 0), taken = pos.reduce((a, x) => Math.min(a + x.taken, a + x.realized), 0);
+  const losing = rows.filter((x) => x.realized < 0).map((x) => x.label);
   if (!rows.length) return <div className="text-[11px] text-muted">No sales yet, so no profit to take.</div>;
+  if (!rows.some((x) => x.realized > 0)) return <div className="text-[11px] text-muted">Sales so far are at a net loss, so there's no profit to take yet.</div>;
   return (
     <div className="text-[11px] text-muted">
-      made <span className={made >= 0 ? "text-up" : "text-down"}>{made >= 0 ? "+" : "−"}{money(Math.abs(made))}</span> from sales · <span className="text-sky-300">{money(taken)}</span> already in your e-wallets
+      made <span className="text-up">+{money(made)}</span> from sales{pos.length ? ` (${pos.map((x) => x.label).join(", ")})` : ""} · <span className="text-sky-300">{money(taken)}</span> already taken
+      {losing.length > 0 && <> · {losing.join(", ")} {losing.length === 1 ? "is" : "are"} at a net loss, so nothing to take there</>}
       {can < 0.01 && taken > 0 && made > 0 && taken >= made - 0.01 ? <> · all of it was already moved by your e-wallet profit rules (see E-wallets)</> : null}
       {can < sum - 0.01 ? <> · capped at your free trading cash ({money(freeCash)})</> : null}
     </div>
