@@ -159,6 +159,15 @@ export async function auditPaper() {
         FROM users u WHERE u.id=$1`, [u.id]);
       if (acc) console.warn(`[audit] owner account: email=${acc.email} · created ${new Date(acc.created_at).toISOString().slice(0, 10)} · last sign-in ${acc.last_login ? new Date(acc.last_login).toISOString() : "unknown"} · last trade ${acc.last_order ? new Date(acc.last_order).toISOString() : "none"} · 2FA ${acc.totp_enabled ? "on" : "off"} · last reset link asked for ${acc.last_reset ? new Date(acc.last_reset).toISOString() : "never"}`);
     } catch (e: any) { console.warn(`[audit] owner account check failed: ${String(e?.message ?? e).slice(0, 160)}`); }
+    // Why buys were skipped in the last 24h: AllSee's own "not bought" reasons, and refused buy orders by source.
+    try {
+      const sk = await q<any>(`SELECT left(regexp_replace(COALESCE(close_reason,''), '[0-9.$]+', '#', 'g'), 90) AS why, count(*)::int AS n FROM allsee_trades
+          WHERE user_id=$1 AND status='failed' AND COALESCE(closed_at, opened_at) > now() - interval '24 hours' GROUP BY 1 ORDER BY 2 DESC LIMIT 8`, [u.id]);
+      console.warn(`[audit] owner skipped AllSee buys 24h: ${sk.map((r) => `${r.n}× ${r.why}`).join(" | ") || "none"}`);
+      const rj = await q<any>(`SELECT source, status, left(regexp_replace(COALESCE(status_reason,''), '[0-9.$]+', '#', 'g'), 90) AS why, count(*)::int AS n FROM orders
+          WHERE user_id=$1 AND side='buy' AND status IN ('rejected','cancelled','failed','pending_approval','expired') AND created_at > now() - interval '24 hours' GROUP BY 1,2,3 ORDER BY 4 DESC LIMIT 12`, [u.id]);
+      console.warn(`[audit] owner refused buys 24h: ${rj.map((r) => `${r.n}× ${r.source}/${r.status}: ${r.why}`).join(" | ") || "none"}`);
+    } catch (e: any) { console.warn(`[audit] owner skip check failed: ${String(e?.message ?? e).slice(0, 160)}`); }
     // Profit you can take as cash, per source, and the profit rules that already move it.
     try {
       const { takeableProfit } = await import("./ewallets");
