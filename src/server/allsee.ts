@@ -203,6 +203,10 @@ export async function placeAllSeeBuy(userId: string, s: any, assetId: string, us
     if (s.real_money) {
       try {
         const live = await liveAccountFor(userId, assetId);
+        // Check first (no order is created): a real buy that can't happen (no money / no provider) goes straight to paper.
+        const { preview } = await import("./engine/engine");
+        const plan: any = await preview(intent(live.id), ctx(`allsee:${tradeId}:check`, true)).catch((e: any) => ({ decision: "rejected", decisionReason: e?.message ?? String(e) }));
+        if (plan.decision === "rejected") throw new Error(String(plan.decisionReason ?? "real money can't buy this"));
         const { order } = await place(intent(live.id), ctx(`allsee:${tradeId}:buy`, true));
         if (["filled", "partially_filled"].includes(order.status)) return await filled(order, null);
         if (order.status === "pending_approval") {
