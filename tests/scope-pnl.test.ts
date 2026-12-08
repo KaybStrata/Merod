@@ -40,3 +40,17 @@ test("chat: \"explain my bots P&L\" splits real profit from open positions and s
   assert.match(r!, /paper money/);
   assert.equal(await explainPnl(u, "what is the profit potential of SOL"), null, "market questions go elsewhere");
 });
+
+test("P&L shows the money put in to make the sold profit (cost of what was sold) and its return", async () => {
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const a = (await one<any>("SELECT id FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  // Bought 10 @ $10 ($100), sold 10 @ $12 ($120) for +$20 → $100 put in, +20%.
+  for (const [side, px, pnl] of [["buy", 10, null], ["sell", 12, 20]] as const)
+    await q(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl)
+             VALUES ($1,$2,$3,'paper',$4,'allsee',$5,'market',10,true,'filled',10,$6,$7)`, [u, acct.id, a.id, randomUUID(), side, px, pnl ?? 0]);
+  const r: any = await scopePnl(u, "allsee", 86400);
+  assert.equal(r.period.realized, 20);
+  assert.equal(r.period.costSold, 100);
+  assert.equal(r.costSold, 100);
+});

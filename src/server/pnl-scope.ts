@@ -14,6 +14,8 @@ export function pnlFromOrders(orders: any[], rangeSec: number | null) {
   const since = rangeSec ? now - rangeSec : 0, prevSince = rangeSec ? now - 2 * rangeSec : 0;
   let realized = 0, wins = 0, closed = 0, invested = 0;
   let pWins = 0, pClosed = 0, prevWins = 0, prevClosed = 0;
+  // What the sold trades cost to buy (the money really put in to make the sold profit): proceeds − profit.
+  let costSold = 0, pCostSold = 0;
   const held = new Map<string, { symbol: string; qty: number; cost: number; price: number }>();
   const all: { time: number; value: number; trade?: any }[] = [];
   for (const o of orders) {
@@ -27,7 +29,8 @@ export function pnlFromOrders(orders: any[], rangeSec: number | null) {
       h.qty -= sold; h.cost -= sold * avg;
       pnl = Number(o.realized_pnl ?? 0) || (px - avg) * sold;
       realized += pnl; closed++; if (pnl > 0) wins++;
-      if (!rangeSec || t >= since) { pClosed++; if (pnl > 0) pWins++; }
+      const cost = Math.max(0, qty * px - pnl); costSold += cost;
+      if (!rangeSec || t >= since) { pClosed++; if (pnl > 0) pWins++; pCostSold += cost; }
       else if (t >= prevSince) { prevClosed++; if (pnl > 0) prevWins++; }
     }
     held.set(o.asset_id, h);
@@ -45,8 +48,8 @@ export function pnlFromOrders(orders: any[], rangeSec: number | null) {
   points.unshift({ time: rangeSec ? since : (all[0]?.time ?? now - 3600), value: 0 });
   points.push({ time: now, value: period });
   return {
-    total: r2(realized + unrealized), realized: r2(realized), unrealized: r2(unrealized), invested: r2(invested), orders: orders.length, closed, wins, open,
-    period: { pnl: period, realized: r2(realized - base), closed: pClosed, wins: pWins },
+    total: r2(realized + unrealized), realized: r2(realized), unrealized: r2(unrealized), invested: r2(invested), costSold: r2(costSold), orders: orders.length, closed, wins, open,
+    period: { pnl: period, realized: r2(realized - base), closed: pClosed, wins: pWins, costSold: r2(pCostSold) },
     previous: rangeSec ? { pnl: r2(atSince - atPrev), closed: prevClosed, wins: prevWins } : null,
     points,
   };
@@ -108,6 +111,7 @@ export async function scopePnl(userId: string, scope: Scope, rangeSec: number | 
             count(*)::int AS orders, COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='buy'),0) AS invested,
             COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='buy' AND o.updated_at >= $${n + 1}),0) AS w_bought,
             COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='sell' AND o.updated_at >= $${n + 1}),0) AS w_sold,
+            COALESCE(SUM(o.filled_quantity * o.avg_fill_price) FILTER (WHERE o.side='sell'),0) AS all_sold,
             COALESCE(bool_and(o.is_paper), true) AS paper,
             COALESCE(SUM(o.fees_usd) FILTER (WHERE o.updated_at >= $${n + 1}),0) AS w_fees,
             COALESCE(SUM(o.realized_pnl) FILTER (WHERE o.side='sell' AND o.updated_at >= $${n + 1} AND o.realized_pnl > 0),0) AS w_gains,
@@ -134,9 +138,12 @@ export async function scopePnl(userId: string, scope: Scope, rangeSec: number | 
   pts.push({ time: nowSec, value: period });
   return {
     scope, ...base,
+    // Money put in to make the sold profit = what the sold coins/stocks cost (proceeds − profit).
+    costSold: r2(Math.max(0, Number(t.all_sold) - realized)),
     total: r2(realized + base.unrealized), realized: r2(realized), invested: r2(Number(t.invested)), orders: t.orders, closed: t.closed, wins: t.wins,
     period: { pnl: period, realized: r2(winRealized), closed: rangeSec ? t.w_closed : t.closed, wins: rangeSec ? t.w_wins : t.wins,
-      bought: r2(Number(rangeSec ? t.w_bought : t.invested)), sold: r2(Number(t.w_sold)), fees: r2(Number(t.w_fees ?? 0)), gains: r2(Number(t.w_gains ?? 0)), losses: r2(Number(t.w_losses ?? 0)) },
+      bought: r2(Number(rangeSec ? t.w_bought : t.invested)), sold: r2(Number(t.w_sold)), fees: r2(Number(t.w_fees ?? 0)), gains: r2(Number(t.w_gains ?? 0)), losses: r2(Number(t.w_losses ?? 0)),
+      costSold: r2(Math.max(0, Number(rangeSec ? t.w_sold : t.all_sold) - winRealized)) },
     openCost: r2(base.open.reduce((x: number, o: any) => x + Number(o.cost ?? 0), 0)), openValue: r2(base.open.reduce((x: number, o: any) => x + Number(o.value ?? 0), 0)), paper: !!t.paper,
     previous: rangeSec ? { pnl: r2(Number(t.prev_realized)), closed: t.p_closed, wins: t.p_wins } : null,
     points: pts,

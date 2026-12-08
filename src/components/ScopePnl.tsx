@@ -76,6 +76,7 @@ export function ScopePnlCard({ scope, conv, refId, title, className }: { scope: 
             <span className={cx("num text-[22px] font-semibold", up ? "text-up" : "text-down")}>{up ? "+" : "−"}{usd(Math.abs(p))}</span>
             <span className="text-[11px] text-muted" title="Total change in this period: profit from sales PLUS how much the coins/stocks you still hold went up or down. Held coins can fall even while sales make profit.">{nowLabel} · incl. holdings</span>
             {profitOnly && <span className="num text-[11.5px] font-semibold text-[#39ff14] [text-shadow:0_0_8px_#39ff14]" title="Profit from closed (sold) trades in this period">profit {d.period.realized >= 0 ? "+" : "−"}{usd(Math.abs(d.period.realized))}</span>}
+            {profitOnly && Number(d.period.costSold) > 0 && <span className="num text-[11px] text-muted" title="What the sold coins/stocks cost to buy: the money really put in to make that profit">on {usd(Number(d.period.costSold))} put in</span>}
           </div>
           {prev != null && (
             <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
@@ -97,6 +98,11 @@ export function ScopePnlCard({ scope, conv, refId, title, className }: { scope: 
                   <span className="text-[10.5px] font-semibold text-[#39ff14]">Profit made · sold trades only</span>
                   <span className={cx("num text-[15px] font-semibold", pr > 0 ? "text-up" : pr < 0 ? "text-down" : "text-muted")}>{d.period.closed ? `${pr >= 0 ? "+" : "−"}${usd(Math.abs(pr))}` : "$0.00"}</span>
                 </div>
+                {d.period.closed > 0 && Number(d.period.costSold) > 0 && (
+                  <div className="num mt-0.5 text-[11px] text-muted" title="Money put in = what the coins/stocks that were sold cost to buy (including fees). This is the real investment that made this profit; holdings you still have aren't counted.">
+                    on <span className="font-semibold text-text">{usd(Number(d.period.costSold))}</span> put in · return <span className={pr >= 0 ? "text-up" : "text-down"}>{pr >= 0 ? "+" : "−"}{Math.abs((pr / Number(d.period.costSold)) * 100).toFixed(2)}%</span>
+                  </div>
+                )}
                 <div className="num text-[10px] text-faint">{d.period.closed
                   ? <>{d.period.wins} won <span className="text-up">+{usd(g)}</span> · {d.period.closed - d.period.wins} lost <span className="text-down">−{usd(Math.abs(l))}</span>{d.period.fees ? <> · fees −{usd(d.period.fees)} (taken out)</> : null} · {nowLabel}</>
                   : <>Nothing sold ({nowLabel}), so no profit or loss yet. All time: <span className={Number(d.realized) >= 0 ? "text-up" : "text-down"}>{Number(d.realized) >= 0 ? "+" : "−"}{usd(Math.abs(Number(d.realized ?? 0)))}</span></>}</div>
@@ -108,7 +114,7 @@ export function ScopePnlCard({ scope, conv, refId, title, className }: { scope: 
             <div className="cursor-help rounded-md bg-panel/60 py-1" title="Won = share of closed trades that sold for more than they cost. First is this period, second is the previous period."><div className="text-faint">Won</div><div className="num text-text">{d.period.closed ? Math.round((d.period.wins / d.period.closed) * 100) : 0}%{prev != null && d.previous.closed ? <span className="text-faint"> / {Math.round((d.previous.wins / d.previous.closed) * 100)}%</span> : null}</div></div>
             <div className="cursor-help rounded-md bg-panel/60 py-1" title="Open = coins/stocks still held (not sold). This is how much they are up or down right now — not profit until sold, and it can change."><div className="text-faint">Open</div><div className={cx("num", d.unrealized >= 0 ? "text-up" : "text-down")}>{d.unrealized >= 0 ? "+" : "−"}{usd(Math.abs(d.unrealized))}</div></div>
           </div>
-          <div className="mt-1 text-[10.5px] text-faint">All time: profit made <span className={Number(d.realized) >= 0 ? "text-up" : "text-down"}>{Number(d.realized) >= 0 ? "+" : "−"}{usd(Math.abs(Number(d.realized ?? 0)))}</span> (sold) · with holdings {d.total >= 0 ? "+" : "−"}{usd(Math.abs(d.total))}{d.bots != null ? ` · ${d.bots} bot${d.bots === 1 ? "" : "s"}` : ""} · {usd(d.invested)} traded{d.open?.length ? ` · holding ${d.open.slice(0, 3).map((o: any) => o.symbol).join(", ")}` : ""}{label === "All" ? "" : ` · ${prevLabel ? "compared with the " + prevLabel : ""}`}</div>
+          <div className="mt-1 text-[10.5px] text-faint">All time: profit made <span className={Number(d.realized) >= 0 ? "text-up" : "text-down"}>{Number(d.realized) >= 0 ? "+" : "−"}{usd(Math.abs(Number(d.realized ?? 0)))}</span> (sold){Number(d.costSold) > 0 ? ` on ${usd(Number(d.costSold))} put in (${Number(d.realized) >= 0 ? "+" : "−"}${Math.abs((Number(d.realized) / Number(d.costSold)) * 100).toFixed(2)}%)` : ""} · with holdings {d.total >= 0 ? "+" : "−"}{usd(Math.abs(d.total))}{d.bots != null ? ` · ${d.bots} bot${d.bots === 1 ? "" : "s"}` : ""} · {usd(d.invested)} traded{d.open?.length ? ` · holding ${d.open.slice(0, 3).map((o: any) => o.symbol).join(", ")}` : ""}{label === "All" ? "" : ` · ${prevLabel ? "compared with the " + prevLabel : ""}`}</div>
         </>
       )}
     </div>
