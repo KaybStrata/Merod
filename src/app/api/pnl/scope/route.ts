@@ -13,6 +13,6 @@ export const GET = route(async (req) => {
   const conv = sp.get("conv");
   if (conv && !/^[0-9a-f-]{36}$/i.test(conv)) throw new HttpError(400, "Bad tab");
   const ref = sp.get("ref");
-  if (ref && !/^[0-9a-f-]{36}$/i.test(ref)) throw new HttpError(400, "Bad bot");
+  if (ref && !/^[0-9a-f-]{36}$/i.test(ref) && !/^i\d{1,4}$/.test(ref)) throw new HttpError(400, "Bad bot");
   return ok(await scopePnl(u.id, scope, Number.isFinite(r) && r >= 60 ? Math.min(r, 10 * 365 * 86_400) : null, conv, ref));
 });

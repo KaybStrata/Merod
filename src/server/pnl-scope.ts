@@ -85,7 +85,9 @@ export async function scopePnl(userId: string, scope: Scope, rangeSec: number | 
   const c = await scopeCond(userId, scope, 2);
   let sql = c.sql, params: unknown[] = [userId, ...c.params];
   // One bot / AI bot only.
-  if (ref) { params.push(ref); sql += ` AND o.source_ref = $${params.length}`; }
+  // One AllSee (tab): ref "i2" = AllSee 2's trades only.
+  if (ref && scope === "allsee" && /^i\d{1,4}$/.test(ref)) { params.push(Number(ref.slice(1))); sql += ` AND o.source_ref IN (SELECT id::text FROM allsee_trades WHERE user_id=$1 AND instance=$${params.length})`; }
+  else if (ref) { params.push(ref); sql += ` AND o.source_ref = $${params.length}`; }
   if (conv) {
     const { tabScope, tabOrderCond } = await import("./talk/tab-scope");
     const s = await tabScope(userId, conv);

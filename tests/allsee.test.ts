@@ -438,3 +438,34 @@ test("Free cash for taking profit ignores old reservations of finished orders (T
   const r = await takeProfit(u, { walletId: w.id, source: "allsee" });
   assert.equal(r.amount, 12);
 });
+
+test("Several AllSees (tabs): each has its own settings, holdings, P&L and commands", async () => {
+  const { withAllSee, getAllSee, setAllSee, buyNow, allSeeView, listAllSees, createAllSee, removeAllSee } = await import("@/server/allsee");
+  const { allSeeCommand } = await import("@/server/allsee-command");
+  const { scopePnl } = await import("@/server/pnl-scope");
+  const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
+  const sol = (await one<any>("SELECT id FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  const two = await createAllSee(u, "Meme hunter");
+  assert.equal(two, 2);
+  await withAllSee(1, () => setAllSee(u, { tradeUsd: 25 }));
+  await withAllSee(2, () => setAllSee(u, { tradeUsd: 300 }));
+  assert.equal(Number((await withAllSee(1, () => getAllSee(u))).trade_usd), 25);
+  assert.equal(Number((await withAllSee(2, () => getAllSee(u))).trade_usd), 300);
+  await withAllSee(2, () => buyNow(u, sol.id, { usd: 100 }));
+  assert.equal((await withAllSee(1, () => allSeeView(u))).open.length, 0, "AllSee 1 holds nothing");
+  assert.equal((await withAllSee(2, () => allSeeView(u))).open.length, 1, "AllSee 2 holds SOL");
+  // Commands in tab 2 change tab 2 only.
+  await withAllSee(2, () => allSeeCommand(u, "sell at 7%"));
+  assert.equal(Number((await withAllSee(2, () => getAllSee(u))).take_profit_pct), 7);
+  assert.notEqual(Number((await withAllSee(1, () => getAllSee(u))).take_profit_pct), 7);
+  const list = await listAllSees(u);
+  assert.deepEqual(list.map((x) => x.name), ["AllSee", "Meme hunter"]);
+  assert.equal(list[1].open, 1);
+  // P&L for one AllSee only.
+  assert.equal((await scopePnl(u, "allsee", null, null, "i1")).orders, 0);
+  assert.ok((await scopePnl(u, "allsee", null, null, "i2")).orders >= 1);
+  // Can't remove a tab that still holds coins; the first always stays.
+  await assert.rejects(() => removeAllSee(u, 2), /still holds/);
+  await assert.rejects(() => removeAllSee(u, 1), /first AllSee/);
+});

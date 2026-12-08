@@ -1,4 +1,5 @@
 import "@/lib/server-only-shim";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { one, q } from "./db";
 
 /**
@@ -35,10 +36,14 @@ export function isLookalike(symbol: string) {
   const x = String(symbol).toUpperCase().replace(/[^A-Z]/g, "");
   return x.length >= 5 && FAMOUS.some((f) => x !== f && (lev(x, f) <= 2 || (x.startsWith(f) && x.length <= f.length + 2)));
 }
+/** Which AllSee (tab) this call is for: 1, 2, 3… Set per request with withAllSee(); defaults to the first. */
+const allseeCtx = new AsyncLocalStorage<number>();
+export const I = () => { const v = allseeCtx.getStore(); return Number.isInteger(v) && v! >= 1 && v! <= 1000 ? v! : 1; };
+export const withAllSee = <T,>(inst: number | null | undefined, fn: () => Promise<T>) => allseeCtx.run(Number.isInteger(Number(inst)) && Number(inst) >= 1 ? Math.min(1000, Number(inst)) : 1, fn);
 const DEFAULTS = { active: false, budget_usd: 1000, trade_usd: 50, max_open: 10, take_profit_pct: 5, stop_loss_pct: 0, min_score: 1.2, every_sec: 60, last_scan: {} };
 
 export async function getAllSee(userId: string) {
-  return (await one<any>("SELECT * FROM allsee_settings WHERE user_id=$1", [userId])) ?? { user_id: userId, ...DEFAULTS, last_run_at: null };
+  return (await one<any>(`SELECT * FROM allsee_settings WHERE user_id=$1 AND instance=${I()}`, [userId])) ?? { user_id: userId, instance: I(), ...DEFAULTS, last_run_at: null };
 }
 
 export async function setAllSee(userId: string, p: Partial<{ active: boolean; budgetUsd: number; tradeUsd: number; maxOpen: number; takeProfitPct: number; stopLossPct: number; minScore: number;
@@ -52,19 +57,19 @@ export async function setAllSee(userId: string, p: Partial<{ active: boolean; bu
   };
   const t20 = { on: p.top20Active ?? !!c.top20_active, every: Math.max(15 / 3600, p.top20EveryHours ?? Number(c.top20_every_hours ?? 4)), usd: Math.max(1, p.top20Usd ?? Number(c.top20_usd ?? 100)), tp: Math.max(0.001, p.top20TpPct ?? Number(c.top20_tp_pct ?? 0.02)) };
   const turningOn = t20.on && !c.top20_active;
-  return one<any>(`INSERT INTO allsee_settings (user_id, active, budget_usd, trade_usd, max_open, take_profit_pct, stop_loss_pct, min_score, top20_active, top20_every_hours, top20_usd, top20_tp_pct, next_run_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
-      ON CONFLICT (user_id) DO UPDATE SET active=$2, budget_usd=$3, trade_usd=$4, max_open=$5, take_profit_pct=$6, stop_loss_pct=$7, min_score=$8,
+  return one<any>(`INSERT INTO allsee_settings (user_id, instance, active, budget_usd, trade_usd, max_open, take_profit_pct, stop_loss_pct, min_score, top20_active, top20_every_hours, top20_usd, top20_tp_pct, next_run_at)
+      VALUES ($1,${I()},$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
+      ON CONFLICT (user_id, instance) DO UPDATE SET active=$2, budget_usd=$3, trade_usd=$4, max_open=$5, take_profit_pct=$6, stop_loss_pct=$7, min_score=$8,
         top20_active=$9, top20_every_hours=$10, top20_usd=$11, top20_tp_pct=$12, top20_refreshed_at = CASE WHEN $13 THEN NULL ELSE allsee_settings.top20_refreshed_at END, next_run_at=now(), updated_at=now() RETURNING *`,
     [userId, n.active, n.budget, n.trade, n.max, n.tp, n.sl, n.min, t20.on, t20.every, t20.usd, t20.tp, turningOn]).then(async (row: any) => {
       if (p.topCoins !== undefined || p.topStocks !== undefined) {
         // New counts: pick the new list on the next round.
-        row = await one<any>("UPDATE allsee_settings SET top_coins=COALESCE($2, top_coins), top_stocks=COALESCE($3, top_stocks), top20_refreshed_at=NULL, next_run_at=now() WHERE user_id=$1 RETURNING *",
+        row = await one<any>(`UPDATE allsee_settings SET top_coins=COALESCE($2, top_coins), top_stocks=COALESCE($3, top_stocks), top20_refreshed_at=NULL, next_run_at=now() WHERE user_id=$1 AND instance=${I()} RETURNING *`,
           [userId, p.topCoins === undefined ? null : Math.max(0, Math.min(50, Math.round(p.topCoins))), p.topStocks === undefined ? null : Math.max(0, Math.min(50, Math.round(p.topStocks)))]);
       }
       if (p.autoBuy === undefined && p.realMoney === undefined && p.loop === undefined && p.markets === undefined && p.everySec === undefined && p.takeProfitUsd === undefined) return row;
       return one<any>(`UPDATE allsee_settings SET auto_buy=COALESCE($2, auto_buy), real_money=COALESCE($3, real_money), loop=COALESCE($4, loop), markets=COALESCE($5, markets),
-          every_sec=COALESCE($6, every_sec), take_profit_usd=COALESCE($7, take_profit_usd), next_run_at=now() WHERE user_id=$1 RETURNING *`,
+          every_sec=COALESCE($6, every_sec), take_profit_usd=COALESCE($7, take_profit_usd), next_run_at=now() WHERE user_id=$1 AND instance=${I()} RETURNING *`,
         [userId, p.autoBuy ?? null, p.realMoney ?? null, p.loop ?? null, p.markets ?? null, p.everySec ? Math.max(15, Math.min(86400, Math.round(p.everySec))) : null, p.takeProfitUsd === undefined ? null : Math.max(0, p.takeProfitUsd)]);
     });
 }
@@ -159,15 +164,15 @@ async function runTop20(userId: string, s: any, acct: any, place: any, notes: st
   const due = !s.top20_refreshed_at || Date.now() - new Date(s.top20_refreshed_at).getTime() >= Number(s.top20_every_hours) * 3600_000;
   if (due) {
     basket = await pickTop20(Number(s.top_coins ?? 10), Number(s.top_stocks ?? 10));
-    await q("UPDATE allsee_settings SET top20_basket=$2, top20_refreshed_at=now() WHERE user_id=$1", [userId, JSON.stringify(basket)]);
+    await q(`UPDATE allsee_settings SET top20_basket=$2, top20_refreshed_at=now() WHERE user_id=$1 AND instance=${I()}`, [userId, JSON.stringify(basket)]);
     notes.push(`Top 20 refreshed: ${basket.filter((b) => b.group === "meme").map((b) => b.symbol).join(", ") || "no meme coins"} | ${basket.filter((b) => b.group === "stock").map((b) => b.symbol).join(", ") || "no stocks"}`);
   }
   const usd = Number(s.top20_usd);
   // Buy every coin on the list that has no open lot (the loop: after each sale it buys again).
-  const holding = new Set((await q<any>("SELECT asset_id FROM allsee_trades WHERE user_id=$1 AND status='open' AND kind='top20'", [userId])).map((r) => r.asset_id));
+  const holding = new Set((await q<any>(`SELECT asset_id FROM allsee_trades WHERE user_id=$1 AND instance=${I()} AND status='open' AND kind='top20'`, [userId])).map((r) => r.asset_id));
   for (const b of basket) {
     if (holding.has(b.assetId)) continue;
-    const t = await one<any>("INSERT INTO allsee_trades (user_id, asset_id, symbol, kind, score, signals) VALUES ($1,$2,$3,'top20',0,$4) RETURNING id",
+    const t = await one<any>(`INSERT INTO allsee_trades (user_id, instance, asset_id, symbol, kind, score, signals) VALUES ($1,${I()},$2,$3,'top20',0,$4) RETURNING id`,
       [userId, b.assetId, b.symbol, JSON.stringify([{ key: "momentum", strength: 1, note: `Top 10 ${b.group === "meme" ? "Solana meme coin" : "stock"} (+${b.change24h.toFixed(1)}% in 24h)` }])]);
     try {
       const { order } = await place({ asset: { assetId: b.assetId }, side: "buy", orderType: "market", notionalUsd: usd, timeInForce: "gtc", accountId: acct.id } as any, ctx(String(t!.id), `allsee:${t!.id}:buy`));
@@ -184,7 +189,7 @@ export async function buyFor(userId: string, s: any, c: { assetId: string; symbo
   const { place, liveAccountFor } = await import("./engine/engine");
   const acct = s.real_money ? await liveAccountFor(userId, c.assetId).catch((e: any) => { throw new Error(`Real money: ${e.message}`); }) : await accountFor(userId);
   if (!acct) throw new Error("No paper account");
-  const t = await one<any>("INSERT INTO allsee_trades (user_id, asset_id, symbol, kind, score, signals) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", [userId, c.assetId, c.symbol, kind, c.score ?? 0, JSON.stringify(c.signals ?? [])]);
+  const t = await one<any>(`INSERT INTO allsee_trades (user_id, instance, asset_id, symbol, kind, score, signals) VALUES ($1,${I()},$2,$3,$4,$5,$6) RETURNING id`, [userId, c.assetId, c.symbol, kind, c.score ?? 0, JSON.stringify(c.signals ?? [])]);
   try {
     const { order } = await place({ asset: { assetId: c.assetId }, side: "buy", orderType: "market", notionalUsd: +usd.toFixed(2), timeInForce: "gtc", accountId: acct.id } as any,
       { userId, source: "allsee", sourceRef: String(t!.id), idempotencyKey: `allsee:${t!.id}:buy`, actor: { type: "system", id: "allsee" }, userConfirmed: !s.real_money } as any);
@@ -244,7 +249,7 @@ export async function masterSwitch(userId: string, which: "automate" | "loop", o
     return on ? "Automate ON: AllSee scans and buys on its own and the Top 20 loop runs, with your current settings." : "Automate OFF: AllSee and the Top 20 loop are off. Open holdings still sell at their targets.";
   }
   await setAllSee(userId, { loop: on });
-  const n = (await q<any>("UPDATE allsee_trades SET loop=$2 WHERE user_id=$1 AND status='open' AND kind='scan' RETURNING 1", [userId, on])).length;
+  const n = (await q<any>(`UPDATE allsee_trades SET loop=$2 WHERE user_id=$1 AND instance=${I()} AND status='open' AND kind='scan' RETURNING 1`, [userId, on])).length;
   return on ? `Loop ON everywhere: the scan buys coins again after selling, and ${n} open holding${n === 1 ? "" : "s"} will buy again after they sell (the Top 20 always loops).`
     : `Loop OFF: each coin is traded once a day at most, and ${n} open holding${n === 1 ? "" : "s"} won't buy again after selling.`;
 }
@@ -276,27 +281,27 @@ export async function runAllSee(userId: string, o?: { manual?: boolean }) {
   // Sell pass: every open AllSee lot (Scan and Top loop) sells at its target, whether or not AllSee / the Top loop is on.
   await sellPass(userId, s, acct, notes).catch((e) => notes.push(`Sell check error: ${e?.message ?? e}`));
   if (!s.active && !s.top20_active) {
-    await q("UPDATE allsee_settings SET last_run_at=now() WHERE user_id=$1", [userId]);
+    await q(`UPDATE allsee_settings SET last_run_at=now() WHERE user_id=$1 AND instance=${I()}`, [userId]);
     if (notes.length) { const { publish } = await import("./realtime"); await publish(`user:${userId}`, "allsee", { notes }).catch(() => {}); return { notes, seen: 0 }; }
     return { skipped: "off", notes };
   }
   if (s.top20_active) await runTop20(userId, s, acct, place, notes).catch((e) => notes.push(`Top loop error: ${e?.message ?? e}`));
   if (!s.active) {
     if (notes.length) { const { publish } = await import("./realtime"); await publish(`user:${userId}`, "allsee", { notes }).catch(() => {}); }
-    await q("UPDATE allsee_settings SET last_run_at=now() WHERE user_id=$1", [userId]);
+    await q(`UPDATE allsee_settings SET last_run_at=now() WHERE user_id=$1 AND instance=${I()}`, [userId]);
     return { notes, seen: 0 };
   }
 
   // New setups.
   const cands = await scan(userId);
-  const stillOpen = await q<any>("SELECT asset_id, entry_px, qty FROM allsee_trades WHERE user_id=$1 AND status='open' AND kind='scan'", [userId]);
+  const stillOpen = await q<any>(`SELECT asset_id, entry_px, qty FROM allsee_trades WHERE user_id=$1 AND instance=${I()} AND status='open' AND kind='scan'`, [userId]);
   const inPlay = stillOpen.reduce((a, t) => a + Number(t.entry_px ?? 0) * Number(t.qty ?? 0), 0);
   // No cap on how many at once or on total money in play: "each buy" and your cash decide (the engine refuses a buy you can't afford).
   void inPlay;
   let slots = Number.POSITIVE_INFINITY, room = Number.POSITIVE_INFINITY;
   const held = new Set(stillOpen.map((t) => t.asset_id));
   // Loop off: a coin/stock AllSee already traded in the last 24h isn't bought again.
-  const recent = s.loop === false ? new Set((await q<any>("SELECT DISTINCT asset_id FROM allsee_trades WHERE user_id=$1 AND kind='scan' AND status='closed' AND closed_at > now() - interval '24 hours'", [userId])).map((r) => r.asset_id)) : new Set<string>();
+  const recent = s.loop === false ? new Set((await q<any>(`SELECT DISTINCT asset_id FROM allsee_trades WHERE user_id=$1 AND instance=${I()} AND kind='scan' AND status='closed' AND closed_at > now() - interval '24 hours'`, [userId])).map((r) => r.asset_id)) : new Set<string>();
   for (const c of s.auto_buy === false ? [] : cands) {
     if (slots <= 0 || room < Math.min(Number(s.trade_usd), 1)) break;
     if (held.has(c.assetId) || recent.has(c.assetId) || c.score! < Number(s.min_score) || c.signals.length < 2) continue;
@@ -307,7 +312,7 @@ export async function runAllSee(userId: string, o?: { manual?: boolean }) {
   }
 
   const scanView = { at: new Date().toISOString(), seen: cands.length, top: cands.slice(0, 20).map((c) => ({ symbol: c.symbol, assetId: c.assetId, assetClass: c.assetClass, price: c.price, change24h: c.change24h, score: c.score, signals: c.signals })), notes };
-  await q("UPDATE allsee_settings SET last_scan=$2, last_run_at=now() WHERE user_id=$1", [userId, JSON.stringify(scanView)]);
+  await q(`UPDATE allsee_settings SET last_scan=$2, last_run_at=now() WHERE user_id=$1 AND instance=${I()}`, [userId, JSON.stringify(scanView)]);
   if (notes.length) {
     const { publish } = await import("./realtime");
     await publish(`user:${userId}`, "allsee", { notes }).catch(() => {});
@@ -319,8 +324,8 @@ export async function runAllSee(userId: string, o?: { manual?: boolean }) {
 export async function runDueAllSee() {
   // A Top 20 refresh shorter than the scan interval runs AllSee that often too.
   const due = await q<any>(`UPDATE allsee_settings SET next_run_at = now() + make_interval(secs => CASE WHEN top20_active THEN LEAST(every_sec, GREATEST(15, top20_every_hours * 3600))::int ELSE every_sec END)
-      WHERE (active OR top20_active OR EXISTS (SELECT 1 FROM allsee_trades t WHERE t.user_id = allsee_settings.user_id AND t.status='open')) AND next_run_at <= now() RETURNING user_id`).catch(() => []);
-  for (const d of due) await runAllSee(d.user_id).catch((e) => console.error("[allsee]", d.user_id, e?.message));
+      WHERE (active OR top20_active OR EXISTS (SELECT 1 FROM allsee_trades t WHERE t.user_id = allsee_settings.user_id AND t.instance = allsee_settings.instance AND t.status='open')) AND next_run_at <= now() RETURNING user_id, instance`).catch(() => []);
+  for (const d of due) await withAllSee(d.instance, () => runAllSee(d.user_id)).catch((e) => console.error("[allsee]", d.user_id, d.instance, e?.message));
   return due.length;
 }
 
@@ -328,15 +333,15 @@ export async function runDueAllSee() {
 export async function allSeeView(userId: string) {
   const [s, open, closed, w, stats] = await Promise.all([
     getAllSee(userId),
-    q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' ORDER BY t.opened_at DESC", [userId]),
-    q<any>("SELECT * FROM allsee_trades WHERE user_id=$1 AND status <> 'open' ORDER BY COALESCE(closed_at, opened_at) DESC LIMIT 40", [userId]),
+    q<any>(`SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.instance=${I()} AND t.status='open' ORDER BY t.opened_at DESC`, [userId]),
+    q<any>(`SELECT * FROM allsee_trades WHERE user_id=$1 AND instance=${I()} AND status <> 'open' ORDER BY COALESCE(closed_at, opened_at) DESC LIMIT 40`, [userId]),
     q<any>("SELECT * FROM allsee_weights WHERE user_id=$1 ORDER BY weight DESC", [userId]),
     one<any>(`SELECT ${["24 hours", "7 days", "100 years"].map((iv, i) => `COALESCE(SUM(pnl) FILTER (WHERE closed_at > now() - interval '${iv}'),0) AS p${i},
         COUNT(*) FILTER (WHERE closed_at > now() - interval '${iv}' AND pnl > 0)::int AS w${i}, COUNT(*) FILTER (WHERE closed_at > now() - interval '${iv}')::int AS n${i}`).join(",")}
-      FROM allsee_trades WHERE user_id=$1 AND status='closed'`, [userId]),
+      FROM allsee_trades WHERE user_id=$1 AND instance=${I()} AND status='closed'`, [userId]),
   ]);
   const frames = ["24h", "7d", "all"].map((label, i) => ({ label, profit: Number(stats?.[`p${i}`] ?? 0), wins: stats?.[`w${i}`] ?? 0, closed: stats?.[`n${i}`] ?? 0 }));
-  return { settings: s, open, closed, weights: w.map((x) => ({ ...x, label: SIGNAL_LABEL[x.signal as SignalKey] ?? x.signal })), frames, labels: SIGNAL_LABEL };
+  return { instance: I(), settings: s, open, closed, weights: w.map((x) => ({ ...x, label: SIGNAL_LABEL[x.signal as SignalKey] ?? x.signal })), frames, labels: SIGNAL_LABEL };
 }
 
 /** % change of each coin/stock over any window (from Merod's recorded prices): now vs the last price at or before `secs` ago. */
@@ -355,7 +360,7 @@ export async function rescanOnly(userId: string) {
   const cands = await scan(userId);
   const prev = (await getAllSee(userId)).last_scan ?? {};
   const view = { at: new Date().toISOString(), seen: cands.length, top: cands.slice(0, 20).map((c) => ({ symbol: c.symbol, assetId: c.assetId, assetClass: c.assetClass, price: c.price, change24h: c.change24h, score: c.score, signals: c.signals })), notes: prev.notes ?? [] };
-  await q(`INSERT INTO allsee_settings (user_id, last_scan) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET last_scan=$2`, [userId, JSON.stringify(view)]);
+  await q(`INSERT INTO allsee_settings (user_id, instance, last_scan) VALUES ($1,${I()},$2) ON CONFLICT (user_id, instance) DO UPDATE SET last_scan=$2`, [userId, JSON.stringify(view)]);
   return cands.length;
 }
 
@@ -438,7 +443,7 @@ async function sellOne(userId: string, t: any, fallbackAcct: string | null, why:
 
 /** Every open lot: sell what reached its target; loop holdings buy again right after. */
 async function sellPass(userId: string, s: any, acct: any, notes: string[]) {
-  const open = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' AND t.entry_px > 0", [userId]);
+  const open = await q<any>(`SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.instance=${I()} AND t.status='open' AND t.entry_px > 0`, [userId]);
   for (const t of open) {
     const why = sellSignal(t, s);
     if (!why) { if (t.wait_reason) await q("UPDATE allsee_trades SET wait_reason=NULL WHERE id=$1", [t.id]); continue; }
@@ -454,4 +459,34 @@ async function sellPass(userId: string, s: any, acct: any, notes: string[]) {
       }
     }
   }
+}
+
+/** All of this user's AllSees (one per tab), with on/off, holdings and sold profit. */
+export async function listAllSees(userId: string) {
+  const rows = await q<any>(`SELECT s.instance, s.name, s.active, s.top20_active, s.real_money,
+      (SELECT count(*)::int FROM allsee_trades t WHERE t.user_id=s.user_id AND t.instance=s.instance AND t.status='open') AS open,
+      (SELECT COALESCE(SUM(pnl),0) FROM allsee_trades t WHERE t.user_id=s.user_id AND t.instance=s.instance AND t.status='closed') AS profit
+    FROM allsee_settings s WHERE s.user_id=$1 ORDER BY s.instance`, [userId]);
+  const list = rows.map((r) => ({ instance: r.instance, name: r.name || (r.instance === 1 ? "AllSee" : `AllSee ${r.instance}`), active: !!r.active, top: !!r.top20_active, real: !!r.real_money, open: r.open, profit: Number(r.profit) }));
+  return list.length ? list : [{ instance: 1, name: "AllSee", active: false, top: false, real: false, open: 0, profit: 0 }];
+}
+/** A new AllSee (new tab): its own settings, starts off, paper money. */
+export async function createAllSee(userId: string, name?: string | null) {
+  const n = await one<any>("SELECT COALESCE(MAX(instance),1) + 1 AS n, count(*)::int AS c FROM allsee_settings WHERE user_id=$1", [userId]);
+  if (Number(n?.c ?? 0) >= 20) throw new Error("You can have up to 20 AllSees.");
+  // Make sure the first one exists too, so it keeps its tab.
+  await q("INSERT INTO allsee_settings (user_id, instance) VALUES ($1,1) ON CONFLICT DO NOTHING", [userId]);
+  const inst = Math.max(2, Number(n?.n ?? 2));
+  await q("INSERT INTO allsee_settings (user_id, instance, name) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", [userId, inst, (name ?? "").trim().slice(0, 40) || null]);
+  return inst;
+}
+export async function renameAllSee(userId: string, inst: number, name: string) {
+  await q("INSERT INTO allsee_settings (user_id, instance, name) VALUES ($1,$2,$3) ON CONFLICT (user_id, instance) DO UPDATE SET name=$3", [userId, inst, name.trim().slice(0, 40) || null]);
+}
+/** Remove an AllSee tab: only when it holds nothing (sell or move its holdings first). The first AllSee always stays. */
+export async function removeAllSee(userId: string, inst: number) {
+  if (inst === 1) throw new Error("The first AllSee always stays. Turn it off instead.");
+  const open = await one<any>("SELECT count(*)::int AS n FROM allsee_trades WHERE user_id=$1 AND instance=$2 AND status='open'", [userId, inst]);
+  if (Number(open?.n ?? 0) > 0) throw new Error(`This AllSee still holds ${open.n} coin${open.n === 1 ? "" : "s"}/stock${open.n === 1 ? "" : "s"}. Sell them first (Trades → Sell holdings), then remove it.`);
+  await q("DELETE FROM allsee_settings WHERE user_id=$1 AND instance=$2", [userId, inst]);
 }

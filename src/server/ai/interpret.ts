@@ -29,7 +29,7 @@ import { attachWidgets, type WidgetHint } from "../talk/attach";
  *  → 5 engine validation → 6 show price/fees/risks → 7 approval when required → 8 route → 9 confirm → 10 portfolio.
  * The AI never calls the engine directly; this module turns a validated instruction into engine intents.
  */
-export interface PromptInput { text: string; conversationId?: string; screenAssetId?: string | null; provider?: AIProvider; model?: string; /** "2/5" when this is one instruction of a multi-instruction prompt (server-internal) */ part?: string; /** paper or real money for trades/bots from this prompt */ book?: "paper" | "live"; /** files attached in the prompt box */ attachmentIds?: string[]; /** the browser's time zone, for schedules */ tz?: string; /** AI = Auton in the composer: Auton takes the prompt as a goal and acts on its own */ auton?: boolean; /** the prompt came from Momo's box: train Momo on its links */ momo?: boolean; /** typed on the AllSee page: AllSee gets it first, and anything else made from it says so */ context?: "allsee"; /** All AIs: Tomo's rules + Claude + OpenAI together (and Auton thinks with all of them) */ combine?: boolean; /** server-internal: what the AI knows about the attachments */ attached?: { names: string[]; block: string; plain: string } | null }
+export interface PromptInput { text: string; conversationId?: string; screenAssetId?: string | null; provider?: AIProvider; model?: string; /** "2/5" when this is one instruction of a multi-instruction prompt (server-internal) */ part?: string; /** paper or real money for trades/bots from this prompt */ book?: "paper" | "live"; /** files attached in the prompt box */ attachmentIds?: string[]; /** the browser's time zone, for schedules */ tz?: string; /** AI = Auton in the composer: Auton takes the prompt as a goal and acts on its own */ auton?: boolean; /** the prompt came from Momo's box: train Momo on its links */ momo?: boolean; /** typed on the AllSee page: AllSee gets it first, and anything else made from it says so */ context?: "allsee"; /** which AllSee tab (1, 2, 3…) */ allseeInstance?: number; /** All AIs: Tomo's rules + Claude + OpenAI together (and Auton thinks with all of them) */ combine?: boolean; /** server-internal: what the AI knows about the attachments */ attached?: { names: string[]; block: string; plain: string } | null }
 export type PlanCard =
   | { type: "order"; intent: OrderIntent; plan: any }
   | { type: "bot"; config: BotConfig; strategyName: string; assetLabel: string }
@@ -211,15 +211,19 @@ export async function handlePrompt(userId: string, input: PromptInput) {
   }
   const reviewFirst = !!(await one<any>("SELECT review_first FROM risk_settings WHERE user_id=$1", [userId]).catch(() => null))?.review_first;
   // Typed in Merod AI on the AllSee page: AllSee's own commands first ("$100 each", "sell at 3%", "buy SOL", …).
-  if (input.context === "allsee" && !input.part && !/^allsee[:,]/i.test(text)) {
+  if (input.context === "allsee" && !input.part && !/^allsee(?:#\d+)?[:,]/i.test(text)) {
     const { allSeeCommand } = await import("../allsee-command");
-    const a = await allSeeCommand(userId, text).catch(() => null);
+    const { withAllSee } = await import("../allsee");
+    const a = await withAllSee(input.allseeInstance, () => allSeeCommand(userId, text)).catch(() => null);
     if (a && !/^I can change anything AllSee does/.test(a)) return early(`AllSee: ${a}`, { type: "executed", detail: "AllSee" } as any, "info", null);
   }
   // "allsee: …" (AllSee's prompt box, and its schedules) → AllSee's own commands.
-  if (/^allsee[:,]\s*\S/i.test(text)) {
+  if (/^allsee(?:#\d+)?[:,]\s*\S/i.test(text)) {
     const { allSeeCommand } = await import("../allsee-command");
-    return early(await allSeeCommand(userId, text).catch((e: any) => `AllSee: ${e.message}`), null, "info", null);
+    const { withAllSee } = await import("../allsee");
+    // "allsee#2: …" runs in AllSee 2 (schedules made in that tab); plain "allsee:" in the tab you're on.
+    const n = Number(text.match(/^allsee#(\d+)/i)?.[1] ?? input.allseeInstance ?? 1);
+    return early(await withAllSee(n, () => allSeeCommand(userId, text)).catch((e: any) => `AllSee: ${e.message}`), null, "info", null);
   }
   // "What coins/stocks were my profits for the past hour?" → profit per coin/stock for that window (sold only).
   if (!input.part) {

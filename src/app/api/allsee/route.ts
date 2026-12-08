@@ -1,11 +1,14 @@
 import { z } from "zod";
 import { requireUser } from "@/server/auth";
 import { ok, parse, route } from "@/server/http";
-import { allSeeView, setAllSee, runAllSee, buyNow, setTargetPrice, setTargetPct, setTradeOptions, masterSwitch, rescanOnly } from "@/server/allsee";
+import { allSeeView, setAllSee, runAllSee, buyNow, setTargetPrice, setTargetPct, setTradeOptions, masterSwitch, rescanOnly, withAllSee } from "@/server/allsee";
+
+/** Which AllSee tab: ?i=2 (1 when missing). */
+const instOf = (req: Request) => Number(new URL(req.url).searchParams.get("i") ?? 1) || 1;
 
 /** GET → AllSee's settings, what it sees, its trades, P&L and what it learned. PATCH → settings / switches. POST → scan now, or { assetId } = Buy this one now. */
-export const GET = route(async () => ok(await allSeeView((await requireUser()).id)));
-export const PATCH = route(async (req) => {
+export const GET = route(async (req) => withAllSee(instOf(req), async () => ok(await allSeeView((await requireUser()).id))));
+const patchImpl = async (req: Request) => {
   const u = await requireUser();
   const b = await parse(req, z.object({ active: z.boolean().optional(), budgetUsd: z.number().min(10).max(1e9).optional(), tradeUsd: z.number().min(1).max(1e8).optional(),
     maxOpen: z.number().int().min(1).max(100).optional(), takeProfitPct: z.number().min(0.01).max(1000).optional(), stopLossPct: z.number().min(0).max(100).optional(), minScore: z.number().min(0.2).max(10).optional(),
@@ -14,8 +17,8 @@ export const PATCH = route(async (req) => {
     topCoins: z.number().int().min(0).max(50).optional(), topStocks: z.number().int().min(0).max(50).optional() }));
   await setAllSee(u.id, b);
   return ok(await allSeeView(u.id));
-});
-export const POST = route(async (req) => {
+};
+const postImpl = async (req: Request) => {
   const u = await requireUser();
   let body: any = {};
   try { body = await req.json(); } catch { body = {}; }
@@ -28,5 +31,7 @@ export const POST = route(async (req) => {
   if (body?.tradeId && (body.targetUsd !== undefined || body.loop !== undefined || body.loopMinutes !== undefined)) { const line = await setTradeOptions(u.id, Number(body.tradeId), { targetUsd: body.targetUsd === undefined ? undefined : body.targetUsd === null || body.targetUsd === "" ? null : Number(body.targetUsd), loop: body.loop === undefined ? undefined : !!body.loop, loopMinutes: body.loopMinutes === undefined ? undefined : body.loopMinutes === null ? null : Number(body.loopMinutes) }); return ok({ line, view: await allSeeView(u.id) }); }
   if (body?.assetId) { const line = await buyNow(u.id, String(body.assetId), { usd: body.usd != null ? Number(body.usd) : null, targetPct: body.targetPct != null ? Number(body.targetPct) : null, targetUsd: body.targetUsd != null ? Number(body.targetUsd) : null, loop: !!body.loop, loopMinutes: body.loopMinutes != null ? Number(body.loopMinutes) : null }); return ok({ line, view: await allSeeView(u.id) }); }
   return ok({ run: await runAllSee(u.id, { manual: !!body?.manual }), view: await allSeeView(u.id) });
-});
+};
+export const PATCH = route((req) => withAllSee(instOf(req), () => patchImpl(req)));
+export const POST = route((req) => withAllSee(instOf(req), () => postImpl(req)));
 export const maxDuration = 60;

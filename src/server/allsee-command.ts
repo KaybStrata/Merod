@@ -1,6 +1,6 @@
 import "@/lib/server-only-shim";
 import { one, q } from "./db";
-import { getAllSee, setAllSee, allSeeView, buyNow, setTargetPct, setTargetPrice, runAllSee, sellTradesNow, SIGNAL_LABEL } from "./allsee";
+import { getAllSee, setAllSee, allSeeView, buyNow, setTargetPct, setTargetPrice, runAllSee, sellTradesNow, SIGNAL_LABEL, I } from "./allsee";
 
 /**
  * AllSee's own prompt box. Customizes everything AllSee does, in plain words:
@@ -19,14 +19,14 @@ const num = (s: string) => Number(String(s).replace(/,/g, ""));
 const money = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 async function findOpen(userId: string, sym: string) {
-  return q<any>(`SELECT t.id, t.symbol FROM allsee_trades t WHERE t.user_id=$1 AND t.status='open' AND upper(t.symbol)=upper($2)`, [userId, sym]);
+  return q<any>(`SELECT t.id, t.symbol FROM allsee_trades t WHERE t.user_id=$1 AND t.instance=${I()} AND t.status='open' AND upper(t.symbol)=upper($2)`, [userId, sym]);
 }
 async function assetBySymbol(sym: string) {
   return one<any>(`SELECT id, symbol FROM assets WHERE upper(symbol)=upper($1) AND last_price > 0 AND NOT ('demo_data'=ANY(risk_flags)) ORDER BY volume_24h DESC NULLS LAST LIMIT 1`, [sym]);
 }
 
 export async function allSeeCommand(userId: string, raw: string): Promise<string> {
-  const text = raw.trim().replace(/^allsee[:,]?\s*/i, "");
+  const text = raw.trim().replace(/^allsee(?:#\d+)?[:,]?\s*/i, "");
   const t = text.toLowerCase();
   if (!t) return help();
 
@@ -44,7 +44,7 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
     const ps = parseSchedule(text, tz);
     if (ps && ps.prompt.trim()) {
       const inner = ps.prompt.trim().replace(/^allsee[:,]?\s*/i, "");
-      await createSchedule(userId, `allsee: ${inner}`, ps.spec);
+      await createSchedule(userId, `allsee${I() > 1 ? `#${I()}` : ""}: ${inner}`, ps.spec);
       return `Scheduled: ${describe(ps.spec)}, AllSee will “${inner}”. See or change it in Schedules (prompt box → Skills → Schedules).`;
     }
   }
@@ -72,7 +72,7 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
   if (/^sell\s+(?:all\s+)?(?:the\s+|my\s+)?(?:profitable|profits?|winners|in[- ]profit|green)(?:\s+(?:ones|holdings|trades|positions))?(?:\s+now)?$/.test(t)) {
     const rows = await q<any>(
       `SELECT t.id, t.symbol, (a.last_price - t.entry_px) * t.qty AS gain FROM allsee_trades t JOIN assets a ON a.id=t.asset_id
-        WHERE t.user_id=$1 AND t.status='open' AND t.entry_px > 0 AND t.qty > 0 AND a.last_price > t.entry_px`, [userId]);
+        WHERE t.user_id=$1 AND t.instance=${I()} AND t.status='open' AND t.entry_px > 0 AND t.qty > 0 AND a.last_price > t.entry_px`, [userId]);
     if (!rows.length) return "None of AllSee's holdings are in profit right now, so nothing was sold.";
     const { sold, notSold } = await sellTradesNow(userId, rows.map((r: any) => Number(r.id)), "Sell all profitable");
     return sellSummary(sold, notSold, "Holdings at a loss stay open.");
@@ -81,7 +81,7 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
   const sellNow = t.match(/^sell\s+(all|everything|[a-z0-9$]{2,12})\s+(now|immediately|right now)\b/) ?? t.match(/^sell\s+(all|everything)$/);
   if (sellNow) {
     const all = /^(all|everything)$/.test(sellNow[1]);
-    const rows = all ? await q<any>("SELECT id, symbol FROM allsee_trades WHERE user_id=$1 AND status='open'", [userId]) : await findOpen(userId, sellNow[1].replace(/^\$/, ""));
+    const rows = all ? await q<any>(`SELECT id, symbol FROM allsee_trades WHERE user_id=$1 AND instance=${I()} AND status='open'`, [userId]) : await findOpen(userId, sellNow[1].replace(/^\$/, ""));
     if (!rows.length) return all ? "AllSee has no open holdings." : `AllSee isn't holding ${sellNow[1].toUpperCase()}.`;
     // Sell right now; anything the profit-only rule holds back gets a +0.0001% target so it sells as soon as it's in profit.
     const { sold, notSold } = await sellTradesNow(userId, rows.map((r: any) => Number(r.id)), "You said sell now");
@@ -92,7 +92,7 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
   const perPct = t.match(/^sell\s+(all|everything|[a-z0-9$]{2,12})\s+(?:at|when(?: it's)? up)\s+\+?(\d+(?:\.\d+)?)\s*%/);
   if (perPct && !/^(at|profit)$/.test(perPct[1])) {
     const all = /^(all|everything)$/.test(perPct[1]);
-    const rows = all ? await q<any>("SELECT id, symbol FROM allsee_trades WHERE user_id=$1 AND status='open'", [userId]) : await findOpen(userId, perPct[1].replace(/^\$/, ""));
+    const rows = all ? await q<any>(`SELECT id, symbol FROM allsee_trades WHERE user_id=$1 AND instance=${I()} AND status='open'`, [userId]) : await findOpen(userId, perPct[1].replace(/^\$/, ""));
     if (!rows.length) return all ? "AllSee has no open holdings to set." : `AllSee isn't holding ${perPct[1].toUpperCase()}. (To change the take-profit for all future trades, say “sell at ${perPct[2]}%”.)`;
     for (const r of rows) await setTargetPct(userId, r.id, num(perPct[2]));
     return `${all ? `All ${rows.length} holdings` : rows[0].symbol} sell at +${perPct[2]}%.`;
@@ -210,7 +210,7 @@ async function learnedText(userId: string) {
   return ["What AllSee learned (how much say each signal gets):", ...w.map((x) => `• ${(SIGNAL_LABEL as any)[x.signal] ?? x.signal}: ${Number(x.weight).toFixed(2)}× (${x.wins}/${x.trades} won, avg ${(Number(x.sum_ret) / Math.max(1, Number(x.trades))).toFixed(2)}%)`)].join("\n");
 }
 async function holdingsText(userId: string) {
-  const o = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' ORDER BY t.opened_at DESC", [userId]);
+  const o = await q<any>(`SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.instance=${I()} AND t.status='open' ORDER BY t.opened_at DESC`, [userId]);
   if (!o.length) return "AllSee isn't holding anything right now.";
   return [`AllSee holds ${o.length}:`, ...o.slice(0, 20).map((t) => { const g = Number(t.entry_px) > 0 ? ((Number(t.last_price) - Number(t.entry_px)) / Number(t.entry_px)) * 100 : 0; return `• ${t.symbol}${t.kind === "top20" ? " (Top 20)" : ""}: ${g >= 0 ? "+" : ""}${g.toFixed(2)}%${t.target_pct ? ` · sells at +${Number(t.target_pct)}%` : ""}${t.target_price ? ` · or $${Number(t.target_price)}` : ""}`; })].join("\n");
 }
@@ -232,7 +232,7 @@ export async function sellPicked(userId: string, tradeIds: number[]) {
   const { sold, notSold } = await sellTradesNow(userId, ids, "You sold it (Sell holdings)");
   const held = notSold.filter((x) => !/already sold/i.test(x.reason));
   if (held.length) {
-    const left = await q<any>("SELECT id FROM allsee_trades WHERE user_id=$1 AND status='open' AND id = ANY($2::bigint[])", [userId, ids]);
+    const left = await q<any>(`SELECT id FROM allsee_trades WHERE user_id=$1 AND instance=${I()} AND status='open' AND id = ANY($2::bigint[])`, [userId, ids]);
     for (const r of left) await setTargetPct(userId, r.id, 0.0001);
   }
   return sellSummary(sold, notSold, held.length ? "Those sell as soon as they're in profit." : "");

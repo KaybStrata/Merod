@@ -62,7 +62,7 @@ export function PromptBar({ leftCollapsed = false, railOpen = true }: { leftColl
     if (ids.length) att.clear();
     setMessages((m) => [...m, { id: `u${Date.now()}`, role: "user", content: `${value}${ids.length ? `${value ? "\n" : ""}📎 ${ids.length} file${ids.length > 1 ? "s" : ""} attached` : ""}` }]);
     try {
-      const r = await api("/api/ai/prompt", { method: "POST", json: { text: value, conversationId, screenAssetId: screenAsset?.id ?? null, context: inAllSee ? "allsee" : undefined, attachmentIds: ids.length ? ids : undefined, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+      const r = await api("/api/ai/prompt", { method: "POST", json: { text: value, conversationId, screenAssetId: screenAsset?.id ?? null, context: inAllSee ? "allsee" : undefined, allseeInstance: inAllSee ? (() => { try { return Number(localStorage.getItem("merod-allsee-inst")) || 1; } catch { return 1; } })() : undefined, attachmentIds: ids.length ? ids : undefined, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
       setConversationId(r.conversationId);
       setNote(r.fallbackReason);
       setMessages((m) => [...m, ...(Array.isArray(r.messages) && r.messages.length ? r.messages : [r.message])]);

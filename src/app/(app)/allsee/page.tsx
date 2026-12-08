@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, Eye, Loader2, Play, Power, Rocket } from "lucide-react";
 import { api, useApi } from "@/lib/api";
 import { useRealtime, usePageTitle, useShell } from "@/components/shell/context";
@@ -11,6 +11,9 @@ import { SkillsMenu } from "@/components/shell/SkillsMenu";
 import { TakeProfit } from "@/components/TakeProfit";
 import Link from "next/link";
 
+/** The AllSee (tab) this page is showing; every request carries it (?i=2). */
+let INST = 1;
+const A = (path: string) => `${path}${path.includes("?") ? "&" : "?"}i=${INST}`;
 const money = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const px = (n: any) => (Number(n) >= 1 ? `$${Number(n).toFixed(2)}` : `$${Number(n).toPrecision(4)}`);
 
@@ -18,7 +21,7 @@ const px = (n: any) => (Number(n) >= 1 ? `$${Number(n).toFixed(2)}` : `$${Number
 export default function AllSeePage() {
   usePageTitle({ section: "Automate · AllSee", title: "Sees everything, trades the best", accent: "best" });
   const toast = useToast();
-  const { data, refresh, setData } = useApi<any>("/api/allsee", { refreshMs: 10_000 });
+  const { data, refresh, setData } = useApi<any>(A("/api/allsee"), { refreshMs: 10_000 });
   useRealtime((e) => { if (e.type === "allsee" || e.type === "fill") refresh(); });
   const [busy, setBusy] = useState<string | null>(null);
   const [edit, setEdit] = useState<Record<string, string>>({});
@@ -33,45 +36,54 @@ export default function AllSeePage() {
   // Tabs (remembered per browser).
   const TABS = [["overview", "Overview"], ["buying", "Buying & selling"], ["top", "Top loop"], ["sees", "What it sees"], ["trades", "Trades"], ["learned", "Learned"], ["wallets", "E-wallets"]] as const;
   type Tab = (typeof TABS)[number][0];
-  // Chrome-style tabs: open as many as you like (each shows one view), rename (double-click), drag to reorder, close (× or middle-click).
-  type CTab = { id: string; view: Tab; title?: string };
-  const DEFAULT_TABS: CTab[] = [{ id: "t1", view: "overview" }, { id: "t2", view: "buying" }, { id: "t3", view: "trades" }];
-  const [ctabs, setCtabs] = useState<CTab[]>(() => { try { const v = JSON.parse(localStorage.getItem("merod-allsee-ctabs") ?? "null"); return Array.isArray(v) && v.length ? v : DEFAULT_TABS; } catch { return DEFAULT_TABS; } });
-  const [activeId, setActiveId] = useState<string>(() => { try { return localStorage.getItem("merod-allsee-ctab") ?? "t1"; } catch { return "t1"; } });
-  const saveTabs = (list: CTab[], act: string) => { setCtabs(list); setActiveId(act); try { localStorage.setItem("merod-allsee-ctabs", JSON.stringify(list)); localStorage.setItem("merod-allsee-ctab", act); } catch { /* ignore */ } };
-  const activeTab = ctabs.find((t) => t.id === activeId) ?? ctabs[0];
-  const tab: Tab = activeTab?.view ?? "overview";
-  const viewLabel = (v: Tab) => TABS.find(([k]) => k === v)?.[1] ?? v;
-  const newTab = (view: Tab) => { const id = `t${Date.now().toString(36)}`; saveTabs([...ctabs, { id, view }], id); };
-  const closeTab = (id: string) => { if (ctabs.length <= 1) return; const i = ctabs.findIndex((t) => t.id === id); const list = ctabs.filter((t) => t.id !== id); saveTabs(list, id === activeId ? (list[Math.max(0, i - 1)]?.id ?? list[0].id) : activeId); };
-  const setView = (view: Tab) => saveTabs(ctabs.map((t) => (t.id === activeTab.id ? { ...t, view, title: undefined } : t)), activeTab.id);
-  const renameTab = (id: string) => { const t = ctabs.find((x) => x.id === id); const n = prompt("Name this tab", t?.title ?? viewLabel(t!.view)); if (n != null) saveTabs(ctabs.map((x) => (x.id === id ? { ...x, title: n.trim().slice(0, 40) || undefined } : x)), activeId); };
-  const [drag, setDrag] = useState<string | null>(null);
-  const [plusOpen, setPlusOpen] = useState(false);
-  const dropOn = (overId: string) => { if (!drag || drag === overId) return; const list = [...ctabs]; const from = list.findIndex((t) => t.id === drag), to = list.findIndex((t) => t.id === overId); const [m] = list.splice(from, 1); list.splice(to, 0, m); saveTabs(list, activeId); };
+  // Tabs = separate AllSees (each its own settings, holdings, loop and P&L). Remembered in this browser.
+  const [inst, setInst] = useState<number>(() => { try { return Number(localStorage.getItem("merod-allsee-inst")) || 1; } catch { return 1; } });
+  INST = inst;
+  const insts = useApi<any>("/api/allsee/instances", { refreshMs: 15_000 });
+  const list: any[] = insts.data?.list ?? [{ instance: 1, name: "AllSee" }];
+  const openInst = (n: number) => { setInst(n); INST = n; try { localStorage.setItem("merod-allsee-inst", String(n)); } catch { /* ignore */ } };
+  const [tab, setTabState] = useState<Tab>(() => { try { return (localStorage.getItem(`merod-allsee-view-${inst}`) as Tab) || "overview"; } catch { return "overview"; } });
+  useEffect(() => { try { setTabState((localStorage.getItem(`merod-allsee-view-${inst}`) as Tab) || "overview"); } catch { /* ignore */ } }, [inst]);
+  const setView = (v: Tab) => { setTabState(v); try { localStorage.setItem(`merod-allsee-view-${inst}`, v); } catch { /* ignore */ } };
+  async function newAllSee() {
+    const name = prompt("Name the new AllSee (e.g. Meme hunter, Stocks only)", "");
+    if (name === null) return;
+    try { const r: any = await api("/api/allsee/instances", { method: "POST", json: { name: name || null } }); await insts.refresh(); openInst(r.instance); toast(`${name || `AllSee ${r.instance}`} is ready. It starts off, on paper; set it up and turn it on.`, "up"); }
+    catch (e: any) { toast(e.message, "down"); }
+  }
+  async function renameAllSee(n: number, cur: string) {
+    const name = prompt("Rename this AllSee", cur);
+    if (name == null) return;
+    try { await api("/api/allsee/instances", { method: "PATCH", json: { instance: n, name } }); insts.refresh(); } catch (e: any) { toast(e.message, "down"); }
+  }
+  async function closeAllSee(n: number, name: string) {
+    if (!confirm(`Remove “${name}”? Its settings and history go away (its sold profit stays in your P&L). It must hold nothing.`)) return;
+    try { await api(`/api/allsee/instances?i=${n}`, { method: "DELETE" }); await insts.refresh(); if (n === inst) openInst(1); toast(`Removed ${name}`, "up"); }
+    catch (e: any) { toast(e.message, "down"); }
+  }
   const owner = useShell().user?.role === "super_admin";
 
   async function patch(body: any, msg?: string) {
     setBusy("save");
-    try { const r = await api("/api/allsee", { method: "PATCH", json: body }); setData(r); setEdit({}); if (msg) toast(msg, "up"); }
+    try { const r = await api(A("/api/allsee"), { method: "PATCH", json: body }); setData(r); setEdit({}); if (msg) toast(msg, "up"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
   }
   async function runNow() {
     setBusy("run");
-    try { const r: any = await api("/api/allsee", { method: "POST", json: { rescan: true } }); setData(r.view); toast(r.line, "up"); }
+    try { const r: any = await api(A("/api/allsee"), { method: "POST", json: { rescan: true } }); setData(r.view); toast(r.line, "up"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
   }
   /** Manual scan: one full round per press (scan + buy strong setups + sell what hit its target), on or off. */
   async function manualScan() {
     setBusy("manual");
     try {
-      const r: any = await api("/api/allsee", { method: "POST", json: { manual: true } }); setData(r.view);
+      const r: any = await api(A("/api/allsee"), { method: "POST", json: { manual: true } }); setData(r.view);
       toast(r.run?.notes?.length ? `Manual scan: ${r.run.notes.join(" · ")}` : r.run?.skipped === "no account" ? "No paper account to trade with" : `Manual scan: ${r.run?.seen ?? 0} coins & stocks checked, nothing strong enough to buy or ready to sell`, "up");
     } catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
   }
   async function buyOne(assetId: string, symbol: string) {
     setBusy(`buy:${assetId}`);
-    try { const r: any = await api("/api/allsee", { method: "POST", json: { assetId } }); setData(r.view); toast(r.line, /Couldn't/.test(r.line) ? "down" : "up"); }
+    try { const r: any = await api(A("/api/allsee"), { method: "POST", json: { assetId } }); setData(r.view); toast(r.line, /Couldn't/.test(r.line) ? "down" : "up"); }
     catch (e: any) { toast(`${symbol}: ${e.message}`, "down"); } finally { setBusy(null); }
   }
   const field = (k: string, label: string, v: any, suffix = "") => (
@@ -84,7 +96,7 @@ export default function AllSeePage() {
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2 text-xl font-semibold"><Eye className="size-5 text-accent-2" /> AllSee</div>
+        <div className="flex items-center gap-2 text-xl font-semibold"><Eye className="size-5 text-accent-2" /> {list.find((t) => t.instance === inst)?.name ?? "AllSee"}</div>
         <span className={cx("rounded-full border px-2 py-0.5 text-[11px] font-semibold", s.active ? "border-up/40 text-up" : "border-line text-muted")}>{s.active ? "● Running" : "Off"}</span>
         <span className="text-[12px] text-faint">{s.last_run_at ? `last scan ${ago(s.last_run_at)} · ${scan.seen ?? 0} coins & stocks seen` : "hasn't scanned yet"}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -100,34 +112,28 @@ export default function AllSeePage() {
       <p className="text-[12.5px] text-muted">AllSee scans everything at once: what made <b>you</b> money, what the wallets you mimic and the top public wallets are trading, what other Merod traders are buying, the strongest movers in crypto and stocks, and what Tomo learned. It buys what the most signals agree on, sells at its take-profit (or stop-loss), and after every closed trade gives the signals that really made money more say. {s.real_money ? "REAL money (your live accounts; the Real money switch, 2FA and your limits apply)" : "Paper money"}; your skills and profit-only rule still apply.</p>
 
       <div>
-        <div className="flex items-end gap-0.5 overflow-x-auto border-b border-line px-1" role="tablist" aria-label="AllSee tabs">
-          {ctabs.map((t) => {
-            const on = t.id === activeTab.id;
+        <div className="flex items-end gap-0.5 overflow-x-auto border-b border-line px-1" role="tablist" aria-label="Your AllSees">
+          {list.map((t) => {
+            const on = t.instance === inst;
             return (
-              <div key={t.id} role="tab" aria-selected={on} draggable onDragStart={() => setDrag(t.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => { dropOn(t.id); setDrag(null); }} onDragEnd={() => setDrag(null)}
-                onClick={() => saveTabs(ctabs, t.id)} onDoubleClick={() => renameTab(t.id)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeTab(t.id); } }}
-                title={`${t.title ?? viewLabel(t.view)} · double-click to rename, drag to move, middle-click to close`}
-                className={cx("group relative -mb-px flex min-w-[110px] max-w-[200px] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-t-xl border px-3 py-1.5 text-[12.5px]",
-                  on ? "border-line border-b-bg bg-bg font-semibold text-text" : "border-transparent text-muted hover:bg-panel hover:text-text", drag === t.id && "opacity-50")}>
+              <div key={t.instance} role="tab" aria-selected={on} onClick={() => openInst(t.instance)} onDoubleClick={() => renameAllSee(t.instance, t.name)}
+                onAuxClick={(e) => { if (e.button === 1 && t.instance !== 1) { e.preventDefault(); closeAllSee(t.instance, t.name); } }}
+                title={`${t.name} · ${t.active ? "running" : "off"}${t.top ? " · Top loop on" : ""}${t.real ? " · REAL money" : " · paper"} · ${t.open} held · sold profit ${money(t.profit)} — double-click to rename`}
+                className={cx("group relative -mb-px flex min-w-[130px] max-w-[220px] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-t-xl border px-3 py-1.5 text-[12.5px]",
+                  on ? "border-line border-b-bg bg-bg font-semibold text-text" : "border-transparent text-muted hover:bg-panel hover:text-text")}>
+                <span className={cx("size-1.5 shrink-0 rounded-full", t.active || t.top ? "bg-up" : "bg-line-2")} />
                 <Eye className={cx("size-3 shrink-0", on ? "text-accent-2" : "text-faint")} />
-                <span className="min-w-0 flex-1 truncate">{t.title ?? viewLabel(t.view)}</span>
-                {t.view === "trades" && data.open.length ? <span className="text-[10px] text-faint">{data.open.length}</span> : null}
-                {ctabs.length > 1 && <button onClick={(e) => { e.stopPropagation(); closeTab(t.id); }} aria-label={`Close ${t.title ?? viewLabel(t.view)}`} className={cx("rounded-full px-1 text-[12px] leading-none text-faint hover:bg-panel-2 hover:text-text", !on && "opacity-0 group-hover:opacity-100")}>×</button>}
+                <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                {t.real && <span className="rounded bg-down/20 px-1 text-[9.5px] font-bold text-down">REAL</span>}
+                {t.open > 0 && <span className="text-[10px] text-faint">{t.open}</span>}
+                {t.instance !== 1 && <button onClick={(e) => { e.stopPropagation(); closeAllSee(t.instance, t.name); }} aria-label={`Remove ${t.name}`} className={cx("rounded-full px-1 text-[12px] leading-none text-faint hover:bg-panel-2 hover:text-text", !on && "opacity-0 group-hover:opacity-100")}>×</button>}
               </div>
             );
           })}
-          <div className="relative mb-1 ml-1 shrink-0">
-            <button onClick={() => setPlusOpen((o) => !o)} aria-label="New tab" title="New tab" className="flex size-7 items-center justify-center rounded-full text-[16px] text-muted hover:bg-panel hover:text-text">+</button>
-            {plusOpen && (
-              <div className="absolute left-0 top-full z-30 mt-1 w-48 rounded-xl border border-line bg-panel p-1 shadow-xl">
-                <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">New tab</div>
-                {TABS.map(([k, label]) => <button key={k} onClick={() => { newTab(k); setPlusOpen(false); }} className="block w-full rounded-md px-2 py-1 text-left text-[12.5px] text-muted hover:bg-panel-2 hover:text-text">{label}</button>)}
-              </div>
-            )}
-          </div>
+          <button onClick={newAllSee} aria-label="New AllSee" title="New AllSee: another one with its own settings, holdings and loop" className="mb-1 ml-1 flex size-7 shrink-0 items-center justify-center rounded-full text-[16px] text-muted hover:bg-panel hover:text-text">+</button>
         </div>
         <div className="flex flex-wrap items-center gap-1 px-1 pt-2 text-[11.5px]">
-          <span className="text-faint">This tab shows</span>
+          <span className="text-faint">View</span>
           {TABS.map(([k, label]) => <button key={k} onClick={() => setView(k)} className={cx("rounded-md px-2 py-0.5", tab === k ? "bg-accent/15 font-semibold text-text" : "text-muted hover:text-text")}>{label}</button>)}
         </div>
       </div>
@@ -319,7 +325,7 @@ function SellAt({ trade, onSaved }: { trade: any; onSaved: (view: any) => void }
   async function save(k: "price" | "pct") {
     try {
       const json = k === "price" ? { tradeId: trade.id, targetPrice: v.price === "" ? null : Number(v.price) } : { tradeId: trade.id, targetPct: v.pct === "" ? null : Number(v.pct) };
-      const r: any = await api("/api/allsee", { method: "POST", json }); onSaved(r.view); toast(r.line, "up");
+      const r: any = await api(A("/api/allsee"), { method: "POST", json }); onSaved(r.view); toast(r.line, "up");
     } catch (e: any) { toast(e.message, "down"); }
   }
   const box = (k: "price" | "pct", pre: string, post: string, ph: string) => (
@@ -330,7 +336,7 @@ function SellAt({ trade, onSaved }: { trade: any; onSaved: (view: any) => void }
     </span>
   );
   async function opt(json: any) {
-    try { const r: any = await api("/api/allsee", { method: "POST", json: { tradeId: trade.id, ...json } }); onSaved(r.view); toast(r.line, "up"); } catch (e: any) { toast(e.message, "down"); }
+    try { const r: any = await api(A("/api/allsee"), { method: "POST", json: { tradeId: trade.id, ...json } }); onSaved(r.view); toast(r.line, "up"); } catch (e: any) { toast(e.message, "down"); }
   }
   return (
     <span className="ml-auto flex flex-wrap items-center gap-2 text-[11px] text-faint">
@@ -353,7 +359,7 @@ function AllSeeBox({ onView }: { onView: (v: any) => void }) {
   async function send(t = text) {
     const qy = t.trim(); if (!qy) return;
     setBusy(true); setText("");
-    try { const r: any = await api("/api/allsee", { method: "POST", json: { command: qy } }); onView(r.view); setLog((l) => [{ q: qy, a: r.reply }, ...l].slice(0, 6)); }
+    try { const r: any = await api(A("/api/allsee"), { method: "POST", json: { command: qy } }); onView(r.view); setLog((l) => [{ q: qy, a: r.reply }, ...l].slice(0, 6)); }
     catch (e: any) { setLog((l) => [{ q: qy, a: `Error: ${e.message}` }, ...l].slice(0, 6)); } finally { setBusy(false); }
   }
   return (
@@ -430,7 +436,7 @@ function BuyPanel({ c, s, more = false, onDone }: { c: any; s: any; more?: boole
   async function buy() {
     setBusy(true);
     try {
-      const r: any = await api("/api/allsee", { method: "POST", json: { assetId: c.assetId, usd: Number(v.usd) || undefined, targetPct: v.pct === "" ? null : Number(v.pct), targetUsd: v.profit === "" ? null : Number(v.profit), loop: v.loop, loopMinutes } });
+      const r: any = await api(A("/api/allsee"), { method: "POST", json: { assetId: c.assetId, usd: Number(v.usd) || undefined, targetPct: v.pct === "" ? null : Number(v.pct), targetUsd: v.profit === "" ? null : Number(v.profit), loop: v.loop, loopMinutes } });
       onDone(r.view); toast(r.line, /Couldn't/.test(r.line) ? "down" : "up"); setOpen(false);
     } catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
@@ -465,7 +471,7 @@ function MasterSwitches({ s, open, onDone }: { s: any; open: any[]; onDone: (v: 
   const looping = s.loop !== false && scanOpen.every((t) => t.loop);
   async function flip(master: "automate" | "loop", on: boolean) {
     setBusy(master);
-    try { const r: any = await api("/api/allsee", { method: "POST", json: { master, on } }); onDone(r.view); toast(r.line, "up"); }
+    try { const r: any = await api(A("/api/allsee"), { method: "POST", json: { master, on } }); onDone(r.view); toast(r.line, "up"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
   }
   const big = (key: "automate" | "loop", on: boolean, label: string, desc: string) => (
@@ -524,7 +530,7 @@ function AllSeeActivity({ data }: { data: any }) {
   ev.sort((a, b) => +new Date(b.at) - +new Date(a.at));
   return (
     <div className="grid gap-3 lg:grid-cols-[1.2fr_1fr]">
-      <ScopePnlCard scope={"allsee" as any} title="AllSee" className="rounded-xl border border-line bg-panel p-3" />
+      <ScopePnlCard key={`allsee-pnl-${INST}`} scope={"allsee" as any} refId={`i${INST}`} title={INST === 1 ? "AllSee" : `AllSee ${INST}`} className="rounded-xl border border-line bg-panel p-3" />
       <div className="flex max-h-[360px] flex-col rounded-xl border border-line bg-panel p-3">
         <div className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold"><span className="size-1.5 rounded-full bg-up pulse-dot" />AllSee activity <span className="text-[11px] font-normal text-faint">live · buys, sells, skips</span></div>
         {!ev.length ? <div className="text-[12px] text-faint">Nothing yet. Turn on Automate (bottom) or the Top 20 loop, or Buy a candidate.</div> : (
@@ -572,7 +578,7 @@ function SellAllButton({ onView }: { onView: (v: any) => void }) {
   async function go() {
     if (!confirm("Sell everything AllSee holds now? (Anything at a loss waits until it's in profit, because of your profit-only rule.)")) return;
     setBusy(true);
-    try { const r: any = await api("/api/allsee", { method: "POST", json: { command: "sell all now" } }); if (r.view) onView(r.view); toast(r.reply, /^Sold/.test(r.reply) ? "up" : "down"); }
+    try { const r: any = await api(A("/api/allsee"), { method: "POST", json: { command: "sell all now" } }); if (r.view) onView(r.view); toast(r.reply, /^Sold/.test(r.reply) ? "up" : "down"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
   return (
@@ -591,7 +597,7 @@ function RescanBar({ s, onView, onEvery }: { s: any; onView: (v: any) => void; o
   const preset = SCAN_EVERY.some(([v]) => v === Number(s.every_sec));
   async function rescan() {
     setBusy(true);
-    try { const r: any = await api("/api/allsee", { method: "POST", json: { rescan: true } }); onView(r.view); toast(r.line, "up"); }
+    try { const r: any = await api(A("/api/allsee"), { method: "POST", json: { rescan: true } }); onView(r.view); toast(r.line, "up"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
   const applyCustom = () => { const n = Number(custom); if (n > 0) { onEvery(Math.max(15, Math.round(n * (unit === "sec" ? 1 : unit === "min" ? 60 : 3600)))); setCustom(""); } };
@@ -633,7 +639,7 @@ function SellProfitsButton({ open, onView }: { open: any[]; onView: (v: any) => 
   async function go() {
     if (!wins.length) return;
     setBusy(true);
-    try { const r: any = await api("/api/allsee", { method: "POST", json: { command: "sell all profitable" } }); if (r.view) onView(r.view); setResult(r.reply); toast(r.reply, /^Sold/.test(r.reply) ? "up" : "down"); }
+    try { const r: any = await api(A("/api/allsee"), { method: "POST", json: { command: "sell all profitable" } }); if (r.view) onView(r.view); setResult(r.reply); toast(r.reply, /^Sold/.test(r.reply) ? "up" : "down"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
   return (
@@ -683,7 +689,7 @@ function SellHoldingsButton({ open, onView }: { open: any[]; onView: (v: any) =>
     if (!ids.length) return;
     setBusy(key);
     try {
-      const r: any = await api("/api/allsee", { method: "POST", json: { sellTradeIds: ids } });
+      const r: any = await api(A("/api/allsee"), { method: "POST", json: { sellTradeIds: ids } });
       if (r.view) onView(r.view); setResult(r.reply); setPick(new Set());
       toast(r.reply, /^Sold/.test(r.reply) ? "up" : "down");
     } catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
