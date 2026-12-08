@@ -92,6 +92,7 @@ export default function AllSeePage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-line bg-panel p-3">
+          <RescanBar s={s} onView={(v) => setData(v)} onEvery={(sec) => patch({ everySec: sec }, "Rescan interval saved")} />
           <WindowPicker win={win} onPick={pickWin} />
           <div className="mb-2 text-[13px] font-semibold">What AllSee sees now <span className="text-[11px] font-normal text-faint">candidates it&apos;s watching (not holdings) · {s.auto_buy === false ? "auto-buy is off: use Buy" : `auto-buys at score ≥ ${Number(s.min_score)} with 2+ signals`}</span></div>
           {!(scan.top ?? []).length ? <div className="text-[12px] text-faint">Press “Scan now” to see what it finds.</div> : (
@@ -491,6 +492,41 @@ function SellAllButton() {
   return (
     <div className="flex flex-col gap-1"><span className="text-[11px] text-faint">Holdings</span>
       <button onClick={go} disabled={busy} className="rounded-lg border border-down/50 px-3 py-1.5 text-[12px] font-semibold text-down hover:bg-down/10 disabled:opacity-60">{busy ? "Selling…" : "Sell all"}</button>
+    </div>
+  );
+}
+
+/** Rescan (refresh the list without buying) + how often AllSee rescans on its own. */
+function RescanBar({ s, onView, onEvery }: { s: any; onView: (v: any) => void; onEvery: (sec: number) => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [custom, setCustom] = useState("");
+  const [unit, setUnit] = useState("min");
+  const preset = SCAN_EVERY.some(([v]) => v === Number(s.every_sec));
+  async function rescan() {
+    setBusy(true);
+    try { const r: any = await api("/api/allsee", { method: "POST", json: { rescan: true } }); onView(r.view); toast(r.line, "up"); }
+    catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
+  }
+  const applyCustom = () => { const n = Number(custom); if (n > 0) { onEvery(Math.max(15, Math.round(n * (unit === "sec" ? 1 : unit === "min" ? 60 : 3600)))); setCustom(""); } };
+  const lastAt = s.last_scan?.at;
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg-2/50 p-2 text-[11.5px]">
+      <button onClick={rescan} disabled={busy} title="Rescan every profitable / strong stock and coin now (doesn't buy anything)"
+        className="inline-flex items-center gap-1.5 rounded-md bg-grad px-2.5 py-1 font-semibold text-bg disabled:opacity-60">{busy ? <Loader2 className="size-3.5 animate-spin" /> : <Eye className="size-3.5" />}Rescan</button>
+      <span className="text-faint">rescans every</span>
+      <select value={preset ? Number(s.every_sec) : "custom"} onChange={(e) => { if (e.target.value !== "custom") onEvery(Number(e.target.value)); }}
+        className="rounded-md border border-line bg-bg px-1.5 py-1 text-[11.5px] text-text">
+        {SCAN_EVERY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        {!preset && <option value="custom">{Number(s.every_sec) >= 3600 ? `${+(Number(s.every_sec) / 3600).toFixed(2)} h` : Number(s.every_sec) >= 60 ? `${+(Number(s.every_sec) / 60).toFixed(1)} min` : `${s.every_sec} sec`}</option>}
+      </select>
+      <span className="flex items-center gap-1">
+        <input value={custom} onChange={(e) => setCustom(e.target.value.replace(/[^\d.]/g, ""))} onKeyDown={(e) => { if (e.key === "Enter") applyCustom(); }} placeholder="custom" inputMode="decimal"
+          className="w-14 rounded border border-line bg-bg px-1 py-0.5 text-[11px] text-text outline-none focus:border-accent/60" />
+        <select value={unit} onChange={(e) => setUnit(e.target.value)} className="rounded border border-line bg-bg px-1 py-0.5 text-[11px] text-text"><option value="sec">sec</option><option value="min">min</option><option value="hours">hours</option></select>
+        {custom && <button onClick={applyCustom} className="rounded bg-grad px-1.5 py-0.5 font-semibold text-bg">Set</button>}
+      </span>
+      <span className="ml-auto text-faint">{lastAt ? `last scan ${ago(lastAt)}` : "not scanned yet"}{s.active ? "" : " · AllSee is off, so it only rescans when you press Rescan"}</span>
     </div>
   );
 }

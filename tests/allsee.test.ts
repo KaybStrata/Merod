@@ -230,3 +230,14 @@ test("AllSee % change over any window comes from recorded prices", async () => {
   const c = await priceChanges([a.id], 7200);
   assert.ok(c[a.id] != null && Math.abs(c[a.id]! - 10) < 0.5, `about +10% over 2h: ${c[a.id]}`);
 });
+
+test("AllSee Rescan refreshes what it sees without buying anything", async () => {
+  const { rescanOnly, getAllSee, setAllSee } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  await setAllSee(u, { active: true, autoBuy: true });
+  const n = await rescanOnly(u);
+  assert.ok(n >= 0);
+  assert.ok((await getAllSee(u)).last_scan?.at, "scan saved");
+  assert.equal((await one<any>("SELECT count(*)::int AS n FROM allsee_trades WHERE user_id=$1", [u]))!.n, 0, "nothing bought");
+  await q("UPDATE allsee_settings SET active=false WHERE user_id=$1", [u]);
+});

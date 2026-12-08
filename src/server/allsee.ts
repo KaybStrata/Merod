@@ -389,3 +389,12 @@ export async function priceChanges(assetIds: string[], secs: number) {
        FROM assets a WHERE a.id = ANY($1::uuid[])`, [assetIds, s]);
   return Object.fromEntries(rows.map((r) => [r.id, Number(r.was) > 0 && Number(r.last_price) > 0 ? ((Number(r.last_price) - Number(r.was)) / Number(r.was)) * 100 : null])) as Record<string, number | null>;
 }
+
+/** Rescan now: refresh what AllSee sees (every profitable / strong stock and coin) without buying anything. */
+export async function rescanOnly(userId: string) {
+  const cands = await scan(userId);
+  const prev = (await getAllSee(userId)).last_scan ?? {};
+  const view = { at: new Date().toISOString(), seen: cands.length, top: cands.slice(0, 20).map((c) => ({ symbol: c.symbol, assetId: c.assetId, assetClass: c.assetClass, price: c.price, change24h: c.change24h, score: c.score, signals: c.signals })), notes: prev.notes ?? [] };
+  await q(`INSERT INTO allsee_settings (user_id, last_scan) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET last_scan=$2`, [userId, JSON.stringify(view)]);
+  return cands.length;
+}
