@@ -6,6 +6,7 @@ import { useRealtime, usePageTitle } from "@/components/shell/context";
 import { cx, useToast } from "@/components/ui";
 import { ago } from "@/lib/format";
 import { ScopePnlCard } from "@/components/ScopePnl";
+import { SkillsMenu } from "@/components/shell/SkillsMenu";
 
 const money = (n: number) => `${n < 0 ? "−" : n > 0 ? "+" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const px = (n: any) => (Number(n) >= 1 ? `$${Number(n).toFixed(2)}` : `$${Number(n).toPrecision(4)}`);
@@ -278,6 +279,7 @@ function AllSeeBox({ onView }: { onView: (v: any) => void }) {
     <div className="rounded-xl border border-accent/30 bg-panel p-3">
       <div className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold"><Eye className="size-4 text-accent-2" />Tell AllSee what to do</div>
       <div className="flex gap-2">
+        <SkillsMenu only="allsee" onInsert={(t) => setText(t)} />
         <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") send(); }} disabled={busy}
           placeholder="e.g. “$100 each, sell at 3%, only coins”, “buy SOL”, “sell SOL at $150”, “every 4 hours buy BONK $50”, “how is AllSee doing?”"
           className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none focus:border-accent/60" />

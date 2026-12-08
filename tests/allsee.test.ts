@@ -277,3 +277,20 @@ test("AllSee Top X loop: counts are customizable (prompt + settings) and there's
   s = await getAllSee(u);
   assert.equal(Number(s.top_coins), 4); assert.equal(Number(s.top_stocks), 4);
 });
+
+test("AllSee skills / points / rules apply to AllSee only", async () => {
+  const { allSeeCommand } = await import("@/server/allsee-command");
+  const { activeRules, skillNotes } = await import("@/server/skills");
+  const u = await newUser();
+  const r = await allSeeCommand(u, "rule: never buy BONK, max $40 per trade");
+  assert.match(String(r), /AllSee/);
+  await allSeeCommand(u, "point: only meme coins with rising volume today");
+  const row = (await one<any>("SELECT count(*)::int AS n FROM skills WHERE user_id=$1 AND scope='allsee'", [u]))!;
+  assert.equal(row.n, 2);
+  const forAllSee = await activeRules(u, { source: "allsee" });
+  assert.ok(forAllSee.neverBuy?.includes("BONK"), "enforced on AllSee orders");
+  assert.ok(!(await activeRules(u, { source: "bot" })).neverBuy?.length, "not on bots");
+  assert.ok(!(await activeRules(u)).neverBuy?.length, "not on everything else");
+  assert.equal(await skillNotes(u), null, "left out of other AI answers");
+  assert.match(String(await skillNotes(u, { allsee: true })), /rising volume/);
+});

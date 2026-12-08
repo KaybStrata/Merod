@@ -55,6 +55,12 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
   // Real money: only the button.
   if (/\breal money\b|\buse real\b|\blive money\b/.test(t)) return "Switching AllSee to REAL money is done with the Money → Real button above (it asks you to confirm, and the Real money switch + 2FA apply). Paper is unchanged.";
 
+  // AllSee-only skills / points / rules: "skill: …", "point: focus on …", "rule: never buy BONK", "create a skill …".
+  if (/^(?:please\s+)?(?:(?:create|add|make|new|save|teach|set)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+)?(?:new\s+)?)?(?:allsee\s+)?(?:skill|point|rule)\b/i.test(raw.trim())) {
+    const { skillCommand } = await import("./skills");
+    const r = await skillCommand(userId, raw.trim().replace(/\ballsee\s+(skill|point|rule)\b/i, "$1"), "UTC", "allsee");
+    if (r) return r;
+  }
   // Sell only the holdings that are in profit right now: "sell all profitable", "sell profits", "sell winners".
   if (/^sell\s+(?:all\s+)?(?:the\s+|my\s+)?(?:profitable|profits?|winners|in[- ]profit|green)(?:\s+(?:ones|holdings|trades|positions))?(?:\s+now)?$/.test(t)) {
     const rows = await q<any>(

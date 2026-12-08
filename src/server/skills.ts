@@ -75,7 +75,7 @@ const describeRules = (r: SkillRules) => [
 export { describeRules };
 
 export type Kind = "skill" | "point" | "rule";
-export type RuleScope = "all" | "bots" | "bot" | "prompts";
+export type RuleScope = "all" | "bots" | "bot" | "prompts" | "allsee";
 const LIVE = "(expires_at IS NULL OR expires_at > now())";
 export const listSkills = (userId: string) => q<any>(`SELECT s.*, (s.expires_at IS NOT NULL AND s.expires_at <= now()) AS expired,
        (SELECT name FROM trading_bots b WHERE b.id::text = s.scope_ref UNION ALL SELECT name FROM agents a WHERE a.id::text = s.scope_ref LIMIT 1) AS scope_name
@@ -83,11 +83,11 @@ export const listSkills = (userId: string) => q<any>(`SELECT s.*, (s.expires_at 
 
 /** Which trades a rule covers, in words. */
 export const scopeLabel = (scope?: string | null, name?: string | null) =>
-  scope === "bot" ? `only ${name ?? "one bot"}` : scope === "bots" ? "all bots" : scope === "prompts" ? "prompted trades" : "everything (Tomo / Merod trading)";
+  scope === "bot" ? `only ${name ?? "one bot"}` : scope === "bots" ? "all bots" : scope === "prompts" ? "prompted trades" : scope === "allsee" ? "AllSee only" : "everything (Tomo / Merod trading)";
 
 /** SQL: rows that apply to an order from `source` (and bot/agent `ref`). Skills and points always apply; rules only to what they target. */
 const appliesSql = (sourceParam: string, refParam: string) =>
-  `(kind <> 'rule' OR scope = 'all' OR (scope = 'bots' AND ${sourceParam} IN ('bot','agent')) OR (scope = 'prompts' AND ${sourceParam} = 'prompt') OR (scope = 'bot' AND scope_ref = ${refParam}))`;
+  `(CASE WHEN scope = 'allsee' THEN ${sourceParam} IS NOT DISTINCT FROM 'allsee' ELSE (kind <> 'rule' OR scope = 'all' OR (scope = 'bots' AND ${sourceParam} IN ('bot','agent')) OR (scope = 'prompts' AND ${sourceParam} = 'prompt') OR (scope = 'bot' AND scope_ref = ${refParam})) END)`;
 
 /** Create a rule for one bot, all bots, prompted trades or everything. Its stop-loss / take-profit / amount / dip go to the bots it covers. */
 export async function createRule(userId: string, name: string, instructions: string, scope: RuleScope, scopeRef?: string | null) {
@@ -134,14 +134,15 @@ export function parseExpiry(text: string, tz = "UTC", now = new Date()): Date | 
 }
 
 /** Create a skill or point, apply what Merod can enforce right away, and say what changed. */
-export async function createSkill(userId: string, name: string, instructions: string, kind: Kind = "skill", tz = "UTC") {
+export async function createSkill(userId: string, name: string, instructions: string, kind: Kind = "skill", tz = "UTC", scope: "all" | "allsee" = "all") {
   const text = instructions.trim().slice(0, 2000);
   if (text.length < 3) throw new Error(kind === "point" ? "Write the instruction, e.g. “focus on Solana meme coins with rising volume today”." : "Describe the skill, e.g. “always use a 5% stop-loss and never buy coins under $100k liquidity”.");
   const rules = extractRules(text);
   const expires = kind === "point" ? parseExpiry(text, tz) : null;
-  const row = await one<any>("INSERT INTO skills (user_id, name, instructions, rules, kind, expires_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *",
-    [userId, (name || text.split(/[.,;\n]/)[0]).trim().slice(0, 60), text, JSON.stringify(rules), kind, expires]);
-  const applied = await applyRules(userId, rules);
+  const row = await one<any>("INSERT INTO skills (user_id, name, instructions, rules, kind, expires_at, scope) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *",
+    [userId, (name || text.split(/[.,;\n]/)[0]).trim().slice(0, 60), text, JSON.stringify(rules), kind, expires, scope]);
+  // AllSee-only skills never edit your bots / agents.
+  const applied = scope === "allsee" ? [] : await applyRules(userId, rules);
   return { skill: row, enforced: describeRules(rules), applied };
 }
 
@@ -174,8 +175,9 @@ export async function updateSkill(userId: string, id: string, p: { name?: string
 export const deleteSkill = (userId: string, id: string) => q("DELETE FROM skills WHERE id=$1 AND user_id=$2", [id, userId]);
 
 /** Active skills and points as instructions for any AI answering or planning for the user. */
-export async function skillNotes(userId: string): Promise<string | null> {
-  const rows = await q<any>(`SELECT kind, name, instructions, expires_at, scope, (SELECT name FROM trading_bots b WHERE b.id::text = skills.scope_ref LIMIT 1) AS scope_name FROM skills WHERE user_id=$1 AND active AND ${LIVE} ORDER BY kind DESC, created_at LIMIT 40`, [userId]).catch(() => []);
+export async function skillNotes(userId: string, o?: { allsee?: boolean }): Promise<string | null> {
+  // AllSee-only skills are left out everywhere except AllSee's own prompt box.
+  const rows = await q<any>(`SELECT kind, name, instructions, expires_at, scope, (SELECT name FROM trading_bots b WHERE b.id::text = skills.scope_ref LIMIT 1) AS scope_name FROM skills WHERE user_id=$1 AND active AND ${LIVE} AND ($2 OR scope <> 'allsee') ORDER BY kind DESC, created_at LIMIT 40`, [userId, !!o?.allsee]).catch(() => []);
   if (!rows.length) return null;
   const sk = rows.filter((r: any) => r.kind === "skill"), pt = rows.filter((r: any) => r.kind === "point"), ru = rows.filter((r: any) => r.kind === "rule");
   const out: string[] = [];
@@ -218,7 +220,7 @@ export async function applySkillsToNew(userId: string, kind: "bot" | "agent", id
  * Prompt box: "create a skill: …", "create a point: …" (or "point: …"), "show my skills / points",
  * "turn off skill Safe", "delete point 2".
  */
-export async function skillCommand(userId: string, raw: string, tz = "UTC"): Promise<string | null> {
+export async function skillCommand(userId: string, raw: string, tz = "UTC", only?: "allsee"): Promise<string | null> {
   const t = raw.trim();
   let make: { name: string; text: string; kind: Kind } | null = null;
   const m1 = t.match(/^(?:please\s+)?(?:create|add|make|new|save|teach|set)\s+(?:me\s+)?(?:a\s+|the\s+)?(?:new\s+)?(skill|point)(?:\s+(?:called|named)\s+["“]?([^:"”]{1,60})["”]?)?\s*(?::|-|—|that|to|which|so)?\s*([\s\S]+)$/i);
@@ -229,7 +231,8 @@ export async function skillCommand(userId: string, raw: string, tz = "UTC"): Pro
   if (mr && mr[3].trim().length >= 3) {
     const target = (mr[2] ?? "").trim().toLowerCase();
     let scope: RuleScope = "all", ref: string | null = null, label = "everything";
-    if (/^(all\s+)?(my\s+)?(bots|ai bots|agents)$/.test(target)) { scope = "bots"; label = "all bots"; }
+    if (only === "allsee") { scope = "allsee"; label = "AllSee"; }
+    else if (/^(all\s+)?(my\s+)?(bots|ai bots|agents)$/.test(target)) { scope = "bots"; label = "all bots"; }
     else if (/^(all\s+)?(my\s+)?(prompts?|prompted trades|chat|prompt trades)$/.test(target)) { scope = "prompts"; label = "prompted trades"; }
     else if (target && !/^(everything|all|merod|modo|trading|all trading)$/.test(target)) {
       const { parseTargets } = await import("./ai/bulk-edit");
@@ -241,7 +244,8 @@ export async function skillCommand(userId: string, raw: string, tz = "UTC"): Pro
     return `Rule “${skill.name}” is on for ${label}.${enforced.length ? `\nMerod enforces: ${enforced.join("; ")} — on ${label} only.` : ""}${applied.length ? `\n${applied.join("\n")}` : ""}\nManage rules in Skills → Rules.`;
   }
   if (make && make.text.trim().length >= 3) {
-    const { skill, enforced, applied } = await createSkill(userId, make.name, make.text, make.kind, tz);
+    const { skill, enforced, applied } = await createSkill(userId, make.name, make.text, make.kind, tz, only === "allsee" ? "allsee" : "all");
+    if (only === "allsee") return `AllSee ${make.kind} “${make.kind === "point" ? skill.instructions : skill.name}” is on. It applies to AllSee only (its buys, sells and prompt box), not your bots or other trading.${enforced.length ? `\nMerod enforces on AllSee: ${enforced.join("; ")}.` : ""}\nManage it with the Skills button in the AllSee prompt box.`;
     const head = make.kind === "point"
       ? `Point set: “${skill.instructions}”.${skill.expires_at ? ` Applies until ${new Date(skill.expires_at).toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.` : " Applies until you remove it."} Tomo, OpenAI, Claude, bots and agents follow it in every decision.`
       : `Skill “${skill.name}” is on. Tomo, OpenAI and Claude now follow it in every answer and plan.`;

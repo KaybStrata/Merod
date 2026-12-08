@@ -119,7 +119,7 @@ async function interpret(userId: string, input: PromptInput, screenSymbol: strin
 
 /** Study notes plus anything attached to this prompt. */
 async function notesWith(userId: string, input: PromptInput) {
-  const [n, sk] = await Promise.all([trainingNotes(userId), skillNotes(userId)]);
+  const [n, sk] = await Promise.all([trainingNotes(userId), skillNotes(userId, { allsee: input.context === "allsee" })]);
   return [sk, input.attached?.block, n].filter(Boolean).join("\n\n") || null;
 }
 

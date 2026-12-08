@@ -14,7 +14,8 @@ import { Pencil } from "lucide-react";
  * agents think, decide and execute (the text guides every AI answer and plan; stop-loss / take-profit / amounts /
  * never-buy / only-trade / max-per-trade / sell-in-profit are enforced by Merod itself). Also lists your schedules.
  */
-export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) => void; compact?: boolean }) {
+export function SkillsMenu({ onInsert, compact, only }: { onInsert?: (text: string) => void; compact?: boolean; only?: "allsee" }) {
+  const inAllSee = only === "allsee";
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const pop = usePopSide(open, 360);
@@ -26,7 +27,9 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
   const [name, setName] = useState(""), [text, setText] = useState(""), [busy, setBusy] = useState(false);
   const [schedForm, setSchedForm] = useState<null | "new" | any>(null);
   const data = useApi<any>(open ? "/api/skills" : null);
-  const all: any[] = data.data?.skills ?? [], schedules: any[] = data.data?.schedules ?? [];
+  // AllSee's menu shows only AllSee's own skills / points / rules / schedules; the normal menu leaves those out.
+  const all: any[] = (data.data?.skills ?? []).filter((s: any) => (s.scope === "allsee") === inAllSee);
+  const schedules: any[] = (data.data?.schedules ?? []).filter((s: any) => /^\s*allsee:/i.test(String(s.prompt ?? "")) === inAllSee);
   const skills = all.filter((s) => (s.kind ?? "skill") === (tab === "points" ? "point" : tab === "rules" ? "rule" : "skill"));
   const activeCount = all.filter((s) => s.active && !s.expired).length;
 
@@ -35,8 +38,8 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
     setBusy(true);
     try {
       if (tab === "rules" && scope === "bot" && !scopeRef) { setBusy(false); return toast("Pick which bot this rule is for", "down"); }
-      const r: any = await api("/api/skills", { method: "POST", json: { name: name || undefined, instructions: text, kind: tab === "points" ? "point" : tab === "rules" ? "rule" : "skill", tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(tab === "rules" ? { scope, scopeRef: scope === "bot" ? scopeRef : undefined } : {}) } });
-      toast(`${tab === "points" ? "Point" : tab === "rules" ? "Rule" : "Skill"} “${r.skill.name}” is on${r.enforced?.length ? `. Merod enforces: ${r.enforced.join("; ")}` : ""}`, "up");
+      const r: any = await api("/api/skills", { method: "POST", json: { name: name || undefined, instructions: text, kind: tab === "points" ? "point" : tab === "rules" ? "rule" : "skill", tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(inAllSee ? { scope: "allsee" } : tab === "rules" ? { scope, scopeRef: scope === "bot" ? scopeRef : undefined } : {}) } });
+      toast(`${inAllSee ? "AllSee " : ""}${tab === "points" ? "point" : tab === "rules" ? "rule" : "skill"} “${r.skill.name}” is on${r.enforced?.length ? `. Merod enforces: ${r.enforced.join("; ")}` : ""}`, "up");
       setName(""); setText(""); data.refresh();
     } catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
@@ -48,16 +51,23 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
 
   return (
     <div className="relative" ref={pop.ref}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Skills: standing instructions that change how Tomo, OpenAI, Claude, bots and agents think, decide and trade"
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title={inAllSee ? "AllSee skills, points, rules and schedules (AllSee only)" : "Skills: standing instructions that change how Tomo, OpenAI, Claude, bots and agents think, decide and trade"}
         className={cx("flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px]", open ? "border-accent/50 text-accent-2" : "border-line text-muted hover:text-text", compact && "size-9 justify-center rounded-xl border-transparent px-0")}>
-        <Wand2 className="size-3.5" />{!compact && <span>Skills</span>}{!compact && activeCount > 0 && <span className="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent-2">{activeCount}</span>}
+        <Wand2 className="size-3.5" />{!compact && <span>{inAllSee ? "AllSee skills" : "Skills"}</span>}{!compact && activeCount > 0 && <span className="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent-2">{activeCount}</span>}
       </button>
       {open && (
         <div className={cx("absolute bottom-10 z-40 max-h-[min(72vh,640px)] w-[360px] max-w-[90vw] overflow-y-auto rounded-xl border border-line bg-panel p-2 shadow-2xl", pop.cls)}>
+          {inAllSee ? (
+            <div className="mb-2 rounded-lg border border-accent/40 bg-accent-soft/30 p-2 text-[11px] text-muted">
+              <div className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-accent-2">AllSee only</div>
+              Skills, points, rules and schedules here apply only to AllSee (its scans, buys, sells and this prompt box), never to your bots, agents or other trading.
+            </div>
+          ) : (
           <div className="mb-2 rounded-lg border border-teal-400/25 bg-teal-400/5 p-2">
             <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-teal-300">Auto skills · on for all bots</div>
             <AutoModesBar compact status />
           </div>
+          )}
           <div className="mb-2 flex gap-1 text-[12px]">
             {(["skills", "points", "rules", "schedules"] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)} className={cx("flex items-center gap-1 rounded-md px-2 py-1 capitalize", tab === t ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>
@@ -76,20 +86,20 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
           </div>
           {tab !== "schedules" ? (
             <>
-              <p className="mb-2 text-[11px] text-muted">{tab === "rules" ? "Rules are aimed at something specific: one bot, all bots, prompted trades, or everything (Tomo / Merod trading in general). Merod enforces their stop-loss, take-profit, $ per trade, never-buy / only-trade lists and max per trade only on what each rule targets. Type “rule for Dip buyer: stop loss 5%”, “rule for all bots: never buy BONK”, “rule for prompts: max $50 per trade” or “rule: …”." : tab === "points" ? "Points are specific instructions for right now, e.g. “focus on Solana coins with rising volume today” or “no new buys until Friday”. Add “for 2 hours”, “today” or “until Friday” to make one expire. Type “point: …” in the prompt box, or switch Send as → Point." : "Skills shape overall decision making: how Tomo, OpenAI and Claude think and plan. Merod enforces their stop-loss, take-profit, $ per trade, never-buy / only-trade lists, max per trade and sell-in-profit on every bot, agent and buy. Type “create a skill: …”, or switch Send as → Skill."}</p>
+              <p className="mb-2 text-[11px] text-muted">{inAllSee ? (tab === "rules" ? "AllSee rules are enforced by Merod on every AllSee buy and sell: never buy / only trade lists, max $ per buy, only sell in profit. e.g. “never buy BONK, max $200 per buy”. Or type “rule: …” in the AllSee box." : tab === "points" ? "AllSee points are instructions for right now, e.g. “only meme coins with rising volume today”. Add “for 2 hours” or “until Friday” to make one expire. Or type “point: …” in the AllSee box." : "AllSee skills shape how AllSee decides and trades. Merod enforces their never-buy / only-trade lists, max $ per buy and sell-in-profit on AllSee's orders only. Or type “skill: …” in the AllSee box.") : tab === "rules" ? "Rules are aimed at something specific: one bot, all bots, prompted trades, or everything (Tomo / Merod trading in general). Merod enforces their stop-loss, take-profit, $ per trade, never-buy / only-trade lists and max per trade only on what each rule targets. Type “rule for Dip buyer: stop loss 5%”, “rule for all bots: never buy BONK”, “rule for prompts: max $50 per trade” or “rule: …”." : tab === "points" ? "Points are specific instructions for right now, e.g. “focus on Solana coins with rising volume today” or “no new buys until Friday”. Add “for 2 hours”, “today” or “until Friday” to make one expire. Type “point: …” in the prompt box, or switch Send as → Point." : "Skills shape overall decision making: how Tomo, OpenAI and Claude think and plan. Merod enforces their stop-loss, take-profit, $ per trade, never-buy / only-trade lists, max per trade and sell-in-profit on every bot, agent and buy. Type “create a skill: …”, or switch Send as → Skill."}</p>
               <div className="max-h-44 space-y-1 overflow-y-auto">
                 {!data.data && <p className="text-[12px] text-faint">Loading…</p>}
                 {data.data && !skills.length && <p className="text-[12px] text-faint">No {tab} yet.</p>}
                 {skills.map((s) => (
                   <div key={s.id} className="flex items-start gap-2 rounded-lg border border-line/60 px-2 py-1.5">
                     <Switch on={s.active} onClick={() => toggle("skill", s.id, !s.active)} />
-                    <SkillText s={s} onSaved={() => data.refresh()} title={<>{s.kind === "rule" && <span className="mr-1 rounded bg-sky-400/15 px-1 text-[9.5px] font-semibold text-sky-300">{s.scope === "bot" ? (s.scope_name ?? "one bot") : s.scope === "bots" ? "all bots" : s.scope === "prompts" ? "prompts" : "everything"}</span>}{s.name}{s.expired ? <span className="ml-1 text-[10px] text-faint">(expired)</span> : s.expires_at ? <span className="ml-1 text-[10px] text-faint">until {new Date(s.expires_at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}</span> : null}</>} />
+                    <SkillText s={s} onSaved={() => data.refresh()} title={<>{s.kind === "rule" && !inAllSee && <span className="mr-1 rounded bg-sky-400/15 px-1 text-[9.5px] font-semibold text-sky-300">{s.scope === "bot" ? (s.scope_name ?? "one bot") : s.scope === "bots" ? "all bots" : s.scope === "prompts" ? "prompts" : "everything"}</span>}{s.name}{s.expired ? <span className="ml-1 text-[10px] text-faint">(expired)</span> : s.expires_at ? <span className="ml-1 text-[10px] text-faint">until {new Date(s.expires_at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}</span> : null}</>} />
                     <button onClick={() => remove("skill", s.id)} className="text-faint hover:text-down" aria-label="Delete skill"><Trash2 className="size-3.5" /></button>
                   </div>
                 ))}
               </div>
               <div className="mt-2 space-y-1.5 border-t border-line pt-2">
-                {tab === "rules" && (
+                {tab === "rules" && !inAllSee && (
                   <div className="flex flex-wrap items-center gap-1 text-[11px]">
                     <span className="text-muted">Applies to</span>
                     {([["all", "Everything"], ["bots", "All bots"], ["bot", "One bot"], ["prompts", "Prompted trades"]] as const).map(([k, l]) => (
@@ -111,8 +121,8 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
             </>
           ) : (
             <>
-              <p className="mb-2 text-[11px] text-muted">Schedules run on their own: a trade (“buy $50 of SOL every weekday at 9:30”) or any instruction you&apos;d type.</p>
-              {schedForm ? <div className="mb-2"><ScheduleTradeForm edit={schedForm === "new" ? undefined : schedForm} onDone={() => { setSchedForm(null); data.refresh(); }} /></div>
+              <p className="mb-2 text-[11px] text-muted">{inAllSee ? "AllSee schedules run on their own. Type one in the AllSee box, e.g. “every day at 9:30am turn on”, “every weekday at 4pm turn off”, “every 4 hours buy SOL $50”." : <>Schedules run on their own: a trade (“buy $50 of SOL every weekday at 9:30”) or any instruction you&apos;d type.</>}</p>
+              {inAllSee ? null : schedForm ? <div className="mb-2"><ScheduleTradeForm edit={schedForm === "new" ? undefined : schedForm} onDone={() => { setSchedForm(null); data.refresh(); }} /></div>
                 : <button onClick={() => setSchedForm("new")} className="mb-2 flex w-full items-center justify-center gap-1 rounded-md border border-accent/40 py-1.5 text-[12px] font-semibold text-accent-2 hover:bg-accent-soft"><Plus className="size-3.5" />Schedule a trade</button>}
               <div className="max-h-56 space-y-1 overflow-y-auto">
                 {data.data && !schedules.length && <p className="text-[12px] text-faint">No schedules yet.</p>}
@@ -124,12 +134,12 @@ export function SkillsMenu({ onInsert, compact }: { onInsert?: (text: string) =>
                       <div className="line-clamp-2 text-[12px]">{s.prompt}</div>
                       <div className="text-[10.5px] text-faint">{s.active ? `Next: ${new Date(s.next_run_at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "Paused"}{s.runs ? ` · ran ${s.runs}×` : ""}{s.last_result ? ` · last: ${String(s.last_result).slice(0, 80)}` : ""}</div>
                     </div>
-                    <button onClick={() => setSchedForm(s)} className="text-faint hover:text-text" aria-label="Edit schedule" title="Edit"><Pencil className="size-3.5" /></button>
+                    {!inAllSee && <button onClick={() => setSchedForm(s)} className="text-faint hover:text-text" aria-label="Edit schedule" title="Edit"><Pencil className="size-3.5" /></button>}
                     <button onClick={() => remove("schedule", s.id)} className="text-faint hover:text-down" aria-label="Delete schedule"><Trash2 className="size-3.5" /></button>
                   </div>
                 ))}
               </div>
-              {onInsert && <button onClick={() => { onInsert("every day at 9am "); setOpen(false); }} className="mt-2 flex w-full items-center justify-center gap-1 rounded-md border border-line py-1.5 text-[12px] text-muted hover:text-text"><Plus className="size-3.5" />Or type a schedule in the prompt box</button>}
+              {onInsert && <button onClick={() => { onInsert(inAllSee ? "every day at 9:30am turn on" : "every day at 9am "); setOpen(false); }} className="mt-2 flex w-full items-center justify-center gap-1 rounded-md border border-line py-1.5 text-[12px] text-muted hover:text-text"><Plus className="size-3.5" />Or type a schedule in the prompt box</button>}
             </>
           )}
         </div>
