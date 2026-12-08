@@ -308,3 +308,14 @@ test("AllSee Sell holdings sells just the picked holdings", async () => {
   assert.equal((await one<any>("SELECT status FROM allsee_trades WHERE id=$1", [t.id]))!.status, "closed");
   assert.match(await sellPicked(u, []), /Pick at least one/);
 });
+
+test("AllSee Manual scan runs one full round per press even while AllSee is off", async () => {
+  const { runAllSee, getAllSee, setAllSee } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  await setAllSee(u, { active: false });
+  assert.equal((await runAllSee(u) as any).skipped, "off", "the timer does nothing while off");
+  const r: any = await runAllSee(u, { manual: true });
+  assert.ok(!r.skipped && typeof r.seen === "number", "manual press scans");
+  const s = await getAllSee(u);
+  assert.ok(s.last_scan?.at && !s.active, "scanned, still off");
+});

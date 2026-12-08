@@ -283,8 +283,10 @@ async function accountFor(userId: string) {
 }
 
 /** One AllSee round: manage open trades (take-profit / stop-loss), learn from closed ones, then buy the best new setups. */
-export async function runAllSee(userId: string) {
-  const s = await getAllSee(userId);
+export async function runAllSee(userId: string, o?: { manual?: boolean }) {
+  const s0 = await getAllSee(userId);
+  // Manual scan: one full round (scan, buy the strong setups, sell what hit its target) per press, even while AllSee is off.
+  const s = o?.manual ? { ...s0, active: true } : s0;
   if (!s.active && !s.top20_active) return { skipped: "off" };
   const acct = await accountFor(userId);
   if (!acct) return { skipped: "no account" };

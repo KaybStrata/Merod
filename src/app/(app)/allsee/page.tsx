@@ -35,8 +35,16 @@ export default function AllSeePage() {
   }
   async function runNow() {
     setBusy("run");
-    try { const r: any = await api("/api/allsee", { method: "POST" }); setData(r.view); toast(r.run?.notes?.length ? r.run.notes.join(" · ") : r.run?.skipped === "off" ? "Turn AllSee on first" : `Scanned ${r.run?.seen ?? 0} coins/stocks: nothing strong enough to buy this round`, "up"); }
+    try { const r: any = await api("/api/allsee", { method: "POST", json: { rescan: true } }); setData(r.view); toast(r.line, "up"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
+  }
+  /** Manual scan: one full round per press (scan + buy strong setups + sell what hit its target), on or off. */
+  async function manualScan() {
+    setBusy("manual");
+    try {
+      const r: any = await api("/api/allsee", { method: "POST", json: { manual: true } }); setData(r.view);
+      toast(r.run?.notes?.length ? `Manual scan: ${r.run.notes.join(" · ")}` : r.run?.skipped === "no account" ? "No paper account to trade with" : `Manual scan: ${r.run?.seen ?? 0} coins & stocks checked, nothing strong enough to buy or ready to sell`, "up");
+    } catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
   }
   async function buyOne(assetId: string, symbol: string) {
     setBusy(`buy:${assetId}`);
@@ -57,7 +65,9 @@ export default function AllSeePage() {
         <span className={cx("rounded-full border px-2 py-0.5 text-[11px] font-semibold", s.active ? "border-up/40 text-up" : "border-line text-muted")}>{s.active ? "● Running" : "Off"}</span>
         <span className="text-[12px] text-faint">{s.last_run_at ? `last scan ${ago(s.last_run_at)} · ${scan.seen ?? 0} coins & stocks seen` : "hasn't scanned yet"}</span>
         <div className="ml-auto flex gap-2">
-          <button onClick={runNow} disabled={!!busy} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[12.5px] text-muted hover:text-text">{busy === "run" ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}Scan now</button>
+          <button onClick={runNow} disabled={!!busy} title="Refresh what AllSee sees (doesn't buy or sell)" className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[12.5px] text-muted hover:text-text">{busy === "run" ? <Loader2 className="size-3.5 animate-spin" /> : <Eye className="size-3.5" />}Scan now</button>
+          <button onClick={manualScan} disabled={!!busy} title="One full round per press: scan everything, buy the strong setups (your settings and skills apply), sell anything that hit its target. Works even while AllSee is off."
+            className="inline-flex items-center gap-1.5 rounded-lg border border-accent/50 px-3 py-1.5 text-[12.5px] font-semibold text-accent-2 hover:bg-accent/10">{busy === "manual" ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}Manual scan</button>
           <button onClick={() => patch({ active: !s.active }, s.active ? "AllSee is off. Open trades stay as they are." : "AllSee is on: it scans every minute and trades on paper.")} disabled={!!busy}
             className={cx("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-semibold", s.active ? "border border-down/50 text-down" : "bg-grad text-bg")}><Power className="size-3.5" />{s.active ? "Turn off" : "Turn on"}</button>
         </div>
