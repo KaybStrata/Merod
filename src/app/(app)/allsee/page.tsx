@@ -33,8 +33,22 @@ export default function AllSeePage() {
   // Tabs (remembered per browser).
   const TABS = [["overview", "Overview"], ["buying", "Buying & selling"], ["top", "Top loop"], ["sees", "What it sees"], ["trades", "Trades"], ["learned", "Learned"], ["wallets", "E-wallets"]] as const;
   type Tab = (typeof TABS)[number][0];
-  const [tab, setTab] = useState<Tab>(() => { try { return (localStorage.getItem("merod-allsee-tab") as Tab) || "overview"; } catch { return "overview"; } });
-  const pickTab = (k: Tab) => { setTab(k); try { localStorage.setItem("merod-allsee-tab", k); } catch { /* ignore */ } };
+  // Chrome-style tabs: open as many as you like (each shows one view), rename (double-click), drag to reorder, close (× or middle-click).
+  type CTab = { id: string; view: Tab; title?: string };
+  const DEFAULT_TABS: CTab[] = [{ id: "t1", view: "overview" }, { id: "t2", view: "buying" }, { id: "t3", view: "trades" }];
+  const [ctabs, setCtabs] = useState<CTab[]>(() => { try { const v = JSON.parse(localStorage.getItem("merod-allsee-ctabs") ?? "null"); return Array.isArray(v) && v.length ? v : DEFAULT_TABS; } catch { return DEFAULT_TABS; } });
+  const [activeId, setActiveId] = useState<string>(() => { try { return localStorage.getItem("merod-allsee-ctab") ?? "t1"; } catch { return "t1"; } });
+  const saveTabs = (list: CTab[], act: string) => { setCtabs(list); setActiveId(act); try { localStorage.setItem("merod-allsee-ctabs", JSON.stringify(list)); localStorage.setItem("merod-allsee-ctab", act); } catch { /* ignore */ } };
+  const activeTab = ctabs.find((t) => t.id === activeId) ?? ctabs[0];
+  const tab: Tab = activeTab?.view ?? "overview";
+  const viewLabel = (v: Tab) => TABS.find(([k]) => k === v)?.[1] ?? v;
+  const newTab = (view: Tab) => { const id = `t${Date.now().toString(36)}`; saveTabs([...ctabs, { id, view }], id); };
+  const closeTab = (id: string) => { if (ctabs.length <= 1) return; const i = ctabs.findIndex((t) => t.id === id); const list = ctabs.filter((t) => t.id !== id); saveTabs(list, id === activeId ? (list[Math.max(0, i - 1)]?.id ?? list[0].id) : activeId); };
+  const setView = (view: Tab) => saveTabs(ctabs.map((t) => (t.id === activeTab.id ? { ...t, view, title: undefined } : t)), activeTab.id);
+  const renameTab = (id: string) => { const t = ctabs.find((x) => x.id === id); const n = prompt("Name this tab", t?.title ?? viewLabel(t!.view)); if (n != null) saveTabs(ctabs.map((x) => (x.id === id ? { ...x, title: n.trim().slice(0, 40) || undefined } : x)), activeId); };
+  const [drag, setDrag] = useState<string | null>(null);
+  const [plusOpen, setPlusOpen] = useState(false);
+  const dropOn = (overId: string) => { if (!drag || drag === overId) return; const list = [...ctabs]; const from = list.findIndex((t) => t.id === drag), to = list.findIndex((t) => t.id === overId); const [m] = list.splice(from, 1); list.splice(to, 0, m); saveTabs(list, activeId); };
   const owner = useShell().user?.role === "super_admin";
 
   async function patch(body: any, msg?: string) {
@@ -85,12 +99,38 @@ export default function AllSeePage() {
       </div>
       <p className="text-[12.5px] text-muted">AllSee scans everything at once: what made <b>you</b> money, what the wallets you mimic and the top public wallets are trading, what other Merod traders are buying, the strongest movers in crypto and stocks, and what Tomo learned. It buys what the most signals agree on, sells at its take-profit (or stop-loss), and after every closed trade gives the signals that really made money more say. {s.real_money ? "REAL money (your live accounts; the Real money switch, 2FA and your limits apply)" : "Paper money"}; your skills and profit-only rule still apply.</p>
 
-      <nav className="flex flex-wrap gap-1 rounded-2xl border border-line bg-panel p-1" aria-label="AllSee sections">
-        {TABS.map(([k, label]) => (
-          <button key={k} onClick={() => pickTab(k)} aria-current={tab === k ? "page" : undefined}
-            className={cx("rounded-xl px-3 py-1.5 text-[12.5px]", tab === k ? "bg-accent/15 font-semibold text-text" : "text-muted hover:text-text")}>{label}{k === "trades" && data.open.length ? <span className="ml-1 text-[10.5px] text-faint">{data.open.length}</span> : null}</button>
-        ))}
-      </nav>
+      <div>
+        <div className="flex items-end gap-0.5 overflow-x-auto border-b border-line px-1" role="tablist" aria-label="AllSee tabs">
+          {ctabs.map((t) => {
+            const on = t.id === activeTab.id;
+            return (
+              <div key={t.id} role="tab" aria-selected={on} draggable onDragStart={() => setDrag(t.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => { dropOn(t.id); setDrag(null); }} onDragEnd={() => setDrag(null)}
+                onClick={() => saveTabs(ctabs, t.id)} onDoubleClick={() => renameTab(t.id)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeTab(t.id); } }}
+                title={`${t.title ?? viewLabel(t.view)} · double-click to rename, drag to move, middle-click to close`}
+                className={cx("group relative -mb-px flex min-w-[110px] max-w-[200px] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-t-xl border px-3 py-1.5 text-[12.5px]",
+                  on ? "border-line border-b-bg bg-bg font-semibold text-text" : "border-transparent text-muted hover:bg-panel hover:text-text", drag === t.id && "opacity-50")}>
+                <Eye className={cx("size-3 shrink-0", on ? "text-accent-2" : "text-faint")} />
+                <span className="min-w-0 flex-1 truncate">{t.title ?? viewLabel(t.view)}</span>
+                {t.view === "trades" && data.open.length ? <span className="text-[10px] text-faint">{data.open.length}</span> : null}
+                {ctabs.length > 1 && <button onClick={(e) => { e.stopPropagation(); closeTab(t.id); }} aria-label={`Close ${t.title ?? viewLabel(t.view)}`} className={cx("rounded-full px-1 text-[12px] leading-none text-faint hover:bg-panel-2 hover:text-text", !on && "opacity-0 group-hover:opacity-100")}>×</button>}
+              </div>
+            );
+          })}
+          <div className="relative mb-1 ml-1 shrink-0">
+            <button onClick={() => setPlusOpen((o) => !o)} aria-label="New tab" title="New tab" className="flex size-7 items-center justify-center rounded-full text-[16px] text-muted hover:bg-panel hover:text-text">+</button>
+            {plusOpen && (
+              <div className="absolute left-0 top-full z-30 mt-1 w-48 rounded-xl border border-line bg-panel p-1 shadow-xl">
+                <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">New tab</div>
+                {TABS.map(([k, label]) => <button key={k} onClick={() => { newTab(k); setPlusOpen(false); }} className="block w-full rounded-md px-2 py-1 text-left text-[12.5px] text-muted hover:bg-panel-2 hover:text-text">{label}</button>)}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1 px-1 pt-2 text-[11.5px]">
+          <span className="text-faint">This tab shows</span>
+          {TABS.map(([k, label]) => <button key={k} onClick={() => setView(k)} className={cx("rounded-md px-2 py-0.5", tab === k ? "bg-accent/15 font-semibold text-text" : "text-muted hover:text-text")}>{label}</button>)}
+        </div>
+      </div>
 
       {tab === "overview" && <>
       <div className="grid gap-3 sm:grid-cols-3">
