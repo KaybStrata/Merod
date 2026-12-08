@@ -150,6 +150,14 @@ export async function auditPaper() {
           COUNT(*) FILTER (WHERE updated_at > now() - interval '${iv}')::int AS c${i}`).join(",")}
          FROM orders WHERE user_id=$1 AND is_paper AND side='sell' AND status IN ('filled','partially_filled')`, [u.id]);
     console.warn(`[audit] owner paper: cash=$${cash.toFixed(2)} held=$${held.toFixed(2)} total=$${(cash + held).toFixed(2)} e-wallets=$${ew.toFixed(2)} put-in=$${put.toFixed(2)}`);
+    // Profit you can take as cash, per source, and the profit rules that already move it.
+    try {
+      const { takeableProfit } = await import("./ewallets");
+      const tp = await takeableProfit(u.id);
+      console.warn(`[audit] owner takeable: can take now $${tp.canTakeNow.toFixed(2)} (free cash $${tp.freeCash.toFixed(2)}) · ${tp.sources.map((x) => `${x.source} made ${x.realized.toFixed(2)} taken ${x.taken.toFixed(2)} left ${x.canTake.toFixed(2)}`).join(" · ")}`);
+      const rules = await q<any>("SELECT r.scope, r.scope_ref, r.percent, r.active, w.name FROM e_wallet_rules r JOIN e_wallets w ON w.id=r.wallet_id WHERE r.user_id=$1", [u.id]);
+      console.warn(`[audit] owner e-wallet rules: ${rules.map((r) => `${r.percent}% of ${r.scope === "all" ? "all" : r.scope_ref} → ${r.name}${r.active ? "" : " (off)"}`).join(" · ") || "none"}`);
+    } catch (e: any) { console.warn(`[audit] owner takeable check failed: ${String(e?.message ?? e).slice(0, 160)}`); }
     // Profit split: coins/crypto vs stocks (ETFs count as stocks).
     const cls = await q<any>(
       `SELECT CASE WHEN a.asset_class='crypto' THEN 'crypto' ELSE 'stocks' END AS k, ${["1 hour", "24 hours", "7 days", "100 years"].map((iv, i) => `

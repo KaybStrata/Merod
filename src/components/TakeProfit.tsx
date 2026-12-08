@@ -52,7 +52,8 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
         <Banknote className="size-4 shrink-0 text-sky-300" />
         <div className="min-w-0">
           <div className="text-[10.5px] font-semibold uppercase tracking-wide text-sky-300/80">{what} you can take as cash</div>
-          <div className="num text-[15px] font-semibold text-sky-300">{data ? money(can) : "…"}{data && can < sum && <span className="ml-1 text-[10.5px] font-normal text-muted">(free cash cap)</span>}</div>
+          <div className="num text-[15px] font-semibold text-sky-300">{data ? money(can) : "…"}</div>
+          {data && <Why rows={rows} can={can} sum={sum} freeCash={data.freeCash} />}
         </div>
         <div className="ml-auto flex items-center gap-1.5">
           {wallets.length ? <>{picker}{takeBtn("px-2 py-1 text-[11.5px]")}</> : <Link href="/e-wallets" className="text-[11px] text-sky-300 hover:underline">Make an e-wallet →</Link>}
@@ -67,7 +68,7 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
         <div>
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-sky-300/80"><Banknote className="size-3.5" />{what} you can take as cash</div>
           <div className="num text-[1.5rem] font-semibold text-sky-300">{data ? money(can) : "…"}</div>
-          {data && can < sum && <div className="text-[11px] text-muted">capped at your free trading cash ({money(data.freeCash)}); the rest is in holdings</div>}
+          {data && <Why rows={rows} can={can} sum={sum} freeCash={data.freeCash} />}
         </div>
         <div className="ml-auto flex flex-wrap items-end gap-2 text-[12px]">
           {wallets.length ? (
@@ -99,5 +100,18 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
       )}
       <p className="mt-2 text-[11px] text-faint">{v === "full" ? "Profit from sales = what sold trades made after fees (losses subtracted), paper money. Taking it moves that cash out of trading into the e-wallet so it isn't traded again. Coins and stocks you still hold aren't profit until sold. Real-money profit stays at your broker. " : "Sold-trade profit after fees, minus what's already in e-wallets. "}You can also type “how much profit can I take?” or “take my profit to Savings”.</p>
     </section>
+  );
+}
+
+/** The math behind the number: profit made from sales − already in e-wallets (profit rules move it there on their own) = what's left. */
+function Why({ rows, can, sum, freeCash }: { rows: any[]; can: number; sum: number; freeCash: number }) {
+  const made = rows.reduce((a, x) => a + x.realized, 0), taken = rows.reduce((a, x) => a + x.taken, 0);
+  if (!rows.length) return <div className="text-[11px] text-muted">No sales yet, so no profit to take.</div>;
+  return (
+    <div className="text-[11px] text-muted">
+      made <span className={made >= 0 ? "text-up" : "text-down"}>{made >= 0 ? "+" : "−"}{money(Math.abs(made))}</span> from sales · <span className="text-sky-300">{money(taken)}</span> already in your e-wallets
+      {can < 0.01 && taken > 0 && made > 0 && taken >= made - 0.01 ? <> · all of it was already moved by your e-wallet profit rules (see E-wallets)</> : null}
+      {can < sum - 0.01 ? <> · capped at your free trading cash ({money(freeCash)})</> : null}
+    </div>
   );
 }
