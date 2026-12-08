@@ -75,7 +75,7 @@ export default function AllSeePage() {
 
       <AllSeeActivity data={data} />
       <AllSeeBox onView={(v) => setData(v)} />
-      <Buying s={s} busy={!!busy} onPatch={patch} open={data.open} />
+      <Buying s={s} busy={!!busy} onPatch={patch} open={data.open} onView={(v) => setData(v)} />
       <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} pctOf={pctOf} win={win} onPick={pickWin} />
 
       <div className="rounded-xl border border-line bg-panel p-3">
@@ -203,7 +203,7 @@ function Top20({ s, open, busy, onPatch, pctOf, win, onPick }: { s: any; open: a
 
 const SCAN_EVERY: [number, string][] = [[15, "15 sec"], [30, "30 sec"], [60, "1 min"], [300, "5 min"], [900, "15 min"], [1800, "30 min"], [3600, "1 hour"], [14400, "4 hours"]];
 /** Buying: auto-buy or watch only, paper or real money, loop, which markets, how much, and how often it scans. */
-function Buying({ s, busy, onPatch, open }: { s: any; busy: boolean; onPatch: (b: any, msg?: string) => void; open: any[] }) {
+function Buying({ s, busy, onPatch, open, onView }: { s: any; busy: boolean; onPatch: (b: any, msg?: string) => void; open: any[]; onView: (v: any) => void }) {
   const seg = (on: boolean, label: string, onClick: () => void, tone = "accent") => (
     <button onClick={onClick} disabled={busy} className={cx("rounded-md px-2.5 py-1 text-[12px] font-semibold", on ? (tone === "real" ? "bg-down/20 text-down" : "bg-accent/20 text-accent-2") : "text-muted hover:text-text")}>{label}</button>
   );
@@ -216,8 +216,8 @@ function Buying({ s, busy, onPatch, open }: { s: any; busy: boolean; onPatch: (b
         {box("Money", <>{seg(!s.real_money, "Paper", () => onPatch({ realMoney: false }, "Paper money"))}{seg(!!s.real_money, "Real", () => { if (confirm("Use REAL money for AllSee? It buys from your live account for each coin/stock. The Real money switch, 2FA and your limits still apply, and orders may wait for your approval.")) onPatch({ realMoney: true }, "Real money: AllSee buys from your live accounts (switch + 2FA still apply)"); }, "real")}</>)}
         {box("Loop", <>{seg(s.loop !== false, "On", () => onPatch({ loop: true }, "Loop on: after a sale it can buy the same coin again"))}{seg(s.loop === false, "Off", () => onPatch({ loop: false }, "Loop off: each coin/stock is traded once a day at most"))}</>)}
         {box("Markets", <>{seg(s.markets === "both" || !s.markets, "Both", () => onPatch({ markets: "both" }))}{seg(s.markets === "crypto", "Coins", () => onPatch({ markets: "crypto" }))}{seg(s.markets === "stocks", "Stocks", () => onPatch({ markets: "stocks" }))}</>)}
-        <SellAllButton />
-        <SellProfitsButton open={open} />
+        <SellAllButton onView={onView} />
+        <SellProfitsButton open={open} onView={onView} />
         <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">Scan every</span>
           <select value={Number(s.every_sec)} onChange={(e) => onPatch({ everySec: Number(e.target.value) }, "Scan interval saved")} disabled={busy}
             className="rounded-lg border border-line bg-bg px-2 py-1.5 text-[12.5px] text-text">{SCAN_EVERY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
@@ -481,13 +481,13 @@ function WindowPicker({ win, onPick }: { win: number; onPick: (w: number) => voi
   );
 }
 /** Sell everything AllSee holds now (anything at a loss waits for profit because of your profit-only rule). */
-function SellAllButton() {
+function SellAllButton({ onView }: { onView: (v: any) => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   async function go() {
     if (!confirm("Sell everything AllSee holds now? (Anything at a loss waits until it's in profit, because of your profit-only rule.)")) return;
     setBusy(true);
-    try { const r: any = await api("/api/allsee", { method: "POST", json: { command: "sell all now" } }); toast(r.reply, "up"); }
+    try { const r: any = await api("/api/allsee", { method: "POST", json: { command: "sell all now" } }); if (r.view) onView(r.view); toast(r.reply, /^Sold/.test(r.reply) ? "up" : "down"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
   return (
@@ -533,10 +533,11 @@ function RescanBar({ s, onView, onEvery }: { s: any; onView: (v: any) => void; o
 }
 
 /** Foldable "Sell all profitable": shows every holding's profit right now and sells only the ones in profit. */
-function SellProfitsButton({ open }: { open: any[] }) {
+function SellProfitsButton({ open, onView }: { open: any[]; onView: (v: any) => void }) {
   const toast = useToast();
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
   const rows = open.filter((t) => Number(t.entry_px) > 0 && Number(t.qty) > 0).map((t) => {
     const now = Number(t.last_price), entry = Number(t.entry_px), qty = Number(t.qty);
     return { id: t.id, symbol: t.symbol, tag: t.kind === "top20" ? "Top 20" : "Scan", entry, now, gain: (now - entry) * qty, pct: ((now - entry) / entry) * 100, value: now * qty };
@@ -547,7 +548,7 @@ function SellProfitsButton({ open }: { open: any[] }) {
   async function go() {
     if (!wins.length) return;
     setBusy(true);
-    try { const r: any = await api("/api/allsee", { method: "POST", json: { command: "sell all profitable" } }); toast(r.reply, "up"); }
+    try { const r: any = await api("/api/allsee", { method: "POST", json: { command: "sell all profitable" } }); if (r.view) onView(r.view); setResult(r.reply); toast(r.reply, /^Sold/.test(r.reply) ? "up" : "down"); }
     catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
   }
   return (
@@ -573,6 +574,7 @@ function SellProfitsButton({ open }: { open: any[] }) {
           <button onClick={go} disabled={busy || !wins.length} className="mt-2 w-full rounded-lg bg-up/15 px-3 py-1.5 text-[12px] font-semibold text-up hover:bg-up/25 disabled:opacity-50">
             {busy ? "Selling…" : wins.length ? `Sell ${wins.length} in profit · +$${total.toFixed(2)}` : "Nothing in profit right now"}
           </button>
+          {result && <p className="mt-1.5 rounded-md bg-panel-2 px-2 py-1 text-[11px] text-muted">{result}</p>}
           <p className="mt-1 text-[10.5px] text-faint">Profit = (price now − buy price) × amount, before fees. Holdings at a loss stay open (profit-only rule).</p>
         </div>
       )}

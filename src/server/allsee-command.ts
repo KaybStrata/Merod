@@ -1,6 +1,6 @@
 import "@/lib/server-only-shim";
 import { one, q } from "./db";
-import { getAllSee, setAllSee, allSeeView, buyNow, setTargetPct, setTargetPrice, runAllSee, SIGNAL_LABEL } from "./allsee";
+import { getAllSee, setAllSee, allSeeView, buyNow, setTargetPct, setTargetPrice, runAllSee, sellTradesNow, SIGNAL_LABEL } from "./allsee";
 
 /**
  * AllSee's own prompt box. Customizes everything AllSee does, in plain words:
@@ -61,10 +61,8 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
       `SELECT t.id, t.symbol, (a.last_price - t.entry_px) * t.qty AS gain FROM allsee_trades t JOIN assets a ON a.id=t.asset_id
         WHERE t.user_id=$1 AND t.status='open' AND t.entry_px > 0 AND t.qty > 0 AND a.last_price > t.entry_px`, [userId]);
     if (!rows.length) return "None of AllSee's holdings are in profit right now, so nothing was sold.";
-    for (const r of rows) await setTargetPct(userId, r.id, 0.0001);
-    await runAllSee(userId).catch(() => null);
-    const sum = rows.reduce((a: number, r: any) => a + Number(r.gain), 0);
-    return `Selling ${rows.length} profitable holding${rows.length === 1 ? "" : "s"} (${rows.map((r: any) => r.symbol).join(", ")}): about +$${sum.toFixed(2)} before fees. Holdings at a loss stay open.`;
+    const { sold, notSold } = await sellTradesNow(userId, rows.map((r: any) => Number(r.id)), "Sell all profitable");
+    return sellSummary(sold, notSold, "Holdings at a loss stay open.");
   }
   // Sell now.
   const sellNow = t.match(/^sell\s+(all|everything|[a-z0-9$]{2,12})\s+(now|immediately|right now)\b/) ?? t.match(/^sell\s+(all|everything)$/);
@@ -72,10 +70,10 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
     const all = /^(all|everything)$/.test(sellNow[1]);
     const rows = all ? await q<any>("SELECT id, symbol FROM allsee_trades WHERE user_id=$1 AND status='open'", [userId]) : await findOpen(userId, sellNow[1].replace(/^\$/, ""));
     if (!rows.length) return all ? "AllSee has no open holdings." : `AllSee isn't holding ${sellNow[1].toUpperCase()}.`;
-    // Selling now = a target of +0.0001% (sells on the next round when not at a loss; your profit-only rule still applies).
-    for (const r of rows) await setTargetPct(userId, r.id, 0.0001);
-    await runAllSee(userId).catch(() => null);
-    return `Selling ${all ? `all ${rows.length} holdings` : rows[0].symbol} now (on this round; anything at a loss waits for profit because of your profit-only rule).`;
+    // Sell right now; anything the profit-only rule holds back gets a +0.0001% target so it sells as soon as it's in profit.
+    const { sold, notSold } = await sellTradesNow(userId, rows.map((r: any) => Number(r.id)), "You said sell now");
+    for (const r of rows) if (!sold.some((x) => x.symbol === r.symbol)) await setTargetPct(userId, r.id, 0.0001);
+    return sellSummary(sold, notSold, notSold.length ? "The rest sell as soon as they're in profit." : "");
   }
   // Per-holding targets: "sell SOL at 2%", "sell SOL at $150", "sell everything at 2%".
   const perPct = t.match(/^sell\s+(all|everything|[a-z0-9$]{2,12})\s+(?:at|when(?: it's)? up)\s+\+?(\d+(?:\.\d+)?)\s*%/);
@@ -193,4 +191,14 @@ async function holdingsText(userId: string) {
   const o = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' ORDER BY t.opened_at DESC", [userId]);
   if (!o.length) return "AllSee isn't holding anything right now.";
   return [`AllSee holds ${o.length}:`, ...o.slice(0, 20).map((t) => { const g = Number(t.entry_px) > 0 ? ((Number(t.last_price) - Number(t.entry_px)) / Number(t.entry_px)) * 100 : 0; return `• ${t.symbol}${t.kind === "top20" ? " (Top 20)" : ""}: ${g >= 0 ? "+" : ""}${g.toFixed(2)}%${t.target_pct ? ` · sells at +${Number(t.target_pct)}%` : ""}${t.target_price ? ` · or $${Number(t.target_price)}` : ""}`; })].join("\n");
+}
+
+function sellSummary(sold: { symbol: string; pnl: number }[], notSold: { symbol: string; reason: string }[], tail: string) {
+  const sum = sold.reduce((a, x) => a + x.pnl, 0);
+  const parts: string[] = [];
+  if (sold.length) parts.push(`Sold ${sold.length}: ${sold.map((x) => `${x.symbol} ${x.pnl >= 0 ? "+" : "−"}$${Math.abs(x.pnl).toFixed(2)}`).join(", ")} (total ${sum >= 0 ? "+" : "−"}$${Math.abs(sum).toFixed(2)}).`);
+  if (notSold.length) parts.push(`Not sold: ${notSold.map((x) => `${x.symbol} (${x.reason})`).join("; ")}.`);
+  if (!parts.length) parts.push("Nothing was sold.");
+  if (tail) parts.push(tail);
+  return parts.join(" ");
 }

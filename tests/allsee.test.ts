@@ -242,16 +242,23 @@ test("AllSee Rescan refreshes what it sees without buying anything", async () =>
   await q("UPDATE allsee_settings SET active=false WHERE user_id=$1", [u]);
 });
 
-test("AllSee 'sell all profitable' only sells holdings in profit", async () => {
+test("AllSee 'sell all profitable' sells winners right away (even with AllSee off) and never retries a refused order key", async () => {
   const { allSeeCommand } = await import("@/server/allsee-command");
+  const { buyNow, getAllSee } = await import("@/server/allsee");
   const u = await newUser(); await freshPrices();
-  const a = (await one<any>("SELECT id, symbol, last_price FROM assets WHERE symbol='SOL' LIMIT 1"))!;
-  const b = (await one<any>("SELECT id, symbol, last_price FROM assets WHERE symbol<>'SOL' AND last_price > 0 LIMIT 1"))!;
-  const win = (await one<any>("INSERT INTO allsee_trades (user_id, asset_id, symbol, status, entry_px, qty, kind) VALUES ($1,$2,$3,'open',$4,1,'scan') RETURNING id", [u, a.id, a.symbol, Number(a.last_price) / 2]))!;
-  const lose = (await one<any>("INSERT INTO allsee_trades (user_id, asset_id, symbol, status, entry_px, qty, kind) VALUES ($1,$2,$3,'open',$4,1,'scan') RETURNING id", [u, b.id, b.symbol, Number(b.last_price) * 2]))!;
+  const sol = (await one<any>("SELECT id, last_price FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  await buyNow(u, sol.id, { usd: 100 });
+  await q("UPDATE allsee_settings SET active=false, top20_active=false WHERE user_id=$1", [u]);
+  const t = (await one<any>("SELECT id, entry_px FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
+  assert.ok(t, "bought");
+  // Holding in profit: bought at half today's price. A sell under the old fixed key was refused earlier.
+  await q("UPDATE allsee_trades SET entry_px=$2 WHERE id=$1", [t.id, Number(sol.last_price) / 2]);
+  await q("UPDATE positions SET avg_cost=$2 WHERE asset_id=$3 AND account_id IN (SELECT id FROM accounts WHERE user_id=$1)", [u, Number(sol.last_price) / 2, sol.id]).catch(() => null);
+  const acct = (await one<any>("SELECT account_id FROM orders WHERE user_id=$1 LIMIT 1", [u]))!;
+  await q(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, source_ref, side, order_type, quantity, time_in_force, is_paper, status, status_reason)
+           SELECT $1, $2, $3, provider_id, $4, 'allsee', $5, 'sell', 'market', 1, 'gtc', true, 'rejected', 'old refusal' FROM orders WHERE user_id=$1 LIMIT 1`, [u, acct.account_id, sol.id, `allsee:${t.id}:sell`, String(t.id)]);
   const r = await allSeeCommand(u, "sell all profitable");
-  assert.match(String(r), /Selling 1 profitable holding/);
-  const t = (id: number) => one<any>("SELECT target_pct FROM allsee_trades WHERE id=$1", [id]);
-  assert.ok((await t(win.id))!.target_pct != null, "winner marked to sell");
-  assert.equal((await t(lose.id))!.target_pct, null, "loser untouched");
+  assert.match(String(r), /^Sold 1/, r);
+  assert.equal((await one<any>("SELECT status FROM allsee_trades WHERE id=$1", [t.id]))!.status, "closed");
+  assert.ok(!(await getAllSee(u)).active, "AllSee stayed off");
 });

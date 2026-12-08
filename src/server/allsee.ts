@@ -163,10 +163,12 @@ async function runTop20(userId: string, s: any, acct: any, place: any, notes: st
   for (const t of open) {
     const px = Number(t.last_price), entry = Number(t.entry_px);
     if (!(px > 0 && entry > 0) || ((px - entry) / entry) * 100 < tpPct) continue;
-    const pos = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2", [acct.id, t.asset_id]);
+    const tAcct = (await one<any>("SELECT account_id FROM orders WHERE id=$1", [t.buy_order_id]))?.account_id ?? acct.id;
+    const pos = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2", [tAcct, t.asset_id]);
     const qty = Math.min(Number(t.qty ?? 0), Number(pos?.quantity ?? 0));
     if (!(qty > 0)) { await q("UPDATE allsee_trades SET status='closed', closed_at=now(), close_reason='Already sold elsewhere', pnl=0, pnl_pct=0 WHERE id=$1", [t.id]); continue; }
-    const { order } = await place({ asset: { assetId: t.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: acct.id } as any, ctx(String(t.id), `allsee:${t.id}:sell`));
+    if (await sellWorking(t.id)) continue;
+    const { order } = await place({ asset: { assetId: t.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: tAcct } as any, ctx(String(t.id), await sellKey(t.id)));
     if (["filled", "partially_filled"].includes(order.status)) {
       const pnl = Number(order.realized_pnl ?? 0), exit = Number(order.avg_fill_price);
       await q("UPDATE allsee_trades SET status='closed', sell_order_id=$2, exit_px=$3, pnl=$4, pnl_pct=$5, closed_at=now(), close_reason=$6 WHERE id=$1",
@@ -311,7 +313,8 @@ export async function runAllSee(userId: string) {
     const pos = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2", [tAcct, t.asset_id]);
     const qty = Math.min(Number(t.qty ?? 0), Number(pos?.quantity ?? 0));
     if (!(qty > 0)) { await q("UPDATE allsee_trades SET status='closed', closed_at=now(), close_reason='Already sold elsewhere', pnl=0, pnl_pct=0 WHERE id=$1", [t.id]); continue; }
-    const { order } = await place({ asset: { assetId: t.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: tAcct } as any, ctx(String(t.id), `allsee:${t.id}:sell`));
+    if (await sellWorking(t.id)) continue;
+    const { order } = await place({ asset: { assetId: t.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: tAcct } as any, ctx(String(t.id), await sellKey(t.id)));
     if (["filled", "partially_filled"].includes(order.status)) {
       const pnl = Number(order.realized_pnl ?? 0), exit = Number(order.avg_fill_price), ret = ((exit - entry) / entry) * 100;
       await q("UPDATE allsee_trades SET status='closed', sell_order_id=$2, exit_px=$3, pnl=$4, pnl_pct=$5, closed_at=now(), close_reason=$6 WHERE id=$1",
@@ -397,4 +400,43 @@ export async function rescanOnly(userId: string) {
   const view = { at: new Date().toISOString(), seen: cands.length, top: cands.slice(0, 20).map((c) => ({ symbol: c.symbol, assetId: c.assetId, assetClass: c.assetClass, price: c.price, change24h: c.change24h, score: c.score, signals: c.signals })), notes: prev.notes ?? [] };
   await q(`INSERT INTO allsee_settings (user_id, last_scan) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET last_scan=$2`, [userId, JSON.stringify(view)]);
   return cands.length;
+}
+
+/** A sell for this AllSee trade that is still working (not filled / refused / cancelled yet). */
+async function sellWorking(tradeId: number) {
+  return !!(await one<any>("SELECT 1 FROM orders WHERE source='allsee' AND source_ref=$1 AND side='sell' AND status IN ('validated','submitted','partially_filled','pending_approval','unknown') LIMIT 1", [String(tradeId)]));
+}
+/** A new order key for each sell attempt, so a refused sell is never replayed. */
+async function sellKey(tradeId: number) {
+  const n = (await one<any>("SELECT count(*)::int AS n FROM orders WHERE source='allsee' AND source_ref=$1 AND side='sell'", [String(tradeId)]))?.n ?? 0;
+  return n ? `allsee:${tradeId}:sell:${n + 1}` : `allsee:${tradeId}:sell`;
+}
+
+/** Sell these AllSee holdings right now (works whether AllSee is on or off). Returns what sold and why anything didn't. */
+export async function sellTradesNow(userId: string, tradeIds: number[], why = "You pressed sell") {
+  const acct = await accountFor(userId);
+  const { place } = await import("./engine/engine");
+  const sold: { symbol: string; pnl: number }[] = [], notSold: { symbol: string; reason: string }[] = [];
+  const rows = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' AND t.id = ANY($2::bigint[])", [userId, tradeIds]);
+  for (const t of rows) {
+    const entry = Number(t.entry_px);
+    const tAcct = (await one<any>("SELECT account_id FROM orders WHERE id=$1", [t.buy_order_id]))?.account_id ?? acct?.id;
+    if (!tAcct) { notSold.push({ symbol: t.symbol, reason: "no trading account" }); continue; }
+    const pos = await one<any>("SELECT quantity FROM positions WHERE account_id=$1 AND asset_id=$2", [tAcct, t.asset_id]);
+    const qty = Math.min(Number(t.qty ?? 0), Number(pos?.quantity ?? 0));
+    if (!(qty > 0)) { await q("UPDATE allsee_trades SET status='closed', closed_at=now(), close_reason='Already sold elsewhere', pnl=0, pnl_pct=0 WHERE id=$1", [t.id]); notSold.push({ symbol: t.symbol, reason: "already sold elsewhere" }); continue; }
+    if (await sellWorking(t.id)) { notSold.push({ symbol: t.symbol, reason: "a sell is already working" }); continue; }
+    try {
+      const { order } = await place({ asset: { assetId: t.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: tAcct } as any,
+        { userId, source: "allsee", sourceRef: String(t.id), idempotencyKey: await sellKey(t.id), actor: { type: "system", id: "allsee" }, userConfirmed: true } as any);
+      if (["filled", "partially_filled"].includes(order.status)) {
+        const pnl = Number(order.realized_pnl ?? 0), exit = Number(order.avg_fill_price);
+        await q("UPDATE allsee_trades SET status='closed', sell_order_id=$2, exit_px=$3, pnl=$4, pnl_pct=$5, closed_at=now(), close_reason=$6 WHERE id=$1",
+          [t.id, order.id, exit, pnl, entry > 0 ? ((exit - entry) / entry) * 100 : 0, why]);
+        await learn(userId, t.signals ?? [], entry > 0 ? ((exit - entry) / entry) * 100 : 0).catch(() => null);
+        sold.push({ symbol: t.symbol, pnl });
+      } else notSold.push({ symbol: t.symbol, reason: String(order.status_reason || order.status) });
+    } catch (e: any) { notSold.push({ symbol: t.symbol, reason: e?.message ?? String(e) }); }
+  }
+  return { sold, notSold };
 }
