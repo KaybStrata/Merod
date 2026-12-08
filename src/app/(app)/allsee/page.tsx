@@ -310,6 +310,7 @@ function Buying({ s, busy, onPatch, open, onView }: { s: any; busy: boolean; onP
         <SellAllButton onView={onView} />
         <SellProfitsButton open={open} onView={onView} />
         <SellHoldingsButton open={open} onView={onView} />
+        <SellEverythingButton open={open} onView={onView} />
         <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">Scan every</span>
           <select value={Number(s.every_sec)} onChange={(e) => onPatch({ everySec: Number(e.target.value) }, "Scan interval saved")} disabled={busy}
             className="rounded-lg border border-line bg-bg px-2 py-1.5 text-[12.5px] text-text">{SCAN_EVERY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
@@ -647,7 +648,7 @@ function SellProfitsButton({ open, onView }: { open: any[]; onView: (v: any) => 
   return (
     <div className="relative flex flex-col gap-1"><span className="text-[11px] text-faint">Profits</span>
       <button onClick={() => setShow((v) => !v)} className="inline-flex items-center gap-1.5 rounded-lg border border-up/50 px-3 py-1.5 text-[12px] font-semibold text-up hover:bg-up/10">
-        Sell all profitable · {wins.length ? `+$${total.toFixed(2)}` : "none"}<ChevronDown className={cx("size-3.5 transition-transform", show && "rotate-180")} />
+        Sell profits · {wins.length ? `+$${total.toFixed(2)}` : "none"}<ChevronDown className={cx("size-3.5 transition-transform", show && "rotate-180")} />
       </button>
       {show && (
         <div className="absolute left-0 top-full z-20 mt-1 w-[340px] max-w-[90vw] rounded-xl border border-line bg-panel p-2.5 shadow-xl">
@@ -900,5 +901,27 @@ function JumpInPanel({ data, owner, name, onPatch, onClose }: { data: any; owner
         </div>
       )}
     </section>
+  );
+}
+
+/** Sell everything: every holding in this AllSee right now, profits AND holdings at a loss (you confirm the loss first). */
+function SellEverythingButton({ open, onView }: { open: any[]; onView: (v: any) => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const rows = open.filter((t) => Number(t.qty) > 0 && Number(t.entry_px) > 0);
+  const pnl = rows.reduce((a, t) => a + (Number(t.last_price) - Number(t.entry_px)) * Number(t.qty), 0);
+  const losers = rows.filter((t) => Number(t.last_price) < Number(t.entry_px)).length;
+  async function go() {
+    if (!rows.length) return toast("Nothing to sell", "down");
+    if (!confirm(`Sell EVERYTHING this AllSee holds now (${rows.length} holding${rows.length === 1 ? "" : "s"})?\n\nThat's profits and holdings: ${losers} ${losers === 1 ? "is" : "are"} at a loss, so this locks in about ${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)} before fees. Your profit-only rule is skipped for this one sale only.`)) return;
+    setBusy(true);
+    try { const r: any = await api(A("/api/allsee"), { method: "POST", json: { sellEverything: true } }); if (r.view) onView(r.view); toast(r.reply, /^Sold/.test(r.reply) ? "up" : "down"); }
+    catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
+  }
+  return (
+    <div className="flex flex-col gap-1"><span className="text-[11px] text-faint">Everything</span>
+      <button onClick={go} disabled={busy || !rows.length} title="Sell every holding now, in profit or not (profit-only rule skipped for this sale)"
+        className="rounded-lg bg-down/80 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-down disabled:opacity-50">{busy ? "Selling…" : `Sell everything${rows.length ? ` · ${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)}` : ""}`}</button>
+    </div>
   );
 }

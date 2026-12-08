@@ -68,6 +68,8 @@ export async function allSeeCommand(userId: string, raw: string): Promise<string
     const r = await skillCommand(userId, raw.trim().replace(/\ballsee\s+(skill|point|rule)\b/i, "$1"), "UTC", "allsee");
     if (r) return r;
   }
+  // "Sell everything (including losses)", "sell all including holdings", "liquidate".
+  if (/^(sell|close)\s+(everything|all)\s+(now\s+)?(incl(uding)?|even|with|at)\s+(a\s+)?(loss(es)?|holdings?|losers?|everything)\b|^liquidate\b|^sell\s+everything\s+incl/i.test(t)) return sellEverything(userId);
   // Sell only the holdings that are in profit right now: "sell all profitable", "sell profits", "sell winners".
   if (/^sell\s+(?:all\s+)?(?:the\s+|my\s+)?(?:profitable|profits?|winners|in[- ]profit|green)(?:\s+(?:ones|holdings|trades|positions))?(?:\s+now)?$/.test(t)) {
     const rows = await q<any>(
@@ -236,4 +238,12 @@ export async function sellPicked(userId: string, tradeIds: number[]) {
     for (const r of left) await setTargetPct(userId, r.id, 0.0001);
   }
   return sellSummary(sold, notSold, held.length ? "Those sell as soon as they're in profit." : "");
+}
+
+/** "Sell everything": every holding in this AllSee, right now, including ones at a loss (you asked for it). */
+export async function sellEverything(userId: string) {
+  const rows = await q<any>(`SELECT id FROM allsee_trades WHERE user_id=$1 AND instance=${I()} AND status='open'`, [userId]);
+  if (!rows.length) return "AllSee has no holdings to sell.";
+  const { sold, notSold } = await sellTradesNow(userId, rows.map((r: any) => Number(r.id)), "You sold everything", { userSell: true });
+  return sellSummary(sold, notSold, "");
 }

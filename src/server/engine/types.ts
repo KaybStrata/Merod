@@ -49,6 +49,8 @@ export interface EngineContext {
   /** allowRisky: owner switch on the bot to never reject for risk flags, liquidity or slippage */
   botLimits?: { approvalRequired: boolean; maxSlippageBps: number; minLiquidityUsd: number; maxPositionUsd: number; allowRisky?: boolean };
   ip?: string;
+  /** You pressed sell on these exact holdings (e.g. AllSee "Sell everything"): treated like your own manual sell, so the profit-only rule only warns. */
+  userSell?: boolean;
 }
 
 export interface Check { name: string; ok: boolean; message: string; severity?: "block" | "warn" | "approval" }

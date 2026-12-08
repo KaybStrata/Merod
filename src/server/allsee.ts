@@ -384,13 +384,13 @@ async function sellKey(tradeId: number) {
 }
 
 /** Sell these AllSee holdings right now (works whether AllSee is on or off). Returns what sold and why anything didn't. */
-export async function sellTradesNow(userId: string, tradeIds: number[], why = "You pressed sell") {
+export async function sellTradesNow(userId: string, tradeIds: number[], why = "You pressed sell", o?: { userSell?: boolean }) {
   const acct = await accountFor(userId);
   const sold: { symbol: string; pnl: number }[] = [], notSold: { symbol: string; reason: string }[] = [];
   const rows = await q<any>("SELECT t.*, a.last_price FROM allsee_trades t JOIN assets a ON a.id=t.asset_id WHERE t.user_id=$1 AND t.status='open' AND t.id = ANY($2::bigint[])", [userId, tradeIds]);
   for (const t of rows) {
     try {
-      const r = await sellOne(userId, t, acct?.id ?? null, why);
+      const r = await sellOne(userId, t, acct?.id ?? null, why, o);
       if (r.status === "sold") sold.push({ symbol: t.symbol, pnl: r.pnl }); else notSold.push({ symbol: t.symbol, reason: r.reason });
     } catch (e: any) { notSold.push({ symbol: t.symbol, reason: e?.message ?? String(e) }); }
   }
@@ -421,7 +421,7 @@ export function sellSignal(t: any, s: any): string | null {
  * Sell one AllSee lot now. Checks first (no order is placed when it would be refused, e.g. held by your profit-only rule
  * until the price covers fees), so a waiting sale doesn't pile up refused orders; the reason is kept on the lot.
  */
-async function sellOne(userId: string, t: any, fallbackAcct: string | null, why: string) {
+async function sellOne(userId: string, t: any, fallbackAcct: string | null, why: string, o?: { userSell?: boolean }) {
   const { place, preview } = await import("./engine/engine");
   const entry = Number(t.entry_px);
   const tAcct = (await one<any>("SELECT account_id FROM orders WHERE id=$1", [t.buy_order_id]))?.account_id ?? fallbackAcct;
@@ -431,7 +431,8 @@ async function sellOne(userId: string, t: any, fallbackAcct: string | null, why:
   if (!(qty > 0)) { await q("UPDATE allsee_trades SET status='closed', closed_at=now(), close_reason='Already sold elsewhere', pnl=0, pnl_pct=0 WHERE id=$1", [t.id]); return { status: "gone" as const, reason: "already sold elsewhere" }; }
   if (await sellWorking(t.id)) return { status: "held" as const, reason: "a sell is already working" };
   const intent = { asset: { assetId: t.asset_id }, side: "sell", orderType: "market", quantity: qty, timeInForce: "gtc", accountId: tAcct } as any;
-  const ctx = (key: string) => ({ userId, source: "allsee", sourceRef: String(t.id), idempotencyKey: key, actor: { type: "system", id: "allsee" }, userConfirmed: true } as any);
+  // "Sell everything": you pressed it, so it counts as your own sell (the profit-only rule warns instead of holding).
+  const ctx = (key: string) => ({ userId, source: "allsee", sourceRef: String(t.id), idempotencyKey: key, actor: o?.userSell ? { type: "user", id: userId } : { type: "system", id: "allsee" }, userConfirmed: true, userSell: !!o?.userSell } as any);
   const plan: any = await preview(intent, ctx(`allsee:${t.id}:check`)).catch((e: any) => ({ decision: "rejected", decisionReason: e?.message ?? String(e) }));
   if (plan.decision === "rejected") {
     const reason = String(plan.decisionReason ?? "refused").slice(0, 300);

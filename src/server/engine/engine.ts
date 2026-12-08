@@ -300,7 +300,7 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
       const netPx = quote && Number(quote.quantity) > 0 ? (Number(quote.notionalUsd) - Number(quote.feeUsd ?? 0)) / Number(quote.quantity) : ref;
       const { heldForProfit } = await import("./profit-guard");
       const held = await heldForProfit(ctx.userId, netPx, Number(pos.avg_cost), String(asset.symbol), { source: ctx.source, ref: ctx.sourceRef ?? null });
-      const yours = ctx.source === "manual" || ctx.source === "prompt";
+      const yours = ctx.source === "manual" || ctx.source === "prompt" || (!!ctx.userSell && !!ctx.userConfirmed && ctx.actor?.type === "user");
       add("sell_only_in_profit", !held, held ? (yours ? `${held} You can still sell it yourself.` : held) : "Selling in profit (or the rule is off)", yours ? "warn" : "block");
     }
     // Stocks: selling at 5x+ what you paid is almost always a reverse split (the share count shrank, the price didn't

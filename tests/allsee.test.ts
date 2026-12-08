@@ -481,3 +481,21 @@ test("After Jump in, the Top loop buys with real money (never falls back to pape
   assert.equal((await one<any>("SELECT count(*)::int AS n FROM orders WHERE user_id=$1 AND side='buy' AND is_paper", [u]))!.n, 0, "no paper buys after Jump in");
   assert.equal(r.notes.filter((n: string) => /Real money/.test(n)).length, 1, JSON.stringify(r.notes));
 });
+
+test("Sell everything: sells holdings at a loss too (only when you press it); the loop's own sells still wait for profit", async () => {
+  const { buyNow, runAllSee, setAllSee } = await import("@/server/allsee");
+  const { sellEverything } = await import("@/server/allsee-command");
+  const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0, sell_only_in_profit=true, min_profit_pct=0 WHERE user_id=$1", [u]);
+  const sol = (await one<any>("SELECT id, last_price FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  await buyNow(u, sol.id, { usd: 100, targetPct: 0.0001 });
+  await setAllSee(u, { active: false, top20Active: false });
+  const lot = (await one<any>("SELECT id FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
+  // At a loss: bought at 2× today's price.
+  await q("UPDATE allsee_trades SET entry_px=$2 WHERE id=$1", [lot.id, Number(sol.last_price) * 2]);
+  await q("UPDATE positions SET avg_cost=$2 WHERE asset_id=$3 AND account_id IN (SELECT id FROM trading_accounts WHERE user_id=$1)", [u, Number(sol.last_price) * 2, sol.id]);
+  await runAllSee(u);
+  assert.equal((await one<any>("SELECT status FROM allsee_trades WHERE id=$1", [lot.id]))!.status, "open", "the automatic sell waits for profit");
+  assert.match(await sellEverything(u), /^Sold 1: SOL −\$/);
+  assert.equal((await one<any>("SELECT status FROM allsee_trades WHERE id=$1", [lot.id]))!.status, "closed");
+});
