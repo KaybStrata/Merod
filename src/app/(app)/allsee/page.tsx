@@ -221,6 +221,7 @@ function Buying({ s, busy, onPatch, open, onView }: { s: any; busy: boolean; onP
         {box("Markets", <>{seg(s.markets === "both" || !s.markets, "Both", () => onPatch({ markets: "both" }))}{seg(s.markets === "crypto", "Coins", () => onPatch({ markets: "crypto" }))}{seg(s.markets === "stocks", "Stocks", () => onPatch({ markets: "stocks" }))}</>)}
         <SellAllButton onView={onView} />
         <SellProfitsButton open={open} onView={onView} />
+        <SellHoldingsButton open={open} onView={onView} />
         <label className="flex flex-col gap-1 text-[11px]"><span className="text-faint">Scan every</span>
           <select value={Number(s.every_sec)} onChange={(e) => onPatch({ everySec: Number(e.target.value) }, "Scan interval saved")} disabled={busy}
             className="rounded-lg border border-line bg-bg px-2 py-1.5 text-[12.5px] text-text">{SCAN_EVERY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
@@ -580,6 +581,64 @@ function SellProfitsButton({ open, onView }: { open: any[]; onView: (v: any) => 
           </button>
           {result && <p className="mt-1.5 rounded-md bg-panel-2 px-2 py-1 text-[11px] text-muted">{result}</p>}
           <p className="mt-1 text-[10.5px] text-faint">Profit = (price now − buy price) × amount, before fees. Holdings at a loss stay open (profit-only rule).</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Foldable "Sell holdings": every AllSee holding with its profit now; sell one, a few (tick them) or all of them. */
+function SellHoldingsButton({ open, onView }: { open: any[]; onView: (v: any) => void }) {
+  const toast = useToast();
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [pick, setPick] = useState<Set<number>>(new Set());
+  const [result, setResult] = useState("");
+  const rows = open.filter((t) => Number(t.qty) > 0).map((t) => {
+    const now = Number(t.last_price), entry = Number(t.entry_px), qty = Number(t.qty);
+    return { id: Number(t.id), symbol: t.symbol, tag: t.kind === "top20" ? "Top" : "Scan", value: now * qty, gain: entry > 0 ? (now - entry) * qty : 0, pct: entry > 0 ? ((now - entry) / entry) * 100 : 0 };
+  }).sort((a, b) => b.value - a.value);
+  const total = rows.reduce((a, r) => a + r.value, 0);
+  async function sell(ids: number[], key: string) {
+    if (!ids.length) return;
+    setBusy(key);
+    try {
+      const r: any = await api("/api/allsee", { method: "POST", json: { sellTradeIds: ids } });
+      if (r.view) onView(r.view); setResult(r.reply); setPick(new Set());
+      toast(r.reply, /^Sold/.test(r.reply) ? "up" : "down");
+    } catch (e: any) { toast(e.message, "down"); } finally { setBusy(null); }
+  }
+  const flip = (id: number) => setPick((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  return (
+    <div className="relative flex flex-col gap-1"><span className="text-[11px] text-faint">Holdings</span>
+      <button onClick={() => setShow((v) => !v)} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[12px] font-semibold text-text hover:bg-panel-2">
+        Sell holdings · {rows.length}<ChevronDown className={cx("size-3.5 transition-transform", show && "rotate-180")} />
+      </button>
+      {show && (
+        <div className="absolute right-0 top-full z-20 mt-1 w-[360px] max-w-[90vw] rounded-xl border border-line bg-panel p-2.5 shadow-xl">
+          <div className="mb-1.5 flex items-center justify-between text-[12px]"><span className="font-semibold">Your AllSee holdings</span><span className="num text-muted">worth ${total.toFixed(2)}</span></div>
+          {!rows.length ? <div className="text-[11.5px] text-faint">AllSee isn't holding anything.</div> : (
+            <ol className="max-h-[280px] divide-y divide-line/60 overflow-y-auto text-[11.5px]">
+              {rows.map((r) => (
+                <li key={r.id} className="flex items-center gap-2 py-1">
+                  <input type="checkbox" checked={pick.has(r.id)} onChange={() => flip(r.id)} className="accent-[var(--color-accent)]" aria-label={`Pick ${r.symbol}`} />
+                  <span className="w-16 shrink-0 truncate font-semibold">{r.symbol}</span>
+                  <span className="rounded bg-panel-2 px-1 text-[10px] text-faint">{r.tag}</span>
+                  <span className="num text-faint">${r.value.toFixed(2)}</span>
+                  <span className={cx("num ml-auto shrink-0", r.gain > 0 ? "text-up" : r.gain < 0 ? "text-down" : "text-muted")}>{r.gain >= 0 ? "+" : "−"}${Math.abs(r.gain).toFixed(2)} <span className="text-faint">{r.pct >= 0 ? "+" : ""}{r.pct.toFixed(2)}%</span></span>
+                  <button onClick={() => sell([r.id], `one-${r.id}`)} disabled={!!busy} className="shrink-0 rounded-md border border-line px-1.5 py-0.5 text-[10.5px] font-semibold hover:border-accent/50 hover:text-accent-2 disabled:opacity-50">{busy === `one-${r.id}` ? "…" : "Sell"}</button>
+                </li>
+              ))}
+            </ol>
+          )}
+          {rows.length > 0 && (
+            <div className="mt-2 flex gap-2">
+              <button onClick={() => sell([...pick], "picked")} disabled={!!busy || !pick.size} className="flex-1 rounded-lg bg-accent/20 px-3 py-1.5 text-[12px] font-semibold text-accent-2 hover:bg-accent/30 disabled:opacity-50">{busy === "picked" ? "Selling…" : pick.size ? `Sell ${pick.size} picked` : "Tick holdings to sell"}</button>
+              <button onClick={() => setPick(pick.size === rows.length ? new Set() : new Set(rows.map((r) => r.id)))} className="rounded-lg border border-line px-2 py-1.5 text-[11.5px] text-muted hover:text-text">{pick.size === rows.length ? "None" : "Pick all"}</button>
+            </div>
+          )}
+          {result && <p className="mt-1.5 rounded-md bg-panel-2 px-2 py-1 text-[11px] text-muted">{result}</p>}
+          <p className="mt-1 text-[10.5px] text-faint">Sells right away. Anything at a loss waits and sells as soon as it&apos;s in profit (your profit-only rule).</p>
         </div>
       )}
     </div>

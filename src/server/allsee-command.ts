@@ -216,3 +216,16 @@ function sellSummary(sold: { symbol: string; pnl: number }[], notSold: { symbol:
   if (tail) parts.push(tail);
   return parts.join(" ");
 }
+
+/** Sell the holdings you picked (Sell holdings button). Anything your profit-only rule holds back sells as soon as it's in profit. */
+export async function sellPicked(userId: string, tradeIds: number[]) {
+  const ids = [...new Set(tradeIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 200);
+  if (!ids.length) return "Pick at least one holding to sell.";
+  const { sold, notSold } = await sellTradesNow(userId, ids, "You sold it (Sell holdings)");
+  const held = notSold.filter((x) => !/already sold/i.test(x.reason));
+  if (held.length) {
+    const left = await q<any>("SELECT id FROM allsee_trades WHERE user_id=$1 AND status='open' AND id = ANY($2::bigint[])", [userId, ids]);
+    for (const r of left) await setTargetPct(userId, r.id, 0.0001);
+  }
+  return sellSummary(sold, notSold, held.length ? "Those sell as soon as they're in profit." : "");
+}

@@ -294,3 +294,17 @@ test("AllSee skills / points / rules apply to AllSee only", async () => {
   assert.equal(await skillNotes(u), null, "left out of other AI answers");
   assert.match(String(await skillNotes(u, { allsee: true })), /rising volume/);
 });
+
+test("AllSee Sell holdings sells just the picked holdings", async () => {
+  const { sellPicked } = await import("@/server/allsee-command");
+  const { buyNow } = await import("@/server/allsee");
+  const u = await newUser(); await freshPrices();
+  const sol = (await one<any>("SELECT id, last_price FROM assets WHERE symbol='SOL' LIMIT 1"))!;
+  await buyNow(u, sol.id, { usd: 100 });
+  const t = (await one<any>("SELECT id FROM allsee_trades WHERE user_id=$1 AND status='open'", [u]))!;
+  await q("UPDATE allsee_trades SET entry_px=$2 WHERE id=$1", [t.id, Number(sol.last_price) / 2]);
+  await q("UPDATE positions SET avg_cost=$2 WHERE asset_id=$3 AND account_id IN (SELECT id FROM accounts WHERE user_id=$1)", [u, Number(sol.last_price) / 2, sol.id]).catch(() => null);
+  assert.match(await sellPicked(u, [Number(t.id)]), /^Sold 1/);
+  assert.equal((await one<any>("SELECT status FROM allsee_trades WHERE id=$1", [t.id]))!.status, "closed");
+  assert.match(await sellPicked(u, []), /Pick at least one/);
+});
