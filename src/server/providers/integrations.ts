@@ -246,6 +246,8 @@ export async function testUserKeys(userId: string, providerId: string, env: Prov
   const { q } = await import("../db");
   await q("UPDATE user_provider_secrets SET status=$4, last_error=$5, tested_at=now() WHERE user_id=$1 AND provider_id=$2 AND environment=$3",
     [userId, providerId, env, result.ok ? "connected" : result.unverified ? "untested" : "error", result.ok ? null : result.message.slice(0, 300)]);
+  // Sub-accounts get the same keys and status.
+  await (await import("../profiles")).syncProfileKeys(userId).catch(() => null);
   return result;
 }
 export { listUserCredentials };

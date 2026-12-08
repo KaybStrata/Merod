@@ -174,43 +174,54 @@ async function runTop20(userId: string, s: any, acct: any, place: any, notes: st
     if (holding.has(b.assetId)) continue;
     const t = await one<any>(`INSERT INTO allsee_trades (user_id, instance, asset_id, symbol, kind, score, signals) VALUES ($1,${I()},$2,$3,'top20',0,$4) RETURNING id`,
       [userId, b.assetId, b.symbol, JSON.stringify([{ key: "momentum", strength: 1, note: `Top 10 ${b.group === "meme" ? "Solana meme coin" : "stock"} (+${b.change24h.toFixed(1)}% in 24h)` }])]);
-    try {
-      // Real money (after Jump in): buy from your live account for this coin/stock, with the same checks as any real order.
-      const { liveAccountFor } = await import("./engine/engine");
-      const bAcct = s.real_money ? await liveAccountFor(userId, b.assetId).catch((e: any) => { throw new Error(`Real money: ${e.message}`); }) : acct;
-      const { order } = await place({ asset: { assetId: b.assetId }, side: "buy", orderType: "market", notionalUsd: usd, timeInForce: "gtc", accountId: bAcct.id } as any,
-        { ...ctx(String(t!.id), `allsee:${t!.id}:buy`), userConfirmed: !s.real_money });
-      if (["filled", "partially_filled"].includes(order.status)) {
-        await q("UPDATE allsee_trades SET buy_order_id=$2, entry_px=$3, qty=$4 WHERE id=$1", [t!.id, order.id, Number(order.avg_fill_price), Number(order.filled_quantity)]);
-        notes.push(`Top 20: bought $${usd} of ${b.symbol}${s.real_money ? " (real money)" : ""}`);
-      } else await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [t!.id, (order.status === "pending_approval" ? "Waiting for your approval (Portfolio → Orders)" : String(order.status_reason ?? order.status)).slice(0, 200)]);
-    } catch (e: any) {
-      const msg = String(e?.message ?? e);
-      await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [t!.id, msg.slice(0, 200)]);
-      // No live account / switch off: say it once this round instead of trying every coin.
-      if (/^Real money:/.test(msg)) { notes.push(`Top loop: ${msg}`); break; }
-    }
+    const r = await placeAllSeeBuy(userId, s, b.assetId, usd, t!.id);
+    if (r.ok) notes.push(`Top 20: bought $${usd} of ${b.symbol}${r.paper ? " (paper: real money couldn't buy)" : s.real_money ? " (real money)" : ""}`);
   }
 }
 
 /** Buy one candidate for AllSee (paper, or real money when switched on: your live account for that coin/stock). */
 export async function buyFor(userId: string, s: any, c: { assetId: string; symbol: string; score?: number; signals?: Sig[] }, usd: number, kind = "scan") {
-  const { place, liveAccountFor } = await import("./engine/engine");
-  const acct = s.real_money ? await liveAccountFor(userId, c.assetId).catch((e: any) => { throw new Error(`Real money: ${e.message}`); }) : await accountFor(userId);
-  if (!acct) throw new Error("No paper account");
   const t = await one<any>(`INSERT INTO allsee_trades (user_id, instance, asset_id, symbol, kind, score, signals) VALUES ($1,${I()},$2,$3,$4,$5,$6) RETURNING id`, [userId, c.assetId, c.symbol, kind, c.score ?? 0, JSON.stringify(c.signals ?? [])]);
+  return placeAllSeeBuy(userId, s, c.assetId, usd, t!.id);
+}
+
+/**
+ * Place an AllSee buy so it isn't skipped. Real money (after Jump in) first; if the real account can't do it (no wallet,
+ * no money, coin not supported there), it buys on paper instead and notes why, rather than skipping the purchase.
+ * A real order waiting for your approval stays as it is.
+ */
+export async function placeAllSeeBuy(userId: string, s: any, assetId: string, usd: number, tradeId: number) {
+  const { place, liveAccountFor } = await import("./engine/engine");
+  const ctx = (key: string, real: boolean) => ({ userId, source: "allsee", sourceRef: String(tradeId), idempotencyKey: key, actor: { type: "system", id: "allsee" }, userConfirmed: !real } as any);
+  const intent = (accountId: string) => ({ asset: { assetId }, side: "buy", orderType: "market", notionalUsd: +usd.toFixed(2), timeInForce: "gtc", accountId } as any);
+  const filled = async (order: any, note: string | null) => {
+    await q("UPDATE allsee_trades SET buy_order_id=$2, entry_px=$3, qty=$4, note=$5 WHERE id=$1", [tradeId, order.id, Number(order.avg_fill_price), Number(order.filled_quantity), note]);
+    return { ok: true as const, id: tradeId, paper: !!note, note };
+  };
+  let realWhy: string | null = null;
   try {
-    const { order } = await place({ asset: { assetId: c.assetId }, side: "buy", orderType: "market", notionalUsd: +usd.toFixed(2), timeInForce: "gtc", accountId: acct.id } as any,
-      { userId, source: "allsee", sourceRef: String(t!.id), idempotencyKey: `allsee:${t!.id}:buy`, actor: { type: "system", id: "allsee" }, userConfirmed: !s.real_money } as any);
-    if (["filled", "partially_filled"].includes(order.status)) {
-      await q("UPDATE allsee_trades SET buy_order_id=$2, entry_px=$3, qty=$4 WHERE id=$1", [t!.id, order.id, Number(order.avg_fill_price), Number(order.filled_quantity)]);
-      return { ok: true as const, id: t!.id };
+    if (s.real_money) {
+      try {
+        const live = await liveAccountFor(userId, assetId);
+        const { order } = await place(intent(live.id), ctx(`allsee:${tradeId}:buy`, true));
+        if (["filled", "partially_filled"].includes(order.status)) return await filled(order, null);
+        if (order.status === "pending_approval") {
+          const why = "Waiting for your approval (Portfolio → Orders)";
+          await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [tradeId, why]);
+          return { ok: false as const, why };
+        }
+        realWhy = String(order.status_reason ?? order.status);
+      } catch (e: any) { realWhy = String(e?.message ?? e); }
     }
-    const why = order.status === "pending_approval" ? "Waiting for your approval (Portfolio → Orders)" : String(order.status_reason ?? order.status);
-    await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [t!.id, why.slice(0, 200)]);
+    const paper = await accountFor(userId);
+    if (!paper) throw new Error("No paper account");
+    const { order } = await place(intent(paper.id), ctx(`allsee:${tradeId}:buy${realWhy ? ":paper" : ""}`, false));
+    if (["filled", "partially_filled"].includes(order.status)) return await filled(order, realWhy ? `paper: real money couldn't buy (${realWhy.slice(0, 120)})` : null);
+    const why = String(order.status_reason ?? order.status);
+    await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [tradeId, why.slice(0, 200)]);
     return { ok: false as const, why };
   } catch (e: any) {
-    await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [t!.id, String(e?.message ?? e).slice(0, 200)]);
+    await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [tradeId, String(e?.message ?? e).slice(0, 200)]);
     return { ok: false as const, why: String(e?.message ?? e) };
   }
 }

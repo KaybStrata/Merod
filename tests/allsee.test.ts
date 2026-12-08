@@ -470,16 +470,18 @@ test("Several AllSees (tabs): each has its own settings, holdings, P&L and comma
   await assert.rejects(() => removeAllSee(u, 1), /first AllSee/);
 });
 
-test("After Jump in, the Top loop buys with real money (never falls back to paper) and says so once if there's no live account", async () => {
+test("After Jump in, a buy real money can't do (no live account / no money) is bought on paper with a note, never skipped", async () => {
   const { setAllSee, runAllSee } = await import("@/server/allsee");
   const u = await newUser(); await freshPrices();
+  await q("UPDATE risk_settings SET block_risky_tokens=false, min_liquidity_usd=0, max_daily_spend_usd=0 WHERE user_id=$1", [u]);
   const sol = (await one<any>("SELECT id FROM assets WHERE symbol='SOL' LIMIT 1"))!;
-  const bonk = (await one<any>("SELECT id FROM assets WHERE symbol<>'SOL' AND last_price > 0 LIMIT 1"))!;
   await setAllSee(u, { active: false, top20Active: true, top20Usd: 50, realMoney: true });
-  await q("UPDATE allsee_settings SET top20_basket=$2, top20_refreshed_at=now() WHERE user_id=$1", [u, JSON.stringify([{ assetId: sol.id, symbol: "SOL", group: "meme", change24h: 5 }, { assetId: bonk.id, symbol: "X", group: "meme", change24h: 4 }])]);
+  await q("UPDATE allsee_settings SET top20_basket=$2, top20_refreshed_at=now() WHERE user_id=$1", [u, JSON.stringify([{ assetId: sol.id, symbol: "SOL", group: "meme", change24h: 5 }])]);
   const r: any = await runAllSee(u);
-  assert.equal((await one<any>("SELECT count(*)::int AS n FROM orders WHERE user_id=$1 AND side='buy' AND is_paper", [u]))!.n, 0, "no paper buys after Jump in");
-  assert.equal(r.notes.filter((n: string) => /Real money/.test(n)).length, 1, JSON.stringify(r.notes));
+  assert.match(r.notes.join(" "), /bought \$50 of SOL \(paper: real money couldn't buy\)/, JSON.stringify(r.notes));
+  const t = (await one<any>("SELECT status, note FROM allsee_trades WHERE user_id=$1 AND kind='top20'", [u]))!;
+  assert.equal(t.status, "open"); assert.match(t.note, /^paper: real money couldn't buy/);
+  assert.equal((await one<any>("SELECT count(*)::int AS n FROM allsee_trades WHERE user_id=$1 AND status='failed'", [u]))!.n, 0, "nothing skipped");
 });
 
 test("Sell everything: sells holdings at a loss too (only when you press it); the loop's own sells still wait for profit", async () => {

@@ -26,6 +26,10 @@ export interface SessionUser {
   id: string; email: string; role: Role; status: string; totpEnabled: boolean; mfaPassed: boolean;
   handle: string; displayName: string; tradingMode: "paper" | "live"; country: string | null;
   sessionId: string;
+  /** The main login this session belongs to (differs from id while you're using a sub-account / profile). */
+  homeUserId: string;
+  /** Set when this user is a sub-account of another. */
+  parentUserId: string | null; profileName: string | null;
 }
 
 import { HttpError } from "./errors";
@@ -92,14 +96,15 @@ export async function getSession(): Promise<SessionUser | null> {
   const t = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!t) return null;
   const r = await one<any>(
-    `SELECT s.id AS session_id, s.mfa_passed, u.id, u.email, u.role, u.status, u.totp_enabled, u.trading_mode, u.country,
-            p.handle, p.display_name
+    `SELECT s.id AS session_id, s.mfa_passed, s.home_user_id, u.id, u.email, u.role, u.status, u.totp_enabled, u.trading_mode, u.country,
+            u.parent_user_id, u.profile_name, p.handle, p.display_name
        FROM sessions s JOIN users u ON u.id=s.user_id JOIN user_profiles p ON p.user_id=u.id
       WHERE s.token_hash=$1 AND s.expires_at > now()`, [sha256(t)]);
   if (!r || r.status !== "active") return null;
   return {
     id: r.id, email: r.email, role: r.role, status: r.status, totpEnabled: r.totp_enabled, mfaPassed: r.mfa_passed,
     handle: r.handle, displayName: r.display_name, tradingMode: r.trading_mode, country: r.country, sessionId: r.session_id,
+    homeUserId: r.home_user_id ?? r.id, parentUserId: r.parent_user_id ?? null, profileName: r.profile_name ?? null,
   };
 }
 
@@ -154,7 +159,9 @@ export async function realMoneyNoCode(userId: string): Promise<boolean> {
   return !!r && r.role === "super_admin" && r.totp_enabled && r.real_money_no_code;
 }
 
-export async function verifyStepUp(userId: string, code: string | undefined): Promise<boolean> {
+export async function verifyStepUp(userId0: string, code: string | undefined): Promise<boolean> {
+  // A sub-account (profile) uses the main account's authenticator app.
+  const userId = (await one<{ o: string }>("SELECT COALESCE(parent_user_id, id) AS o FROM users WHERE id=$1", [userId0]))?.o ?? userId0;
   const r = await one<{ totp_secret_enc: string | null; totp_enabled: boolean }>("SELECT totp_secret_enc, totp_enabled FROM users WHERE id=$1", [userId]);
   if (!r?.totp_enabled || !r.totp_secret_enc) return false;
   if (!code) return false;

@@ -48,14 +48,21 @@ export async function maskedCredentials(providerId: string, env: ProviderEnv) {
 
 /* ───────── User-supplied keys (bring your own key) ───────── */
 const userAad = (u: string, p: string, e: string, n: string) => `user:${u}:provider:${p}:${e}:${n}`;
-export async function setUserCredential(userId: string, providerId: string, env: ProviderEnv, name: string, value: string) {
+export async function setUserCredential(userId0: string, providerId: string, env: ProviderEnv, name: string, value: string) {
+  // Sub-accounts share the main account's keys: a key added from a profile is saved on the main account.
+  const { keyOwner, syncProfileKeys } = await import("../profiles");
+  const userId = await keyOwner(userId0);
   await q(
     `INSERT INTO user_provider_secrets (user_id, provider_id, environment, name, ciphertext, last4) VALUES ($1,$2,$3,$4,$5,$6)
      ON CONFLICT (user_id, provider_id, environment, name) DO UPDATE SET ciphertext=EXCLUDED.ciphertext, last4=EXCLUDED.last4, status='untested', last_error=NULL, created_at=now()`,
     [userId, providerId, env, name, encrypt(value, userAad(userId, providerId, env, name)), value.length > 8 ? value.slice(-4) : null]);
+  await syncProfileKeys(userId).catch(() => null);
 }
-export async function deleteUserCredentials(userId: string, providerId: string, env: ProviderEnv) {
+export async function deleteUserCredentials(userId0: string, providerId: string, env: ProviderEnv) {
+  const { keyOwner, syncProfileKeys } = await import("../profiles");
+  const userId = await keyOwner(userId0);
   await q("DELETE FROM user_provider_secrets WHERE user_id=$1 AND provider_id=$2 AND environment=$3", [userId, providerId, env]);
+  await syncProfileKeys(userId).catch(() => null);
 }
 export async function listUserCredentials(userId: string) {
   return q<{ provider_id: string; environment: string; name: string; last4: string | null; status: string; last_error: string | null; tested_at: string | null }>(

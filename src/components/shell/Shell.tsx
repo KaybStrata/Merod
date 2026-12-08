@@ -1,5 +1,6 @@
 "use client";
 import { RealMoneySwitch } from "./RealMoneySwitch";
+import { ProfileSwitcher } from "./ProfileSwitcher";
 import { TradingModeSwitch } from "./TradingModeSwitch";
 import { JumpInButton } from "@/components/JumpInButton";
 import { AutoEnableSwitch, AutoTradingSwitch, AutoActivityFeed } from "./SidebarControls";
@@ -313,8 +314,9 @@ function TopBar({ onMenu, unread, connected, onModo }: { onMenu: () => void; unr
             <ChevronDown className="size-4" />
           </button>
           {menu && (
-            <div className="absolute right-0 top-12 z-30 w-52 overflow-hidden rounded-xl border border-line bg-panel shadow-2xl" onMouseLeave={() => setMenu(false)}>
-              <div className="border-b border-line px-4 py-2.5 text-xs text-muted">Signed in as <span className="font-semibold text-text">@{user.handle}</span></div>
+            <div className="absolute right-0 top-12 z-30 w-60 overflow-hidden rounded-xl border border-line bg-panel shadow-2xl" onMouseLeave={() => setMenu(false)}>
+              <div className="border-b border-line px-4 py-2.5 text-xs text-muted">Using <span className="font-semibold text-text">{user.displayName}</span></div>
+              <ProfileSwitcher onDone={() => setMenu(false)} />
               <Link href={`/social/${user.handle}`} className="block px-4 py-2.5 text-sm hover:bg-panel-2">My profile</Link>
               <Link href="/settings" className="block px-4 py-2.5 text-sm hover:bg-panel-2">Settings</Link>
               <button onClick={flip} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-panel-2">{theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}{theme === "dark" ? "Light theme" : "Dark theme"}</button>

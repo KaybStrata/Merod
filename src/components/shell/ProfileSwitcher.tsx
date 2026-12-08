@@ -1,0 +1,40 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { Check, Plus, Users } from "lucide-react";
+import { api, useApi } from "@/lib/api";
+import { cx, useToast } from "@/components/ui";
+
+/** Switch between sub-accounts of your login (like Netflix profiles). Each one is its own trader; all share your API keys. */
+export function ProfileSwitcher({ onDone }: { onDone?: () => void }) {
+  const toast = useToast();
+  const { data, refresh } = useApi<any>("/api/profiles");
+  const [busy, setBusy] = useState<string | null>(null);
+  const list: any[] = data?.profiles ?? [];
+  async function go(id: string) {
+    setBusy(id);
+    try { await api("/api/profiles/switch", { method: "POST", json: { id } }); onDone?.(); window.location.assign("/"); }
+    catch (e: any) { toast(e.message, "down"); setBusy(null); }
+  }
+  async function add() {
+    const name = prompt("Name the new sub-account (e.g. Swing trading, Kids, Long-term)");
+    if (!name?.trim()) return;
+    try { const r: any = await api("/api/profiles", { method: "POST", json: { name } }); await refresh(); toast(`Sub-account “${name.trim()}” made: own $100k paper account, same API keys.`, "up"); void go(r.id); }
+    catch (e: any) { toast(e.message, "down"); }
+  }
+  return (
+    <div className="border-b border-line py-1">
+      <div className="flex items-center gap-1.5 px-4 py-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint"><Users className="size-3" />Accounts</div>
+      {list.map((p) => (
+        <button key={p.id} onClick={() => !p.current && go(p.id)} disabled={!!busy}
+          className={cx("flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm hover:bg-panel-2", p.current && "font-semibold")}>
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold text-bg" style={{ background: p.color }}>{String(p.name).slice(0, 1).toUpperCase()}</span>
+          <span className="min-w-0 flex-1 truncate">{p.name}{p.main && <span className="ml-1 text-[10px] font-normal text-faint">main</span>}</span>
+          {busy === p.id ? <span className="text-[11px] text-faint">…</span> : p.current ? <Check className="size-3.5 text-up" /> : null}
+        </button>
+      ))}
+      <button onClick={add} className="flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm text-accent-2 hover:bg-panel-2"><Plus className="size-4" />Add sub-account</button>
+      <Link href="/profiles" onClick={onDone} className="block px-4 py-1.5 text-[12px] text-muted hover:bg-panel-2 hover:text-text">Manage sub-accounts</Link>
+    </div>
+  );
+}

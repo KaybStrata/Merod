@@ -527,7 +527,7 @@ function AllSeeActivity({ data }: { data: any }) {
   for (const t of [...data.open, ...data.closed]) {
     const tag = t.kind === "top20" ? "Top 20" : "Scan";
     if (t.status === "failed") { ev.push({ at: t.closed_at ?? t.opened_at, kind: "fail", text: `Didn't buy ${t.symbol}: ${String(t.close_reason ?? "").slice(0, 90)}`, tag }); continue; }
-    if (t.entry_px) ev.push({ at: t.opened_at, kind: "buy", text: `Bought ${t.symbol}${t.size_usd ? ` $${Number(t.size_usd)}` : ""} @ ${px(t.entry_px)}${t.loop ? " · loop" : ""}`, tag });
+    if (t.entry_px) ev.push({ at: t.opened_at, kind: "buy", text: `Bought ${t.symbol}${t.size_usd ? ` $${Number(t.size_usd)}` : ""} @ ${px(t.entry_px)}${t.loop ? " · loop" : ""}${t.note ? ` · ${t.note}` : ""}`, tag });
     if (t.status === "closed" && t.closed_at) ev.push({ at: t.closed_at, kind: "sell", text: `Sold ${t.symbol}${t.exit_px ? ` @ ${px(t.exit_px)}` : ""} · ${t.close_reason ?? ""}`, pnl: Number(t.pnl ?? 0), tag });
   }
   ev.sort((a, b) => +new Date(b.at) - +new Date(a.at));
