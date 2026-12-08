@@ -11,7 +11,7 @@ export function isProfitByCoin(text: string) {
   const t = text.trim();
   // Only questions ("which…", "what…", "show…", "…?"), never commands like "make a bot that … sells at 3% profit".
   const question = /^(?:please\s+)?(which|what|show|list|tell|give|how|where|did|were|was)\b/i.test(t) || /\?\s*$/.test(t);
-  if (!question || /\b(make|create|build|set up|bots?|buy|sell at|sells at|loop|repeat|rinse)\b/i.test(t)) return false;
+  if (!question || /\b(make|create|build|set up|bots?|buy|sell at|sells at|loop|repeat|rinse|take|cash out|withdraw|e-?wallets?)\b/i.test(t)) return false;
   return ASK.test(t) && !/\b(mimic|copied|wallet|auton)\b/i.test(t);
 }
 

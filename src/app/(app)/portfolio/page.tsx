@@ -10,6 +10,7 @@ import { AssetIcon, Badge, Button, Card, ChangeText, Empty, Input, Modal, PaperB
 import { useRealtime, usePageTitle } from "@/components/shell/context";
 import { ValueHistory } from "@/components/ValueHistory";
 import { PendingSignatures } from "@/components/wallet/SolanaWallets";
+import { TakeProfit } from "@/components/TakeProfit";
 
 type Tab = "overview" | "holdings" | "transactions" | "orders" | "performance";
 
@@ -118,6 +119,7 @@ function PortfolioInner() {
     <div className="space-y-4">
       <SectionTabs tabs={[{ href: "/portfolio", label: "Portfolio", icon: PieChart }, { href: "/wallet", label: "Wallet & funding", icon: Wallet }]} />
       <PendingSignatures />
+      <TakeProfit variant="compact" />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3"><PaperBadge paper={book === "paper"} /><Link href="/analytics" className="text-[12px] text-accent-2 hover:underline">Performance, P&L calendar & attribution →</Link></div>
         <div className="flex flex-wrap gap-2">

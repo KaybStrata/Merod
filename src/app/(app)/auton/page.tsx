@@ -14,6 +14,7 @@ import { cx, useToast } from "@/components/ui";
 import { usd, ago } from "@/lib/format";
 import { BotTradingSwitch } from "@/components/BotTradingSwitch";
 import { AutonBrainPicker } from "@/components/auton/AutonBrain";
+import { TakeProfit } from "@/components/TakeProfit";
 
 export default function AutonPage() {
   return <Suspense fallback={null}><AutonMode /></Suspense>;
@@ -140,6 +141,7 @@ function AutonActivity({ bots, onAuton }: { bots: any[]; onAuton: (t: string) =>
     <aside className="hidden w-[340px] shrink-0 flex-col overflow-y-auto border-l border-line bg-panel/30 md:flex">
       <AutonControls onAuton={onAuton} />
       <AutonPnlCard className="border-b border-line p-3" />
+      <TakeProfit only="auton" variant="slim" className="border-b px-3 py-2.5" />
       <div className="border-b border-line p-3">
         <div className="mb-1 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-faint">Auton's bots ({bots.length})<button onClick={() => openFloat("auton")} className="normal-case text-accent-2 hover:underline">Edit all</button></div>
         <div className="max-h-[120px] space-y-0.5 overflow-y-auto">

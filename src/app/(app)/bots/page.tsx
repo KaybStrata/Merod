@@ -11,6 +11,7 @@ import { useShell } from "@/components/shell/context";
 import { usd, ago, tone } from "@/lib/format";
 import { AutoModesBar } from "@/components/AutoModesBar";
 import { BotTradingSwitch } from "@/components/BotTradingSwitch";
+import { TakeProfit } from "@/components/TakeProfit";
 
 const SCHEDULES = [["every_15s", "15 seconds"], ["every_1m", "1 minute"], ["every_5m", "5 minutes"], ["every_15m", "15 minutes"], ["every_1h", "1 hour"]];
 
@@ -52,6 +53,7 @@ export default function BotsPage() {
   return (
     <div className="space-y-5">
       <SectionTabs tabs={[{ href: "/bots", label: "Bots", icon: Bot }, { href: "/agents", label: "Command center", icon: Sparkles }, { href: "/agents/fleets", label: "Fleet builder", icon: LayoutTemplate }, { href: "/shortcuts", label: "Shortcut buttons", icon: Zap }]} />
+      <TakeProfit only="bot" variant="compact" />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-title">Bots</h1>

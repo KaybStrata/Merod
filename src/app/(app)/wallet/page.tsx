@@ -13,6 +13,7 @@ import { FundingPanel } from "@/components/wallet/FundingPanel";
 import { MerodWalletCard, BrowserWallets, PendingSignatures, BuyFromMerod } from "@/components/wallet/SolanaWallets";
 import { BuyWithCard, TokenizedStocks } from "@/components/wallet/BuyCrypto";
 import { classify } from "@/components/wallet/AccountPicker";
+import { TakeProfit } from "@/components/TakeProfit";
 
 const money = (n: number | null | undefined) => n == null || !Number.isFinite(Number(n)) ? "—" : `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const funding = (t: string) => window.dispatchEvent(new CustomEvent("merod-funding-tab", { detail: t }));
@@ -98,6 +99,7 @@ function WalletInner() {
           <Button size="sm" variant="secondary" onClick={() => setModal("byo")}><KeyRound className="size-3.5" /> Connect broker</Button>
         </span>
       </nav>
+      <TakeProfit variant="compact" />
 
       <PendingSignatures />
 

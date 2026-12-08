@@ -409,3 +409,13 @@ test("Take AllSee profit as cash into an e-wallet (only what's left, tagged AllS
   assert.match(await allSeeCommand(u, "take my profit to Vault"), /Took \$15/);
   assert.match(await allSeeCommand(u, "take my profit to Vault"), /no AllSee profit left/i);
 });
+
+test("Talk / any prompt box: 'how much profit can I take?' answers from e-wallets (not the profit-by-coin report)", async () => {
+  const { isProfitByCoin } = await import("@/server/ai/profit-answers");
+  const { ewalletCommand } = await import("@/server/ewallet-prompt");
+  assert.equal(isProfitByCoin("how much profit can I take?"), false);
+  assert.equal(isProfitByCoin("which coins made the most profit today?"), true, "profit questions still work");
+  const u = await newUser();
+  assert.match(String(await ewalletCommand(u, "how much profit can I take?")), /profit/i);
+  assert.equal(await ewalletCommand(u, "take profit at 5%"), null, "a sell rule isn't hijacked");
+});

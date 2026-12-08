@@ -11,6 +11,7 @@ import { EquityChart, RangePills, rangeSeconds, toPoints } from "@/components/an
 import { AgentAvatar, StatusDot } from "@/components/agents/common";
 import { WalletFundsPanel } from "@/components/wallet/WalletFundsPanel";
 import HomeDashboard from "@/components/HomeDashboard";
+import { TakeProfit } from "@/components/TakeProfit";
 
 const CHIPS = ["Buy $500 of NVDA", "Alert me if SOL drops 5%", "Summarize my portfolio risk", "Mimic the top 10 Solana gainers this week"];
 const MEME = (h: any) => (h.categories ?? []).some((c: string) => /meme/i.test(c)) || (h.asset_class === "crypto" && h.venue === "solana" && !["SOL", "USDC", "USDT", "JUP"].includes(h.symbol));
@@ -61,6 +62,7 @@ export function HomeView() {
 
   return (
     <div className="space-y-3">
+      <TakeProfit variant="slim" className="rounded-xl border px-3 py-2" />
       {tape.length > 0 && (
         <div className="flex items-center gap-4 overflow-hidden rounded-lg border border-line bg-panel/50 px-3 py-1.5 text-[11.5px]">
           <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">Top movers</span>

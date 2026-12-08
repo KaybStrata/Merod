@@ -16,6 +16,7 @@ import { ScopePnlCard, type PnlScope } from "@/components/ScopePnl";
 import { OptionsPanel } from "@/components/OptionsPanel";
 import { TimeDial } from "@/components/TimeDial";
 import { secLabel } from "@/lib/timeDial";
+import { TakeProfit } from "@/components/TakeProfit";
 
 type Item = { id: string; at: string; source: string; kind: string; actor: string; title: string; body?: string; link?: string; side?: "buy" | "sell"; pnl?: number; pnlPct?: number; coin?: FeedCoin; eventId?: number };
 const KIND: Record<string, [any, string]> = {
@@ -156,6 +157,7 @@ export function TalkActivity() {
               : effConv
               ? <ScopePnlCard key={`tab-${effConv}`} scope="trades" conv={effConv} title={effConv === conv ? "This tab" : `Tab “${titleOf(effConv).slice(0, 30)}”`} className="border-b border-line px-4 py-3" />
               : <div className="border-b border-line px-4 py-3"><div className="mb-1 text-[11px] font-semibold text-muted">Portfolio · P&L</div><PortfolioSpark height={70} /></div>}
+            <TakeProfit key={`take-${src}`} variant="slim" only={({ copy: "copy", auton: "auton", auto: "auto", bot: "bot", agent: "agent" } as Record<string, string>)[src]} className="border-b px-4 py-2.5" />
             <div className="flex flex-wrap gap-1 border-b border-line px-3 py-2">
               {SOURCES.map(([k, l]) => (
                 <button key={k} onClick={() => setSrc(k)} className={cx("rounded-md px-2 py-0.5 text-[11.5px]", src === k ? "bg-accent-soft text-accent-2" : "text-muted hover:text-text")}>{l}</button>
