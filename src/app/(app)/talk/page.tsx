@@ -116,6 +116,12 @@ function Talk() {
   const setAi = (v: "merod" | "openai" | "anthropic" | "auton" | "all") => { setAiState(v); try { localStorage.setItem("merod-talk-ai", v); } catch { /* ignore */ } };
   const held = useRef<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  // Only follow new messages when you're already at the bottom (or just sent one); reading older messages is never interrupted.
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const [unseen, setUnseen] = useState(0);
+  const toBottom = (smooth = true) => { const el = scroller.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" }); stick.current = true; setUnseen(0); };
+  const onScroll = () => { const el = scroller.current; if (!el) return; const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120; stick.current = near; if (near) setUnseen(0); };
   usePageTitle({ title: title ?? (convId ? "Conversation" : "New conversation"), section: new Date().toLocaleDateString([], { weekday: "long" }) }, [title, convId]);
 
   const loadConversation = useCallback(async (id: string) => {
@@ -141,7 +147,14 @@ function Talk() {
   // "While you were away" digest: fetched once per visit (it marks events as seen).
   const wantDigest = talk ? talk.talkPrefs.digest !== false : true;
   useEffect(() => { if (wantDigest && !digest) api<DigestT>("/api/talk/digest").then(setDigest).catch(() => {}); }, [wantDigest]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages.length, busy]);
+  const seenLen = useRef(0);
+  useEffect(() => { stick.current = true; setUnseen(0); }, [convId]); // a different conversation opens at its latest message
+  useEffect(() => {
+    const added = messages.length - seenLen.current; seenLen.current = messages.length;
+    const mine = messages[messages.length - 1]?.role === "user" && added > 0;
+    if (stick.current || mine) toBottom(added < 5);
+    else if (added > 0) setUnseen((n) => n + added);
+  }, [messages.length, busy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Live updates: fills / agent / alert events refresh the conversation so plan statuses and widgets stay current.
   const kick = useRef(0);
@@ -188,8 +201,8 @@ function Talk() {
   }
   const allowed = talk?.talkPrefs.widgets;
   return (
-    <div className="flex h-full flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="relative flex h-full flex-col">
+      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[860px] space-y-6 px-4 pb-6 pt-6 sm:px-6">
           {!convId && digest && <Digest d={digest} />}
           {!convId && !digest && wantDigest && <div className="h-40 animate-pulse rounded-2xl bg-panel/40" />}
@@ -202,6 +215,13 @@ function Talk() {
           <div ref={bottom} />
         </div>
       </div>
+      {unseen > 0 && (
+        <div className="pointer-events-none relative z-10 -mt-12 mb-2 flex justify-center">
+          <button onClick={() => toBottom()} className="pointer-events-auto rounded-full border border-line bg-panel px-3 py-1.5 text-[12px] font-semibold text-accent-2 shadow-lg hover:bg-panel-2">
+            {unseen} new message{unseen === 1 ? "" : "s"} ↓
+          </button>
+        </div>
+      )}
       <div className="shrink-0 px-4 pb-4 pt-2 sm:px-6">
         <div className="mx-auto w-full max-w-[860px]">
           <TalkComposer onSend={send} busy={busy} suggestions={suggestions} voice={!!talk?.talkPrefs.voice} book={book} onBook={setBook} ai={ai} onAi={setAi} narrate={narrate} onNarrate={setNarrate} narrScope={narrScope} onNarrScope={setNarrScope}
