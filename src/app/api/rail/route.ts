@@ -1,9 +1,9 @@
 import { requireUser } from "@/server/auth";
-import { ok, route } from "@/server/http";
+import { ok, route, memoGet } from "@/server/http";
 import { one, q } from "@/server/db";
 
 /** Right-bar extras: your single orders (prompt box, manual, shortcuts), and (owner) every automated trader that's set up. */
-export const GET = route(async () => {
+export const GET = memoGet("rail", 5000, async () => {
   const u = await requireUser();
   const promptTrades = await q<any>(
     `SELECT o.id, o.side, o.status, o.source, o.notional_usd, o.quantity, o.filled_quantity, o.avg_fill_price, o.is_paper, o.created_at, o.updated_at, a.symbol, a.id AS asset_id

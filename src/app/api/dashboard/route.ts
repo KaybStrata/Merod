@@ -1,9 +1,9 @@
 import { requireUser } from "@/server/auth";
-import { ok, route } from "@/server/http";
+import { ok, route, memoGet } from "@/server/http";
 import { one, q } from "@/server/db";
 
 /** Home dashboard summary for the signed-in user's paper (simulated) portfolio. */
-export const GET = route(async () => {
+export const GET = memoGet("dashboard", 5000, async () => {
   const u = await requireUser();
   const account = await one<any>("SELECT * FROM trading_accounts WHERE user_id=$1 AND kind='paper' ORDER BY created_at LIMIT 1", [u.id]);
   const holdings = await q<any>(

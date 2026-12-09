@@ -14,6 +14,7 @@ import HomeDashboard from "@/components/HomeDashboard";
 import { TakeProfit } from "@/components/TakeProfit";
 import { LockScreenPrompt } from "@/components/LockScreenNotifications";
 import { InstallAppButton } from "@/components/InstallAppButton";
+import { StylesStrip } from "@/components/TradingStyles";
 
 const CHIPS = ["Buy $500 of NVDA", "Alert me if SOL drops 5%", "Summarize my portfolio risk", "Mimic the top 10 Solana gainers this week"];
 const MEME = (h: any) => (h.categories ?? []).some((c: string) => /meme/i.test(c)) || (h.asset_class === "crypto" && h.venue === "solana" && !["SOL", "USDC", "USDT", "JUP"].includes(h.symbol));
@@ -64,6 +65,7 @@ export function HomeView() {
 
   return (
     <div className="space-y-3">
+      <StylesStrip />
       <div className="flex flex-wrap items-center gap-2"><InstallAppButton label="Get the Merod app" /><div className="min-w-0 flex-1"><LockScreenPrompt /></div></div>
       <TakeProfit variant="slim" className="rounded-xl border px-3 py-2" />
       {tape.length > 0 && (

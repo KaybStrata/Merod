@@ -1,5 +1,5 @@
 import { requireUser } from "@/server/auth";
-import { ok, route } from "@/server/http";
+import { ok, route, memoGet } from "@/server/http";
 import { q, one } from "@/server/db";
 import { HttpError } from "@/server/errors";
 import { investedPaper } from "@/server/review/invested";
@@ -15,7 +15,7 @@ const PRESETS: Record<string, number> = {
   "1D": 86_400, "1W": 604_800, "1M": 2_592_000, "3M": 7_776_000, "1Y": 31_536_000, ALL: 315_360_000,
 };
 
-export const GET = route(async (req) => {
+export const GET = memoGet("pf-history", 10000, async (req) => {
   const u = await requireUser();
   const sp = new URL(req.url).searchParams;
   const range = sp.get("range") ?? "1M";

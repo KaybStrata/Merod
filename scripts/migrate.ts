@@ -16,6 +16,15 @@ let applied = 0;
 for (const f of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
   if (done.has(f)) continue;
   const sql = readFileSync(join(dir, f), "utf8");
+  if (sql.startsWith("-- merod:no-transaction")) {
+    try {
+      for (const stmt of sql.split(/;\s*\n/).map((x) => x.replace(/^\s*--.*$/gm, "").trim()).filter(Boolean)) await client.query(stmt);
+      await client.query("INSERT INTO schema_migrations (name) VALUES ($1)", [f]);
+      console.log(`✔ applied ${f}`);
+      applied++;
+    } catch (e) { console.error(`✖ ${f} failed:`, (e as Error).message); process.exit(1); }
+    continue;
+  }
   try {
     await client.query("BEGIN");
     await client.query(sql);

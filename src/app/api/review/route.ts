@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { requireUser } from "@/server/auth";
-import { ok, parse, rateLimit, route } from "@/server/http";
+import { ok, parse, rateLimit, route, memoGet } from "@/server/http";
 import { HttpError } from "@/server/errors";
 import { buildReview, MAX_S, MIN_S } from "@/server/review/build";
 import { PRESETS, ytdSeconds } from "@/lib/timeDial";
 import { q, one } from "@/server/db";
 
 /** Review for a window that ends now: ?seconds= (60 … 5y) or ?range=1D|1W|1M|3M|YTD|1Y|ALL, optional &compare=1. */
-export const GET = route(async (req) => {
+export const GET = memoGet("review", 30000, async (req) => {
   const u = await requireUser();
   await rateLimit(`review:${u.id}`, 60, 60);
   const sp = new URL(req.url).searchParams;
@@ -29,6 +29,7 @@ export const GET = route(async (req) => {
 export const PUT = route(async (req) => {
   const u = await requireUser();
   const b = await parse(req, z.object({ everySec: z.number().int().min(3600).max(MAX_S).nullable(), email: z.boolean().optional() }));
+  (await import("@/server/cache")).bust(`review:${u.id}:`);
   if (b.everySec == null) { await q("DELETE FROM review_schedules WHERE user_id=$1", [u.id]); return ok({ schedule: null }); }
   const row = await one<any>(`INSERT INTO review_schedules (user_id, every_sec, next_at, email) VALUES ($1,$2, now() + make_interval(secs => $2), $3)
                               ON CONFLICT (user_id) DO UPDATE SET every_sec=EXCLUDED.every_sec, next_at=EXCLUDED.next_at, email=EXCLUDED.email, updated_at=now() RETURNING every_sec, next_at, email`,

@@ -1,6 +1,7 @@
 import { requireUser } from "@/server/auth";
 import { ok, route } from "@/server/http";
 import { q } from "@/server/db";
+import { cached } from "@/server/cache";
 
 /** Unified portfolio. Paper (simulated) and live funds are reported separately even when shown together. */
 export const GET = route(async () => {
@@ -30,12 +31,12 @@ export const GET = route(async () => {
         WHERE o.user_id=$1 AND o.status IN ('pending_approval','validated','submitted','partially_filled','unknown') ORDER BY o.created_at DESC`, [u.id]),
     q(`SELECT b.id, b.name, b.strategy_id, b.status, b.is_paper, b.pnl_usd, b.trades_today, b.budget_usd, s.name AS strategy_name
          FROM trading_bots b JOIN bot_strategies s ON s.id=b.strategy_id WHERE b.user_id=$1 AND b.status IN ('running','paused','halted','error') ORDER BY b.created_at DESC`, [u.id]),
-    q(`SELECT a.symbol, o.is_paper, count(*)::int AS trades, COALESCE(sum(o.realized_pnl),0) AS realized_pnl, COALESCE(sum(o.filled_quantity*o.avg_fill_price),0) AS volume
-         FROM orders o JOIN assets a ON a.id=o.asset_id WHERE o.user_id=$1 AND o.status='filled' GROUP BY a.symbol, o.is_paper ORDER BY realized_pnl DESC`, [u.id]),
-    q(`SELECT provider_id, is_paper, count(*)::int AS trades, COALESCE(sum(realized_pnl),0) AS realized_pnl, COALESCE(sum(filled_quantity*avg_fill_price),0) AS volume
-         FROM orders WHERE user_id=$1 AND status='filled' GROUP BY provider_id, is_paper ORDER BY volume DESC`, [u.id]),
-    q(`SELECT source, is_paper, count(*)::int AS trades, COALESCE(sum(realized_pnl),0) AS realized_pnl, COALESCE(sum(filled_quantity*avg_fill_price),0) AS volume
-         FROM orders WHERE user_id=$1 AND status='filled' GROUP BY source, is_paper ORDER BY volume DESC`, [u.id]),
+    cached(`pf-asset:${u.id}`, 30_000, () => q(`SELECT a.symbol, o.is_paper, count(*)::int AS trades, COALESCE(sum(o.realized_pnl),0) AS realized_pnl, COALESCE(sum(o.filled_quantity*o.avg_fill_price),0) AS volume
+         FROM orders o JOIN assets a ON a.id=o.asset_id WHERE o.user_id=$1 AND o.status='filled' GROUP BY a.symbol, o.is_paper ORDER BY realized_pnl DESC`, [u.id])),
+    cached(`pf-prov:${u.id}`, 30_000, () => q(`SELECT provider_id, is_paper, count(*)::int AS trades, COALESCE(sum(realized_pnl),0) AS realized_pnl, COALESCE(sum(filled_quantity*avg_fill_price),0) AS volume
+         FROM orders WHERE user_id=$1 AND status='filled' GROUP BY provider_id, is_paper ORDER BY volume DESC`, [u.id])),
+    cached(`pf-src:${u.id}`, 30_000, () => q(`SELECT source, is_paper, count(*)::int AS trades, COALESCE(sum(realized_pnl),0) AS realized_pnl, COALESCE(sum(filled_quantity*avg_fill_price),0) AS volume
+         FROM orders WHERE user_id=$1 AND status='filled' GROUP BY source, is_paper ORDER BY volume DESC`, [u.id])),
   ]);
 
   for (const p of positions) {
