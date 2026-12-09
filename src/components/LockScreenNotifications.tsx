@@ -41,7 +41,9 @@ export function useLockScreen() {
   return { state, endpoint, turnOn, turnOff, check };
 }
 
-const KINDS: [string, string, string][] = [["profits", "Profits", "a sale that made money (+$ and coin)"], ["alerts", "Alerts & warnings", "price alerts, problems, things that need you"], ["bots", "Bots, Auto & Tomo", "bot actions, updates and reviews"], ["mimic", "Mimic", "copied trades and wallet news"], ["allsee", "AllSee", "AllSee news"], ["other", "Everything else", "other Merod notifications"]];
+const KINDS: [string, string, string][] = [["profits", "Profits", "a sale that made money (+$ and coin)"], ["approvals", "Approvals", "orders waiting for your OK"], ["alerts", "Alerts & warnings", "price alerts, problems"], ["allsee", "AllSee", "AllSee buys and problems"], ["auton", "Auton", "Auton's decisions and trades"], ["bots", "Bots, agents & schedules", "bot actions, AI agents, schedules"], ["mimic", "Mimic", "copied trades and wallet news"], ["money", "Money moves", "deposits, transfers, e-wallets"], ["security", "Security", "new sign-ins, password changes"], ["summary", "Daily recap", "about 8pm: today's profit and trades"], ["other", "Everything else", "other Merod notifications"]];
+const ONLY_PROFITS = { trades: "off", profits: true, alerts: false, approvals: false, bots: false, auton: false, allsee: false, mimic: false, money: false, security: true, summary: false, other: false };
+const EVERYTHING = { trades: "real", profits: true, alerts: true, approvals: true, bots: true, auton: true, allsee: true, mimic: true, money: true, security: true, summary: true, other: true };
 
 export function LockScreenCard() {
   const toast = useToast();
@@ -70,7 +72,9 @@ export function LockScreenCard() {
       </div>
       {info.data && (
         <div className="mt-4 space-y-2 border-t border-line pt-3 text-[12.5px]">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-faint">What to send</div>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-[11px] font-semibold uppercase tracking-wide text-faint">What to send</span>
+            <button onClick={() => save(ONLY_PROFITS)} className="ml-auto rounded-md border border-up/50 px-2 py-0.5 text-[11.5px] font-semibold text-up hover:bg-up/10">Only profits</button>
+            <button onClick={() => save(EVERYTHING)} className="rounded-md border border-line px-2 py-0.5 text-[11.5px] text-muted hover:text-text">Everything</button></div>
           <div className="flex flex-wrap items-center gap-2"><span className="w-40 font-medium">Trades (every fill)</span>
             {([["real", "Real money only"], ["all", "All (incl. paper)"], ["off", "Off"]] as const).map(([v, l]) => <button key={v} onClick={() => save({ trades: v })} className={cx("rounded-md px-2 py-0.5", prefs.trades === v ? "bg-accent/20 font-semibold text-accent-2" : "text-muted hover:text-text")}>{l}</button>)}</div>
           {KINDS.map(([k, l, d]) => (

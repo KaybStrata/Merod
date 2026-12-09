@@ -31,7 +31,9 @@ export async function removeSubscription(userId: string, endpoint: string) {
 }
 
 export type PushPrefs = { trades: "all" | "real" | "off"; profits: boolean; alerts: boolean; approvals: boolean; bots: boolean; auton: boolean; allsee: boolean; mimic: boolean; money: boolean; security: boolean; summary: boolean; other: boolean };
-export const DEFAULT_PREFS: PushPrefs = { trades: "real", profits: true, alerts: true, approvals: true, bots: true, auton: true, allsee: true, mimic: true, money: true, security: true, summary: true, other: true };
+// Default: only "profit made" (plus security: sign-ins and password changes). Everything else can be switched on.
+export const DEFAULT_PREFS: PushPrefs = { trades: "off", profits: true, alerts: false, approvals: false, bots: false, auton: false, allsee: false, mimic: false, money: false, security: true, summary: false, other: false };
+export const ONLY_PROFITS: Partial<PushPrefs> = { ...DEFAULT_PREFS };
 
 /** Which switch a notification kind belongs to. */
 function category(kind: string): keyof PushPrefs {
