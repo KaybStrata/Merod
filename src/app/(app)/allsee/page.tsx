@@ -814,89 +814,190 @@ function JumpInPanel({ data, owner, name, onPatch, onClose }: { data: any; owner
   const s = data.settings;
   const rm = useApi<any>(owner ? "/api/admin/real-money" : null).data;
   const live = !!rm?.flags?.some((f: any) => (f.key === "live_crypto_trading" || f.key === "live_brokerage_trading") && f.enabled);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [each, setEach] = useState(String(Number(s.trade_usd)));
   const [topEach, setTopEach] = useState(String(Number(s.top20_usd ?? 100)));
-  const [keepOn, setKeepOn] = useState(true);
+  const [maxOpen, setMaxOpen] = useState(String(Number(s.max_open ?? 10)));
+  const [budget, setBudget] = useState(String(Number(s.budget_usd ?? 1000)));
+  const [scanOn, setScanOn] = useState(!!s.active || (!s.active && !s.top20_active));
+  const [topOn, setTopOn] = useState(!!s.top20_active);
+  const [loopOn, setLoopOn] = useState(s.loop !== false);
+  const [nudge, setNudge] = useState(0);
+  const [sizes, setSizes] = useState<Record<string, string>>({});
   const open: any[] = data.open ?? [];
   const value = open.reduce((a, t) => a + Number(t.last_price) * Number(t.qty ?? 0), 0);
   const unreal = open.reduce((a, t) => a + (Number(t.last_price) - Number(t.entry_px)) * Number(t.qty ?? 0), 0);
-  const loops = open.filter((t) => t.loop).length;
+  const loopRows = open.filter((t) => t.loop);
   const top: any[] = (s.last_scan?.top ?? []).slice(0, 8);
   const held = new Set(open.map((t) => t.asset_id));
   const ready = { sw: live, twoFa: !!rm?.twoFactor, acct: (rm?.liveAccounts?.length ?? 0) > 0 };
-  const allReady = owner && ready.sw && ready.twoFa && ready.acct;
+  const missing = [!ready.sw, !ready.twoFa, !ready.acct].filter(Boolean).length;
+  const allReady = owner && missing === 0;
+  const n = (v: string, d: number) => (Number(v) > 0 ? Number(v) : d);
+  const eachN = n(each, Number(s.trade_usd)), topN = n(topEach, Number(s.top20_usd ?? 100)), maxN = Math.round(n(maxOpen, Number(s.max_open ?? 10))), budN = n(budget, Number(s.budget_usd ?? 1000));
+  const topCount = Number(s.top_coins ?? 10) + Number(s.top_stocks ?? 10);
+  const scanMax = scanOn ? Math.min(budN, maxN * eachN) : 0, topMax = topOn ? topCount * topN : 0;
+  const atOnce = scanMax + topMax;
   const go = () => {
-    if (!confirm(`Switch “${name}” to REAL money and keep it running?\n\n• New buys and loop re-buys use your live accounts: $${Number(each) || Number(s.trade_usd)} each (scan)${s.top20_active ? `, $${Number(topEach) || Number(s.top20_usd)} each (Top loop)` : ""}.\n• Paper holdings stay on paper and still sell at their targets.\n• Your limits, 2FA and profit-only rule apply; some orders may wait for your approval.`)) return;
-    const body: any = { realMoney: true };
-    if (Number(each) > 0) body.tradeUsd = Number(each);
-    if (Number(topEach) > 0) body.top20Usd = Number(topEach);
-    if (keepOn && !s.active && !s.top20_active) body.active = true;
+    if (!allReady) { setNudge((x) => x + 1); return; }
+    if (!confirm(`Switch “${name}” to REAL money and keep it running?\n\n${scanOn ? `• Scan: $${eachN} per buy, up to ${maxN} holdings, $${budN} budget\n` : "• Scan: off\n"}${topOn ? `• Top loop: $${topN} per coin/stock (${topCount} on the list)\n` : "• Top loop: off\n"}• Loop re-buys: ${loopOn ? "on" : "off"}\n• At most about $${atOnce.toFixed(0)} of real money in play at once.\n\nPaper holdings stay on paper and still sell at their targets. Your limits, 2FA and profit-only rule apply.`)) return;
+    const body: any = { realMoney: true, tradeUsd: eachN, top20Usd: topN, maxOpen: maxN, budgetUsd: budN, active: scanOn, top20Active: topOn, loop: loopOn };
+    const ls = Object.fromEntries(Object.entries(sizes).filter(([, v]) => Number(v) >= 1).map(([k, v]) => [k, Number(v)]));
+    if (Object.keys(ls).length) body.loopSizes = ls;
     onPatch(body, `Jumped in: ${name} now trades real money and keeps running`);
     onClose();
   };
   const tick = (ok: boolean, label: string, href?: string) => <li className="flex items-center gap-1.5">{ok ? "✅" : "❌"} {href && !ok ? <Link href={href} className="underline hover:text-text">{label}</Link> : label}</li>;
+  const steps = () => (
+    <div className="mt-3 flex items-center gap-1.5 text-[11.5px]">
+      {(["See it", "Amounts", "Confirm"] as const).map((l, i) => {
+        const k = (i + 1) as 1 | 2 | 3, on = step === k, done = step > k;
+        return (
+          <div key={l} className="flex flex-1 items-center gap-1.5">
+            <button onClick={() => setStep(k)} className={cx("flex items-center gap-1.5 rounded-full px-2.5 py-1 font-semibold transition-colors duration-300", on ? "bg-warn text-black" : done ? "bg-warn/20 text-warn" : "bg-panel-2 text-faint hover:text-text")}>
+              <span className={cx("grid size-4 place-items-center rounded-full text-[10px]", on ? "bg-black/20" : "bg-black/10")}>{done ? "✓" : k}</span>{l}
+            </button>
+            {k < 3 && <div className="h-px flex-1 overflow-hidden bg-line"><div className="h-full bg-warn transition-all duration-500 ease-out" style={{ width: done ? "100%" : "0%" }} /></div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+  const field = ({ label, v, set, hint, unit = "$" }: { label: string; v: string; set: (x: string) => void; hint?: string; unit?: string }) => (
+    <label className="block text-[11px] text-muted">{label}
+      <span className="mt-0.5 flex items-center gap-1">{unit === "$" && <span>$</span>}<input value={v} onChange={(e) => set(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" className="w-24 rounded-md border border-line bg-bg px-2 py-1 text-[13px] text-text focus:border-warn/60 focus:outline-none" />{unit !== "$" && <span>{unit}</span>}</span>
+      {hint && <span className="mt-0.5 block text-[10.5px] text-faint">{hint}</span>}
+    </label>
+  );
+  const toggle = ({ on, set, label }: { on: boolean; set: (b: boolean) => void; label: string }) => (
+    <button type="button" onClick={() => set(!on)} className="flex items-center gap-2 text-[12.5px] font-semibold">
+      <span className={cx("relative h-4 w-7 rounded-full transition-colors duration-200", on ? "bg-warn" : "bg-panel-2 ring-1 ring-line")}><span className={cx("absolute top-0.5 size-3 rounded-full bg-white shadow transition-all duration-200", on ? "left-3.5" : "left-0.5")} /></span>{label}
+    </button>
+  );
   return (
-    <section className="rounded-2xl border border-warn/40 bg-warn/[0.04] p-4">
+    <section className="fade-up rounded-2xl border border-warn/40 bg-warn/[0.04] p-4">
       <div className="flex items-center gap-2">
         <Rocket className="size-4 text-warn" />
         <div className="text-[14px] font-semibold">Jump in · {name}: paper → real money</div>
         <button onClick={onClose} className="ml-auto rounded-md px-1.5 text-faint hover:text-text" aria-label="Close">✕</button>
       </div>
-      <p className="mt-1 text-[12px] text-muted">Here&apos;s what {name} is doing on {s.real_money ? "REAL money" : "paper"} right now. Switch it to real money and it keeps going with the same loops, scans and sell rules.</p>
-
-      <div className="mt-3 grid gap-3 lg:grid-cols-3">
-        <div className="rounded-xl border border-line bg-panel p-3 text-[12px]">
-          <div className="mb-1 font-semibold">Loops</div>
-          <ul className="space-y-0.5 text-muted">
-            <li><span className={s.top20_active ? "text-up" : "text-faint"}>●</span> Top loop {s.top20_active ? <>on: top {Number(s.top_coins ?? 10)} coins + {Number(s.top_stocks ?? 10)} stocks · ${Number(s.top20_usd)} each · sell at +{Number(s.top20_tp_pct)}% · buys again</> : "off"}</li>
-            <li><span className={s.active ? "text-up" : "text-faint"}>●</span> Scan {s.active ? <>on: every {Number(s.every_sec) >= 60 ? `${Number(s.every_sec) / 60} min` : `${s.every_sec} sec`} · ${Number(s.trade_usd)} each · sell at +{Number(s.take_profit_pct)}%{Number(s.take_profit_usd) > 0 ? ` or $${Number(s.take_profit_usd)} profit` : ""}</> : "off (Manual scan only)"}</li>
-            <li><span className={loops ? "text-up" : "text-faint"}>●</span> {loops} holding{loops === 1 ? "" : "s"} on loop (sell → buy again){s.loop === false ? " · Loop is off" : ""}</li>
-          </ul>
-        </div>
-        <div className="rounded-xl border border-line bg-panel p-3 text-[12px]">
-          <div className="mb-1 font-semibold">Trades</div>
-          <div className="text-muted">Holding <b className="text-text">{open.length}</b> · worth ${value.toFixed(2)} · <span className={unreal >= 0 ? "text-up" : "text-down"}>{unreal >= 0 ? "+" : "−"}${Math.abs(unreal).toFixed(2)}</span> open</div>
-          {(data.frames ?? []).map((f: any) => <div key={f.label} className="text-muted">Sold {f.label === "all" ? "all time" : `last ${f.label}`}: <span className={f.profit >= 0 ? "text-up" : "text-down"}>{money(f.profit)}</span> · {f.wins}/{f.closed} won</div>)}
-        </div>
-        <div className="rounded-xl border border-line bg-panel p-3 text-[12px]">
-          <div className="mb-1 font-semibold">Scans · profitable &amp; watched</div>
-          {!top.length ? <div className="text-faint">Press Scan now to see what it finds.</div> : (
-            <ol className="space-y-0.5">{top.map((c) => (
-              <li key={c.assetId} className="flex items-center gap-1.5">
-                <span className="w-16 truncate font-semibold">{c.symbol}</span>
-                <span className={Number(c.change24h) >= 0 ? "text-up" : "text-down"}>{Number(c.change24h) >= 0 ? "+" : ""}{Number(c.change24h ?? 0).toFixed(1)}%</span>
-                <span className="text-faint">score {Number(c.score).toFixed(1)}</span>
-                <span className={cx("ml-auto rounded px-1 text-[10px]", held.has(c.assetId) ? "bg-up/15 text-up" : "bg-panel-2 text-faint")}>{held.has(c.assetId) ? "Holding" : "Watching"}</span>
-              </li>
-            ))}</ol>
-          )}
-        </div>
-      </div>
-
       {s.real_money ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-down/40 bg-down/10 p-3 text-[12.5px]">
-          <span className="font-semibold text-down">{name} is trading REAL money.</span>
+          <span className="font-semibold text-down">{name} is trading REAL money: ${Number(s.trade_usd)} per scan buy{s.top20_active ? `, $${Number(s.top20_usd)} per Top loop buy` : ""}.</span>
           <button onClick={() => { if (confirm(`Move ${name} back to paper? Real holdings stay in your live account and still sell at their targets.`)) { onPatch({ realMoney: false }, `${name} is back on paper money`); onClose(); } }} className="ml-auto rounded-lg border border-line px-3 py-1.5 font-semibold hover:bg-panel-2">Back to paper</button>
         </div>
-      ) : (
-        <div className="mt-3 grid gap-3 rounded-xl border border-line bg-panel p-3 text-[12px] lg:grid-cols-[1fr_1.2fr]">
-          <div>
+      ) : steps()}
+
+      {(s.real_money || step === 1) && (
+        <div key="s1" className="fade-up">
+          <p className="mt-3 text-[12px] text-muted">Here&apos;s what {name} is doing on {s.real_money ? "REAL money" : "paper"} right now.{!s.real_money && " Next you pick how much real money each loop uses."}</p>
+          <div className="mt-2 grid gap-3 lg:grid-cols-3">
+            <div className="rounded-xl border border-line bg-panel p-3 text-[12px]">
+              <div className="mb-1 font-semibold">Loops</div>
+              <ul className="space-y-0.5 text-muted">
+                <li><span className={s.top20_active ? "text-up" : "text-faint"}>●</span> Top loop {s.top20_active ? <>on: top {Number(s.top_coins ?? 10)} coins + {Number(s.top_stocks ?? 10)} stocks · ${Number(s.top20_usd)} each · sell at +{Number(s.top20_tp_pct)}% · buys again</> : "off"}</li>
+                <li><span className={s.active ? "text-up" : "text-faint"}>●</span> Scan {s.active ? <>on: every {Number(s.every_sec) >= 60 ? `${Number(s.every_sec) / 60} min` : `${s.every_sec} sec`} · ${Number(s.trade_usd)} each · sell at +{Number(s.take_profit_pct)}%{Number(s.take_profit_usd) > 0 ? ` or $${Number(s.take_profit_usd)} profit` : ""}</> : "off (Manual scan only)"}</li>
+                <li><span className={loopRows.length ? "text-up" : "text-faint"}>●</span> {loopRows.length} holding{loopRows.length === 1 ? "" : "s"} on loop (sell → buy again){s.loop === false ? " · Loop is off" : ""}</li>
+              </ul>
+            </div>
+            <div className="rounded-xl border border-line bg-panel p-3 text-[12px]">
+              <div className="mb-1 font-semibold">Trades</div>
+              <div className="text-muted">Holding <b className="text-text">{open.length}</b> · worth ${value.toFixed(2)} · <span className={unreal >= 0 ? "text-up" : "text-down"}>{unreal >= 0 ? "+" : "−"}${Math.abs(unreal).toFixed(2)}</span> open</div>
+              {(data.frames ?? []).map((f: any) => <div key={f.label} className="text-muted">Sold {f.label === "all" ? "all time" : `last ${f.label}`}: <span className={f.profit >= 0 ? "text-up" : "text-down"}>{money(f.profit)}</span> · {f.wins}/{f.closed} won</div>)}
+            </div>
+            <div className="rounded-xl border border-line bg-panel p-3 text-[12px]">
+              <div className="mb-1 font-semibold">Scans · profitable &amp; watched</div>
+              {!top.length ? <div className="text-faint">Press Scan now to see what it finds.</div> : (
+                <ol className="space-y-0.5">{top.map((c) => (
+                  <li key={c.assetId} className="flex items-center gap-1.5">
+                    <span className="w-16 truncate font-semibold">{c.symbol}</span>
+                    <span className={Number(c.change24h) >= 0 ? "text-up" : "text-down"}>{Number(c.change24h) >= 0 ? "+" : ""}{Number(c.change24h ?? 0).toFixed(1)}%</span>
+                    <span className="text-faint">score {Number(c.score).toFixed(1)}</span>
+                    <span className={cx("ml-auto rounded px-1 text-[10px]", held.has(c.assetId) ? "bg-up/15 text-up" : "bg-panel-2 text-faint")}>{held.has(c.assetId) ? "Holding" : "Watching"}</span>
+                  </li>
+                ))}</ol>
+              )}
+            </div>
+          </div>
+          {!s.real_money && <div className="mt-3 flex justify-end"><button onClick={() => setStep(2)} className="rounded-lg bg-warn px-4 py-2 text-[12.5px] font-semibold text-black shadow-[0_0_18px_rgba(242,184,75,0.35)] transition hover:brightness-110 active:scale-[0.98]">Next: set amounts →</button></div>}
+        </div>
+      )}
+
+      {!s.real_money && step === 2 && (
+        <div key="s2" className="fade-up mt-3 space-y-3">
+          <div className="grid gap-3 lg:grid-cols-2">
+            <div className={cx("rounded-xl border bg-panel p-3 transition-colors duration-300", scanOn ? "border-warn/40" : "border-line opacity-70")}>
+              {toggle({ on: scanOn, set: setScanOn, label: "Scan loop on real money" })}
+              <p className="mt-1 text-[11px] text-faint">Finds coins/stocks every {Number(s.every_sec) >= 60 ? `${Number(s.every_sec) / 60} min` : `${s.every_sec} sec`}, buys, sells at +{Number(s.take_profit_pct)}%.</p>
+              {scanOn && <div className="fade-up mt-2 grid grid-cols-3 gap-2">
+                {field({ label: "Per buy", v: each, set: setEach })}
+                {field({ label: "Max holdings", v: maxOpen, set: setMaxOpen, unit: "at once" })}
+                {field({ label: "Total budget", v: budget, set: setBudget })}
+              </div>}
+            </div>
+            <div className={cx("rounded-xl border bg-panel p-3 transition-colors duration-300", topOn ? "border-warn/40" : "border-line opacity-70")}>
+              {toggle({ on: topOn, set: setTopOn, label: "Top loop on real money" })}
+              <p className="mt-1 text-[11px] text-faint">Holds the top {Number(s.top_coins ?? 10)} coins + {Number(s.top_stocks ?? 10)} stocks; each sells at +{Number(s.top20_tp_pct ?? 0.02)}% and buys again.</p>
+              {topOn && <div className="fade-up mt-2">{field({ label: "Per coin/stock", v: topEach, set: setTopEach, hint: `${topCount} on the list → up to $${(topCount * topN).toFixed(0)}` })}</div>}
+            </div>
+          </div>
+          <div className="rounded-xl border border-line bg-panel p-3">
+            {toggle({ on: loopOn, set: setLoopOn, label: "Loop re-buys (sell → buy again)" })}
+            {loopRows.length > 0 && (
+              <div className="mt-2">
+                <div className="text-[11px] text-faint">Holdings on loop now: they finish on paper, then each buys again with real money at its own amount (edit any):</div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">{loopRows.slice(0, 24).map((t) => {
+                  const top20 = t.kind === "top20", def = top20 ? topN : (Number(t.size_usd) || eachN);
+                  return (
+                    <span key={t.id} className="inline-flex items-center gap-1 rounded-md bg-panel-2 px-2 py-0.5 text-[11px]"><b>{t.symbol}</b>
+                      {top20 ? <span className="text-warn">${topN.toFixed(0)} <span className="text-faint">(Top loop)</span></span> : (
+                        <span className="flex items-center text-faint">$<input value={sizes[t.id] ?? String(def)} onChange={(e) => { const v = e.target.value.replace(/[^\d.]/g, ""); setSizes((m) => ({ ...m, [t.id]: v })); }} inputMode="decimal" className="w-12 bg-transparent text-warn focus:outline-none" aria-label={`${t.symbol} re-buy amount`} /></span>
+                      )}
+                    </span>
+                  );
+                })}{loopRows.length > 24 && <span className="text-[11px] text-faint">+{loopRows.length - 24} more</span>}</div>
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-warn/30 bg-warn/[0.06] p-3 text-[12.5px]">
+            <div>Real money in play at once: <b className="text-warn tabular-nums transition-all">up to ${atOnce.toFixed(0)}</b>
+              <div className="text-[11px] text-faint">{scanOn ? `Scan $${scanMax.toFixed(0)}` : "Scan off"} · {topOn ? `Top loop $${topMax.toFixed(0)}` : "Top loop off"}</div></div>
+            <button onClick={() => setStep(1)} className="ml-auto rounded-lg border border-line px-3 py-1.5 font-semibold hover:bg-panel-2">← Back</button>
+            <button onClick={() => setStep(3)} disabled={!scanOn && !topOn} className="rounded-lg bg-warn px-4 py-2 font-semibold text-black shadow-[0_0_18px_rgba(242,184,75,0.35)] transition hover:brightness-110 active:scale-[0.98] disabled:bg-panel-2 disabled:text-faint disabled:shadow-none">Next: confirm →</button>
+          </div>
+        </div>
+      )}
+
+      {!s.real_money && step === 3 && (
+        <div key="s3" className="fade-up mt-3 grid gap-3 lg:grid-cols-[1fr_1.2fr]">
+          <div key={nudge} className={cx("rounded-xl border bg-panel p-3 text-[12px]", nudge && missing ? "fade-up border-down/60" : "border-line")}>
             <div className="mb-1 font-semibold">Real money ready?</div>
             {!owner ? <p className="text-muted">Real money is for the account owner only.</p> : (
-              <ul className="space-y-0.5 text-muted">
+              <ul className="space-y-1 text-muted">
                 {tick(ready.sw, "Real money switch on (top of this page)")}
                 {tick(ready.twoFa, "Two-factor authentication", "/settings?tab=security")}
                 {tick(ready.acct, "A connected real account", "/wallet")}
               </ul>
             )}
+            {nudge > 0 && missing > 0 && <p className="mt-2 text-[11.5px] text-down">Finish the ❌ step{missing === 1 ? "" : "s"} above first, then press the button again.</p>}
           </div>
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="text-[11px] text-muted">Each buy (scan)<span className="mt-0.5 flex items-center gap-1"><input value={each} onChange={(e) => setEach(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" className="w-20 rounded-md border border-line bg-bg px-2 py-1 text-[12.5px] text-text" /><span>$</span></span></label>
-            <label className="text-[11px] text-muted">Each buy (Top loop)<span className="mt-0.5 flex items-center gap-1"><input value={topEach} onChange={(e) => setTopEach(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" className="w-20 rounded-md border border-line bg-bg px-2 py-1 text-[12.5px] text-text" /><span>$</span></span></label>
-            {!s.active && !s.top20_active && <label className="flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={keepOn} onChange={(e) => setKeepOn(e.target.checked)} />Turn it on</label>}
-            <button onClick={go} disabled={!allReady} title={allReady ? "" : "Finish the checklist first"}
-              className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-warn/90 px-3 py-2 text-[12.5px] font-semibold text-bg hover:bg-warn disabled:opacity-50"><Rocket className="size-3.5" />Switch to real money &amp; continue</button>
-            <p className="w-full text-[10.5px] text-faint">Paper holdings stay on paper and finish their sells. From now on, new buys and loop re-buys use real money, with the same loops, scans and sell rules. Your limits, 2FA and profit-only rule apply.</p>
+          <div className="rounded-xl border border-line bg-panel p-3 text-[12px]">
+            <div className="mb-1 font-semibold">What changes</div>
+            <ul className="space-y-0.5 text-muted">
+              <li>• Scan: {scanOn ? <b className="text-text">${eachN} per buy · up to {maxN} at once · ${budN} budget</b> : "off"}</li>
+              <li>• Top loop: {topOn ? <b className="text-text">${topN} per coin/stock ({topCount})</b> : "off"}</li>
+              <li>• Loop re-buys: <b className="text-text">{loopOn ? "on" : "off"}</b></li>
+              <li>• Up to <b className="text-warn">${atOnce.toFixed(0)}</b> real money in play at once</li>
+              <li className="text-faint">Paper holdings stay on paper and finish their sells. Your limits, 2FA and profit-only rule apply.</li>
+            </ul>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button onClick={() => setStep(2)} className="rounded-lg border border-line px-3 py-2 text-[12.5px] font-semibold hover:bg-panel-2">← Back</button>
+              <button onClick={go} title={allReady ? "Switch to real money" : "Finish the checklist first"}
+                className={cx("ml-auto inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-semibold transition active:scale-[0.98]",
+                  allReady ? "bg-warn text-black shadow-[0_0_22px_rgba(242,184,75,0.45)] hover:brightness-110" : "border border-warn/60 bg-transparent text-warn hover:bg-warn/10")}>
+                <Rocket className="size-4" />{allReady ? "Switch to real money & continue" : `Finish ${missing} step${missing === 1 ? "" : "s"} first`}
+              </button>
+            </div>
           </div>
         </div>
       )}

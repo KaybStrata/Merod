@@ -74,6 +74,12 @@ export async function setAllSee(userId: string, p: Partial<{ active: boolean; bu
     });
 }
 
+/** Jump in: per-holding re-buy amount for scan holdings on loop (their next buy uses it). */
+export async function setLoopSizes(userId: string, sizes: Record<string, number>) {
+  for (const [id, usd] of Object.entries(sizes))
+    if (usd >= 1) await q(`UPDATE allsee_trades SET size_usd=$3 WHERE id=$1 AND user_id=$2 AND instance=${I()} AND status='open' AND kind <> 'top20'`, [id, userId, Math.min(1e7, usd)]);
+}
+
 async function weights(userId: string): Promise<Record<string, number>> {
   const rows = await q<any>("SELECT signal, weight FROM allsee_weights WHERE user_id=$1", [userId]).catch(() => []);
   return Object.fromEntries(rows.map((r) => [r.signal, Number(r.weight)]));

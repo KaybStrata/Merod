@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { requireUser } from "@/server/auth";
 import { ok, parse, route } from "@/server/http";
-import { allSeeView, setAllSee, runAllSee, buyNow, setTargetPrice, setTargetPct, setTradeOptions, masterSwitch, rescanOnly, withAllSee } from "@/server/allsee";
+import { allSeeView, setAllSee, runAllSee, buyNow, setTargetPrice, setTargetPct, setTradeOptions, masterSwitch, rescanOnly, withAllSee, setLoopSizes } from "@/server/allsee";
 
 /** Which AllSee tab: ?i=2 (1 when missing). */
 const instOf = (req: Request) => Number(new URL(req.url).searchParams.get("i") ?? 1) || 1;
@@ -14,8 +14,11 @@ const patchImpl = async (req: Request) => {
     maxOpen: z.number().int().min(1).max(100).optional(), takeProfitPct: z.number().min(0.01).max(1000).optional(), stopLossPct: z.number().min(0).max(100).optional(), minScore: z.number().min(0.2).max(10).optional(),
     top20Active: z.boolean().optional(), top20EveryHours: z.number().min(15 / 3600).max(168).optional(), top20Usd: z.number().min(1).max(1e7).optional(), top20TpPct: z.number().min(0.001).max(100).optional(),
     autoBuy: z.boolean().optional(), realMoney: z.boolean().optional(), loop: z.boolean().optional(), markets: z.enum(["both", "crypto", "stocks"]).optional(), everySec: z.number().int().min(15).max(86400).optional(), takeProfitUsd: z.number().min(0).max(1e9).optional(),
-    topCoins: z.number().int().min(0).max(50).optional(), topStocks: z.number().int().min(0).max(50).optional() }));
-  await setAllSee(u.id, b);
+    topCoins: z.number().int().min(0).max(50).optional(), topStocks: z.number().int().min(0).max(50).optional(),
+    loopSizes: z.record(z.string().uuid(), z.number().min(1).max(1e7)).optional() }));
+  const { loopSizes, ...rest } = b;
+  await setAllSee(u.id, rest);
+  if (loopSizes) await setLoopSizes(u.id, loopSizes);
   return ok(await allSeeView(u.id));
 };
 const postImpl = async (req: Request) => {
