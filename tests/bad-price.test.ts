@@ -229,3 +229,27 @@ test("Migration 115: the bad-price buy behind a 114 sale gets its overpaid cash 
   await q(readFileSync("migrations/115_undo_acr_bad_buys.sql", "utf8"));
   assert.equal(await cash(), again, "running it twice changes nothing");
 });
+
+test("Migration 116: the trading fee charged on a bad sale price is refunded (no fake $803k loss)", async () => {
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const cash = async () => Number((await one<any>("SELECT cash_balance FROM trading_accounts WHERE id=$1", [acct.id]))!.cash_balance);
+  const asset = (await one<any>(`INSERT INTO assets (symbol, name, asset_class, venue, identifier, last_price, price_source, tradability)
+     VALUES ('ACRZ','Test ACR 3','crypto','solana',$1,0.000001,'dexscreener','paper_tradable') RETURNING id`, [`ACRZ${randomUUID().slice(0, 8)}`]))!;
+  for (let h = 2; h < 72; h++)
+    await q(`INSERT INTO price_bars (asset_id, timeframe, ts, open, high, low, close, volume, source) VALUES ($1,'1h', date_trunc('hour', now()) - make_interval(hours => $2), 0.000001,0.000001,0.000001,0.000001,0,'dexscreener')`, [asset.id, h]);
+  const qty = 1_000_000, bad = 0.95, avg = 0.000001, fee = qty * bad * 0.01;
+  const o = (await one<any>(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl, fees_usd)
+     VALUES ($1,$2,$3,'paper',$4,'bot','sell','market',$5,true,'filled',$5,$6,$7,$8) RETURNING id`, [u, acct.id, asset.id, randomUUID(), qty, bad, (bad - avg) * qty - fee, fee]))!;
+  await q("INSERT INTO executions (order_id, provider_fill_id, quantity, price, fee_usd, executed_at) VALUES ($1,$2,$3,$4,$5, now() - interval '30 minutes')", [o.id, `f-${o.id}`, qty, bad, fee]);
+  await q("UPDATE trading_accounts SET cash_balance=cash_balance+$2 WHERE id=$1", [acct.id, qty * bad - fee]);
+  const start = await cash() - (qty * bad - fee);
+  for (const f of ["114_undo_acr_fake_sale", "115_undo_acr_bad_buys", "116_refund_fees_on_bad_price_sales"]) await q(readFileSync(`migrations/${f}.sql`, "utf8"));
+  const after = (await one<any>("SELECT realized_pnl, fees_usd FROM orders WHERE id=$1", [o.id]))!;
+  assert.ok(Math.abs(Number(after.realized_pnl)) < 1, `no fake profit or loss, got ${after.realized_pnl}`);
+  assert.ok(Number(after.fees_usd) < 0.02, `fee is on the real value now, got ${after.fees_usd}`);
+  assert.ok(Math.abs(await cash() - (start + qty * avg)) < 1, "cash = before + what the coins were really worth");
+  const again = await cash();
+  await q(readFileSync("migrations/116_refund_fees_on_bad_price_sales.sql", "utf8"));
+  assert.equal(await cash(), again);
+});
