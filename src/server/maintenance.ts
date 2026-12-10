@@ -176,6 +176,14 @@ export async function auditPaper() {
           WHERE t.user_id=$1 AND t.kind='paper' AND o.status IN ('validated','submitted','partially_filled','pending_approval','unknown') GROUP BY 1`, [u.id]);
       console.warn(`[audit] owner paper cash held by open orders: ${res.map((r) => `${r.status} ${r.n} orders $${Number(r.amt).toFixed(2)}`).join(" · ") || "none"}`);
     } catch (e: any) { console.warn(`[audit] owner skip check failed: ${String(e?.message ?? e).slice(0, 160)}`); }
+    // Biggest holdings by value (to spot a broken price or quantity at a glance).
+    try {
+      const top = await q<any>(`SELECT a.symbol, a.id, a.price_source, p.quantity, p.avg_cost, a.last_price, p.quantity*a.last_price AS value,
+          (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY close) FROM price_bars b WHERE b.asset_id=a.id AND b.ts > now() - interval '3 days') AS med
+        FROM positions p JOIN assets a ON a.id=p.asset_id JOIN trading_accounts t ON t.id=p.account_id
+        WHERE p.user_id=$1 AND t.kind='paper' AND p.quantity > 0 ORDER BY p.quantity*a.last_price DESC NULLS LAST LIMIT 5`, [u.id]);
+      console.warn(`[audit] owner top holdings: ${top.map((r) => `${r.symbol} qty=${Number(r.quantity)} px=${Number(r.last_price)} (${r.price_source}) cost=${Number(r.avg_cost)} med3d=${r.med == null ? "-" : Number(r.med)} value=$${Number(r.value).toFixed(2)} id=${String(r.id).slice(0, 8)}`).join(" | ")}`);
+    } catch (e: any) { console.warn(`[audit] owner top holdings failed: ${String(e?.message ?? e).slice(0, 160)}`); }
     // Profit you can take as cash, per source, and the profit rules that already move it.
     try {
       const { takeableProfit } = await import("./ewallets");

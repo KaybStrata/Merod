@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { usePathname } from "next/navigation";
-import { ArrowLeftRight, MessageCircle, MessagesSquare, Eye, Cpu, Bot, Repeat, Zap, Lightbulb, Gauge, LayoutGrid, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Loader2, ArrowLeftRight, MessageCircle, MessagesSquare, Eye, Cpu, Bot, Repeat, Zap, Lightbulb, Gauge, LayoutGrid, X } from "lucide-react";
 import { useApi } from "@/lib/api";
 import { cx } from "@/components/ui";
 
@@ -24,6 +24,17 @@ const STYLES: S[] = [
 export function StylesGrid({ compact, row, onPick }: { compact?: boolean; row?: boolean; onPick?: () => void }) {
   const { data } = useApi<any>("/api/styles", { refreshMs: 20_000 });
   const path = usePathname() ?? "";
+  const router = useRouter();
+  const [going, setGoing] = useState<string | null>(null);
+  // Tap → spinner right away; if the page hasn't switched within 1.5s (slow connection / busy server), load it directly.
+  const go = (e: React.MouseEvent, href: string) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    setGoing(href); onPick?.();
+    router.push(href);
+    const from = window.location.pathname;
+    setTimeout(() => { if (window.location.pathname === from) window.location.assign(href); }, 1500);
+  };
   const list = STYLES.filter((s) => !s.owner || data?.owner !== false);
   return (
     <div className={cx(row ? "-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 sm:mx-0 sm:grid sm:grid-cols-5 sm:overflow-visible sm:px-0 lg:grid-cols-10" : "grid gap-2", !row && (compact ? "grid-cols-3" : "grid-cols-3 sm:grid-cols-5"))}>
@@ -31,9 +42,9 @@ export function StylesGrid({ compact, row, onPick }: { compact?: boolean; row?: 
         const st = data && s.status ? s.status(data) : null;
         const here = path === s.href || path.startsWith(s.href + "/");
         return (
-          <Link key={s.href} href={s.href} onClick={onPick}
-            className={cx("flex min-w-0 flex-col items-center gap-1 rounded-xl border px-1.5 py-2.5 text-center hover:border-accent/50 hover:bg-accent/5", row && "w-[5.5rem] shrink-0 snap-start sm:w-auto", here ? "border-accent/60 bg-accent/10" : "border-line bg-panel")}>
-            <span className="relative"><s.icon className={cx("size-5", here ? "text-accent-2" : "text-text")} strokeWidth={1.7} />
+          <Link key={s.href} href={s.href} prefetch onClick={(e) => go(e, s.href)}
+            className={cx("flex min-w-0 touch-manipulation select-none flex-col items-center gap-1 rounded-xl border px-1.5 py-2.5 text-center hover:border-accent/50 hover:bg-accent/5 active:scale-[0.97] active:bg-accent/10", row && "w-[5.5rem] shrink-0 snap-start sm:w-auto", here ? "border-accent/60 bg-accent/10" : "border-line bg-panel")}>
+            <span className="relative">{going === s.href ? <Loader2 className="size-5 animate-spin text-accent-2" /> : <s.icon className={cx("size-5", here ? "text-accent-2" : "text-text")} strokeWidth={1.7} />}
               {st && <span className={cx("absolute -right-1.5 -top-1 size-2 rounded-full", st.on ? "bg-up" : "bg-line-2")} />}</span>
             <span className="w-full truncate text-[12px] font-semibold">{s.label}</span>
             <span className="w-full truncate text-[10px] text-faint">{st ? st.text : s.hint}</span>
