@@ -127,7 +127,18 @@ const MAJOR_QUOTES = new Set(["SOL", "WSOL", "USDC", "USDT", "ETH", "WETH", "BNB
 export function pickDexPair(pairs: any[], a: { identifier: string }) {
   const mine = (pairs ?? []).filter((p) => p.baseToken?.address?.toLowerCase() === a.identifier.toLowerCase() && Number(p.priceUsd) > 0);
   const major = mine.filter((p) => MAJOR_QUOTES.has(String(p.quoteToken?.symbol ?? "").toUpperCase()));
-  return (major.length ? major : mine).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
+  const pool = (major.length ? major : mine).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0));
+  // One broken / fake pool can't set the price (ACR showed $1.00 instead of $0.0000012 on 2026-12-10): with 3+ pools,
+  // drop pools whose price is more than 5× away from the middle price of all of them, then take the deepest one left.
+  if (mine.length >= 3) {
+    const sorted = mine.map((p) => Number(p.priceUsd)).sort((x, y) => x - y);
+    const mid = sorted[Math.floor(sorted.length / 2)];
+    const agree = pool.filter((p) => { const r = Number(p.priceUsd) / mid; return r <= 5 && r >= 0.2; });
+    if (agree.length) return agree[0];
+    const any = mine.filter((p) => { const r = Number(p.priceUsd) / mid; return r <= 5 && r >= 0.2; }).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0));
+    if (any.length) return any[0];
+  }
+  return pool[0];
 }
 const pendingJump = new Map<string, { px: number; n: number }>();
 /** True when `px` is believable next to the coin's last price (or confirmed by 3 reads in a row). */
