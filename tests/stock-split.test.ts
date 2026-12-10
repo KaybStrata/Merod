@@ -39,14 +39,25 @@ test("migration 087: a stock sold after an overnight 18× jump (reverse split / 
   assert.ok(Math.abs(cash - (Number(acct.cash_balance) - 85 + 80)) < 0.001, `cash: ${cash - Number(acct.cash_balance)}`);
 });
 
-test("stock guard: a bot can't trade a stock at a price 5×+ away from last week's (unconfirmed jump / split)", async () => {
+test("stock guard: buys at a real big move go through (only a 20×+ broken quote waits); old-price shares can't be sold at a jumped price", async () => {
   const { preview } = await import("@/server/engine/engine");
   const u = await newUser({ mode: "auto_within_limits" });
   const st = await pennyStock();
+  const ctx = () => ({ userId: u, source: "bot" as const, sourceRef: "t", idempotencyKey: `sg${Date.now()}${Math.random()}`, actor: { type: "bot" as const, id: "t" } } as any);
+  const bad = (plan: any) => plan.checks.find((x: any) => x.name === "price_sane" && !x.ok);
+  // 18.9× in a week (like ABTS / YSXT): the new price is real for a buyer.
   await q("UPDATE assets SET last_price=1.51, price_updated_at=now() WHERE id=$1", [st]);
-  const plan = await preview({ asset: { assetId: st }, side: "buy", orderType: "market", notionalUsd: 10, timeInForce: "gtc" } as any,
-    { userId: u, source: "bot" as const, sourceRef: "t", idempotencyKey: `sg${Date.now()}`, actor: { type: "bot" as const, id: "t" } } as any);
-  const c = plan.checks.find((x: any) => x.name === "price_sane" && !x.ok);
-  assert.ok(c, JSON.stringify(plan.checks.map((x: any) => [x.name, x.ok, x.message])));
-  assert.match(c!.message, /jumped/);
+  assert.equal(bad(await preview({ asset: { assetId: st }, side: "buy", orderType: "market", notionalUsd: 10, timeInForce: "gtc" } as any, ctx())), undefined);
+  // 25×: a broken quote, wait.
+  await q("UPDATE assets SET last_price=2.0, price_updated_at=now() WHERE id=$1", [st]);
+  const c = bad(await preview({ asset: { assetId: st }, side: "buy", orderType: "market", notionalUsd: 10, timeInForce: "gtc" } as any, ctx()));
+  assert.ok(c); assert.match(c!.message, /jumped/);
+  // Shares bought at the old $0.085 can't be sold at the jumped $1.51 (reverse split = fake profit)…
+  await q("UPDATE assets SET last_price=1.51, price_updated_at=now() WHERE id=$1", [st]);
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  await q("INSERT INTO positions (account_id, asset_id, user_id, quantity, avg_cost, realized_pnl) VALUES ($1,$2,$3,100,0.085,0)", [acct.id, st, u]);
+  assert.ok(bad(await preview({ asset: { assetId: st }, side: "sell", orderType: "market", percentOfPosition: 100, timeInForce: "gtc" } as any, ctx())));
+  // …but shares bought near the new level sell normally.
+  await q("UPDATE positions SET avg_cost=1.2 WHERE account_id=$1 AND asset_id=$2", [acct.id, st]);
+  assert.equal(bad(await preview({ asset: { assetId: st }, side: "sell", orderType: "market", percentOfPosition: 100, timeInForce: "gtc" } as any, ctx())), undefined);
 });

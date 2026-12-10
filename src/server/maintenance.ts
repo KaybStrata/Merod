@@ -167,6 +167,10 @@ export async function auditPaper() {
       const rj = await q<any>(`SELECT source, status, left(regexp_replace(COALESCE(status_reason,''), '[0-9.$]+', '#', 'g'), 90) AS why, count(*)::int AS n FROM orders
           WHERE user_id=$1 AND side='buy' AND status IN ('rejected','cancelled','failed','pending_approval','expired') AND created_at > now() - interval '24 hours' GROUP BY 1,2,3 ORDER BY 4 DESC LIMIT 12`, [u.id]);
       console.warn(`[audit] owner refused buys 24h: ${rj.map((r) => `${r.n}× ${r.source}/${r.status}: ${r.why}`).join(" | ") || "none"}`);
+      const pa = await q<any>(`SELECT a.symbol, a.asset_class, a.last_price, count(*)::int AS n, count(*) FILTER (WHERE o.created_at > now() - interval '1 hour')::int AS n1, max(o.status_reason) AS eg FROM orders o JOIN assets a ON a.id=o.asset_id
+          WHERE o.user_id=$1 AND o.side='buy' AND o.status='rejected' AND o.created_at > now() - interval '24 hours' AND (o.status_reason LIKE 'Price jumped%' OR o.status_reason LIKE 'Price looks wrong%')
+          GROUP BY 1,2,3 ORDER BY 4 DESC LIMIT 8`, [u.id]).catch(() => []);
+      console.warn(`[audit] owner price refusals by asset 24h: ${pa.map((r) => `${r.symbol}[${r.asset_class}] ${r.n}× (last 1h ${r.n1}) px=${Number(r.last_price).toPrecision(6)} e.g. "${String(r.eg).slice(0, 110)}"`).join(" | ") || "none"}`);
       // Which kind of account those refusals came from, with one full example each.
       const byAcct = await q<any>(`SELECT o.source, t.kind, t.provider_id, o.is_paper, count(*)::int AS n, max(o.status_reason) AS sample, max(t.cash_balance) AS cash
           FROM orders o JOIN trading_accounts t ON t.id=o.account_id

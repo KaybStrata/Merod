@@ -8,6 +8,9 @@ import { usdPx, getStrategy, type Decision, type Observation } from "./strategie
 import { heldForProfit } from "../engine/profit-guard";
 /** Last status line per bot+coin (signature without numbers), so unchanged lines aren't re-logged every tick. */
 const lastObs = new Map<string, { sig: string; at: number }>();
+/** A buy refused because the price looks wrong / jumped waits 30 min for that coin before trying again (it used to retry every tick). */
+const priceHold = new Map<string, number>();
+const PRICE_REFUSAL = /Price looks wrong|Price jumped/i;
 
 /**
  * Persistent bot runner (runs in the Railway worker, never in the browser).
@@ -168,8 +171,14 @@ async function tickBot(b: any) {
       const held = await heldForProfit(b.user_id, obs.price, obs.avgCost ?? assetState.entry ?? null, a.symbol, { source: "bot", ref: b.id });
       if (held) { put(assetState); await log(b.id, "observation", held, { coin }); continue; }
     }
+    const holdKey = `${b.id}:${assetId}`;
+    if (decision.action === "buy" && (priceHold.get(holdKey) ?? 0) > Date.now()) continue;
     // A retry after a rejected order gets a fresh idempotency key (otherwise the old rejection is replayed forever).
     const res = await executeDecision(b, a, swing ? { ...decision, tag: `${decision.tag}:${next.fails ?? 0}` } : decision);
+    if (decision.action === "buy" && !res.ok && PRICE_REFUSAL.test(String((res as any).order?.status_reason ?? ""))) {
+      priceHold.set(holdKey, Date.now() + 30 * 60_000);
+      await warnOnce(b.id, `${assetId}:px`, `${a.symbol}: ${String((res as any).order?.status_reason).slice(0, 140)}. Trying again in 30 minutes.`);
+    }
     if (swing) {
       if (res.ok && res.order) put({ ...next, pendingOrderId: res.order.id });
       else put({ ...next, phase: decision.action === "buy" ? "waiting_dip" : "holding", pendingOrderId: null, fails: (next.fails ?? 0) + 1 });
@@ -208,7 +217,7 @@ async function executeDecision(b: any, a: any, d: Exclude<Decision, { action: "n
     // Smart retry: a rejection with a fixable reason gets one retry (smaller size / wider slippage / fresh price).
     if (["rejected", "failed"].includes(order.status) && !d.tag.endsWith(":r")) {
       const why = String(order.status_reason ?? "");
-      const fix = /funds|available|cash/i.test(why) && d.action === "buy" ? { notionalUsd: Math.max(1, Number(intent.notionalUsd) / 2), note: "half the size" }
+      const fix = PRICE_REFUSAL.test(why) ? null : /funds|available|cash/i.test(why) && d.action === "buy" ? { notionalUsd: Math.max(1, Number(intent.notionalUsd) / 2), note: "half the size" }
         : /slippage/i.test(why) ? { maxSlippageBps: Math.min(5000, Number(intent.maxSlippageBps ?? 100) * 3), note: "wider slippage" }
         : /stale|price/i.test(why) ? { fresh: true, note: "a fresh price" } : null;
       if (fix) {

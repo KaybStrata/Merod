@@ -243,7 +243,15 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
     if (wk > 0) {
       const r = ref / wk;
       const settled = (w?.nd ?? 0) >= 6 && day > 0 && Math.abs(Math.log(ref / day)) < Math.log(1.5); // the new level held for a day
-      const okPx = (r < 5 && r > 0.2) || settled;
+      // The danger is selling shares bought at the OLD price at the NEW one (a reverse split = fake profit). So:
+      // • buys: a real 5–20× move or a split is the real price now, so only a 20×+ jump (a broken quote) waits;
+      // • sells of shares bought near the new level (cost within 5×) are a normal sale.
+      let okPx = (r < 5 && r > 0.2) || settled;
+      if (!okPx && intent.side === "buy") okPx = r < 20 && r > 0.05;
+      if (!okPx && intent.side === "sell") {
+        const c = Number((await one<{ avg_cost: number }>("SELECT avg_cost FROM positions WHERE account_id=$1 AND asset_id=$2", [account.id, asset.id]).catch(() => null))?.avg_cost ?? 0);
+        okPx = c > 0 && ref / c < 5 && ref / c > 0.2;
+      }
       add("price_sane", okPx, okPx ? "Price in its normal range" : `Price jumped: $${fmtPrice(ref)} is ${r > 1 ? `${r.toFixed(1)}× above` : `${(1 / r).toFixed(1)}× below`} last week's $${fmtPrice(wk)} with no trading in between (bad quote or a stock split); waiting until it's confirmed`);
     }
   }
