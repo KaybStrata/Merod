@@ -220,14 +220,15 @@ export async function preview(intent: OrderIntent, ctx: EngineContext): Promise<
       add("price_sane", okPx, okPx ? "Price in its normal range" : `Price looks wrong: $${fmtPrice(ref)} is ${r > 1 ? `${r.toFixed(0)}× above` : `${(1 / r).toFixed(0)}× below`} its 24h typical $${fmtPrice(m)}; waiting for a good price`);
     }
     // A bad price that sticks for hours poisons the 24h typical too (ACR, 2026-12-10: $0.95 vs ~$0.000001 all afternoon).
-    // So for sells also compare with the 3 days before that. Selling far above it would book profit that isn't real.
-    if (intent.side === "sell") {
+    // So also compare with the 3 days before that: selling far above it books profit that isn't real, buying far above it
+    // overpays (the bot paid $0.075 for ACR worth $0.000001).
+    {
       const old = await one<{ m: number | null; n: number }>(
         `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY close) AS m, COUNT(*)::int AS n FROM price_bars
           WHERE asset_id=$1 AND timeframe='1h' AND ts > now() - interval '4 days' AND ts < now() - interval '1 day'`, [asset.id]).catch(() => null);
       const mo = Number(old?.m ?? 0);
       if (mo > 0 && (old?.n ?? 0) >= 12 && ref / mo > 200) {
-        add("price_sane", false, `Price looks wrong: $${fmtPrice(ref)} is ${(ref / mo).toFixed(0)}× above its typical $${fmtPrice(mo)} over the days before; not selling at it`);
+        add("price_sane", false, `Price looks wrong: $${fmtPrice(ref)} is ${(ref / mo).toFixed(0)}× above its typical $${fmtPrice(mo)} over the days before; not ${intent.side === "sell" ? "selling" : "buying"} at it`);
       }
     }
   }

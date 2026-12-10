@@ -200,3 +200,32 @@ test("Migration 114: a bot sale at a bad price (ACR $0.95 vs $0.000001) loses it
   await q(readFileSync("migrations/114_undo_acr_fake_sale.sql", "utf8"));
   assert.equal(await cash(), again, "running it twice changes nothing");
 });
+
+test("Migration 115: the bad-price buy behind a 114 sale gets its overpaid cash back, capped at that sale's loss", async () => {
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const cash = async () => Number((await one<any>("SELECT cash_balance FROM trading_accounts WHERE id=$1", [acct.id]))!.cash_balance);
+  const asset = (await one<any>(`INSERT INTO assets (symbol, name, asset_class, venue, identifier, last_price, price_source, tradability)
+     VALUES ('ACRY','Test ACR 2','crypto','solana',$1,0.000001,'dexscreener','paper_tradable') RETURNING id`, [`ACRY${randomUUID().slice(0, 8)}`]))!;
+  for (let h = 2; h < 72; h++)
+    await q(`INSERT INTO price_bars (asset_id, timeframe, ts, open, high, low, close, volume, source) VALUES ($1,'1h', date_trunc('hour', now()) - make_interval(hours => $2), 0.000001,0.000001,0.000001,0.000001,0,'dexscreener')`, [asset.id, h]);
+  const qty = 1_000_000, buyPx = 0.075, bad = 0.95;
+  const b = (await one<any>(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, created_at)
+     VALUES ($1,$2,$3,'paper',$4,'bot','buy','market',$5,true,'filled',$5,$6, now() - interval '2 hours') RETURNING id`, [u, acct.id, asset.id, randomUUID(), qty, buyPx]))!;
+  await q("INSERT INTO executions (order_id, provider_fill_id, quantity, price, fee_usd, executed_at) VALUES ($1,$2,$3,$4,0, now() - interval '2 hours')", [b.id, `f-${b.id}`, qty, buyPx]);
+  await q("UPDATE trading_accounts SET cash_balance=cash_balance-$2 WHERE id=$1", [acct.id, qty * buyPx]);
+  const o = (await one<any>(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl)
+     VALUES ($1,$2,$3,'paper',$4,'bot','sell','market',$5,true,'filled',$5,$6,$7) RETURNING id`, [u, acct.id, asset.id, randomUUID(), qty, bad, (bad - buyPx) * qty]))!;
+  await q("INSERT INTO executions (order_id, provider_fill_id, quantity, price, fee_usd, executed_at) VALUES ($1,$2,$3,$4,0, now() - interval '30 minutes')", [o.id, `f-${o.id}`, qty, bad]);
+  await q("UPDATE trading_accounts SET cash_balance=cash_balance+$2 WHERE id=$1", [acct.id, qty * bad]);
+  const start = await cash() + qty * buyPx - qty * bad;   // cash before either trade
+
+  await q(readFileSync("migrations/114_undo_acr_fake_sale.sql", "utf8"));
+  assert.ok(Number((await one<any>("SELECT realized_pnl FROM orders WHERE id=$1", [o.id]))!.realized_pnl) < -70000, "after 114 the sale shows the bad buy as a loss");
+  await q(readFileSync("migrations/115_undo_acr_bad_buys.sql", "utf8"));
+  assert.ok(Math.abs(Number((await one<any>("SELECT realized_pnl FROM orders WHERE id=$1", [o.id]))!.realized_pnl)) < 1, "after 115 no fake loss either");
+  assert.ok(Math.abs(await cash() - start) < 1, "cash is back where it was before both bad trades");
+  const again = await cash();
+  await q(readFileSync("migrations/115_undo_acr_bad_buys.sql", "utf8"));
+  assert.equal(await cash(), again, "running it twice changes nothing");
+});
