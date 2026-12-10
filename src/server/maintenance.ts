@@ -208,6 +208,18 @@ export async function auditPaper() {
          FROM orders o JOIN assets a ON a.id=o.asset_id
         WHERE o.user_id=$1 AND o.is_paper AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '6 hours'
         ORDER BY abs(o.realized_pnl) DESC NULLS LAST LIMIT 12`, [u.id]).catch((e) => { console.warn(`[audit] big sales failed: ${e.message}`); return []; });
+    // Biggest losing sales of the last 3 days, with the buys behind them (finds bad-price buys).
+    const losses = await q<any>(
+      `SELECT o.id, a.symbol, o.source, o.filled_quantity AS qty, o.avg_fill_price AS px, o.realized_pnl AS pnl, o.created_at, o.updated_at,
+              (SELECT string_agg(e->>'name', ',') FROM jsonb_array_elements(o.checks) e WHERE e->>'name' LIKE '%correct%') AS fixes,
+              (SELECT count(*)::int FROM orders b WHERE b.account_id=o.account_id AND b.asset_id=o.asset_id AND b.side='buy' AND b.is_paper AND b.status IN ('filled','partially_filled') AND b.created_at < o.created_at AND b.created_at > o.created_at - interval '7 days') AS nbuys,
+              (SELECT max(b.avg_fill_price) FROM orders b WHERE b.account_id=o.account_id AND b.asset_id=o.asset_id AND b.side='buy' AND b.is_paper AND b.status IN ('filled','partially_filled') AND b.created_at < o.created_at AND b.created_at > o.created_at - interval '7 days') AS maxbuy,
+              (SELECT min(b.created_at) FROM orders b WHERE b.account_id=o.account_id AND b.asset_id=o.asset_id AND b.side='buy' AND b.is_paper AND b.status IN ('filled','partially_filled') AND b.avg_fill_price > o.avg_fill_price * 20 AND b.created_at < o.created_at) AS firstbad,
+              (SELECT p.avg_cost FROM positions p WHERE p.account_id=o.account_id AND p.asset_id=o.asset_id) AS poscost
+         FROM orders o JOIN assets a ON a.id=o.asset_id
+        WHERE o.user_id=$1 AND o.is_paper AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.updated_at > now() - interval '3 days' AND o.realized_pnl < -1000
+        ORDER BY o.realized_pnl LIMIT 6`, [u.id]).catch((e) => { console.warn(`[audit] losses failed: ${e.message}`); return []; });
+    for (const l of losses) console.warn(`[audit] big loss ${l.symbol} src=${l.source} pnl=${Number(l.pnl).toFixed(2)} qty=${Number(l.qty).toPrecision(6)} sold@${Number(l.px).toPrecision(6)} created=${new Date(l.created_at).toISOString()} fixes=${l.fixes ?? "-"} buys7d=${l.nbuys} maxbuy=${l.maxbuy != null ? Number(l.maxbuy).toPrecision(6) : "-"} firstbadbuy=${l.firstbad ? new Date(l.firstbad).toISOString() : "-"} poscost=${l.poscost != null ? Number(l.poscost).toPrecision(6) : "-"}`);
     for (const b of big) {
       const qty = Number(b.qty), px = Number(b.px), pnl = Number(b.pnl ?? 0), cost = qty > 0 ? px - pnl / qty : 0;
       console.warn(`[audit] big sale ${new Date(b.updated_at).toISOString()} ${b.symbol} [${b.asset_class}] src=${b.source} pnl=${pnl.toFixed(2)} sold@${px.toPrecision(6)} cost@${cost.toPrecision(6)} (${cost > 0 ? (((px - cost) / cost) * 100).toFixed(1) : "?"}%) proceeds=${(qty * px).toFixed(2)} typical24h=${b.med != null ? Number(b.med).toPrecision(6) : "-"} (${b.bars} bars) ratio=${b.med ? (px / Number(b.med)).toFixed(2) : "-"} checks=${(b.checks ?? []).filter((c: any) => c.ok === false || /price/.test(c.name)).map((c: any) => `${c.name}:${c.ok}`).join(",")}`);
