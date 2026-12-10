@@ -51,6 +51,8 @@ export interface EngineContext {
   ip?: string;
   /** You pressed sell on these exact holdings (e.g. AllSee "Sell everything"): treated like your own manual sell, so the profit-only rule only warns. */
   userSell?: boolean;
+  /** Which trading-wallet pick pays for paper buys: 'talk' or 'allsee:N' (prompt orders default to 'talk'). */
+  fundingScope?: string;
 }
 
 export interface Check { name: string; ok: boolean; message: string; severity?: "block" | "warn" | "approval" }

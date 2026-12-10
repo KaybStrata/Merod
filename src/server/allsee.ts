@@ -198,7 +198,7 @@ export async function buyFor(userId: string, s: any, c: { assetId: string; symbo
  */
 export async function placeAllSeeBuy(userId: string, s: any, assetId: string, usd: number, tradeId: number) {
   const { place, liveAccountFor } = await import("./engine/engine");
-  const ctx = (key: string, real: boolean) => ({ userId, source: "allsee", sourceRef: String(tradeId), idempotencyKey: key, actor: { type: "system", id: "allsee" }, userConfirmed: !real } as any);
+  const ctx = (key: string, real: boolean) => ({ userId, source: "allsee", sourceRef: String(tradeId), idempotencyKey: key, actor: { type: "system", id: "allsee" }, userConfirmed: !real, fundingScope: `allsee:${I()}` } as any);
   const intent = (accountId: string) => ({ asset: { assetId }, side: "buy", orderType: "market", notionalUsd: +usd.toFixed(2), timeInForce: "gtc", accountId } as any);
   const filled = async (order: any, note: string | null) => {
     await q("UPDATE allsee_trades SET buy_order_id=$2, entry_px=$3, qty=$4, note=$5 WHERE id=$1", [tradeId, order.id, Number(order.avg_fill_price), Number(order.filled_quantity), note]);

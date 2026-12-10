@@ -9,6 +9,7 @@ import { ago } from "@/lib/format";
 import { ScopePnlCard } from "@/components/ScopePnl";
 import { SkillsMenu } from "@/components/shell/SkillsMenu";
 import { TakeProfit } from "@/components/TakeProfit";
+import { TradingWallets } from "@/components/TradingWallets";
 import Link from "next/link";
 
 /** The AllSee (tab) this page is showing; every request carries it (?i=2). */
@@ -151,6 +152,7 @@ export default function AllSeePage() {
         ))}
       </div>
       <AllSeeActivity data={data} />
+      <TradingWallets key={`tw-${inst}`} scope={`allsee:${inst}`} title={`Which wallet pays for ${list.find((t) => t.instance === inst)?.name ?? "AllSee"}'s buys`} />
       <AllSeeTakeProfit />
       <AllSeeBox onView={(v) => setData(v)} />
       </>}
@@ -232,7 +234,7 @@ export default function AllSeePage() {
           </div>
       </>}
 
-      {tab === "wallets" && <AllSeeTakeProfit />}
+      {tab === "wallets" && <><TradingWallets key={`tw2-${inst}`} scope={`allsee:${inst}`} /><AllSeeTakeProfit /></>}
 
       <MasterSwitches s={s} open={data.open} onDone={(v) => setData(v)} />
     </div>

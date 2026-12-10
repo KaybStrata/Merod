@@ -489,18 +489,54 @@ export async function place(intent: OrderIntent, ctx: EngineContext) {
     data: { source: ctx.source, asset: plan.asset.symbol, venue: plan.asset.venue, side: intent.side, qty: plan.quantity, notional: plan.notionalUsd, provider: plan.providerId, paper: plan.isPaper, reason: plan.decisionReason }, ip: ctx.ip });
   await publish(`user:${ctx.userId}`, "order", { id: order.id, status });
   if (status === "pending_approval") await notify(ctx.userId, "approval", `Approval needed: ${intent.side} ${plan.asset.symbol}`, plan.decisionReason, `/portfolio?order=${order.id}`);
+  // Trading wallets: Talk / AllSee buys paid from the e-wallet picked for that market, not main cash (paper only).
+  const scope = ctx.fundingScope ?? (ctx.source === "prompt" ? "talk" : null);
+  let walletId: string | null = null;
+  if (scope && intent.side === "buy" && plan.isPaper && (status === "validated" || status === "pending_approval")) {
+    const { getChoice, marketOf } = await import("../funding");
+    const ch = await getChoice(ctx.userId, scope, marketOf(plan.asset.asset_class));
+    if (ch) { walletId = ch.walletId; await q("UPDATE orders SET funding_wallet_id=$2 WHERE id=$1", [order.id, walletId]); }
+  }
   if (status === "validated") {
     if (intent.side === "buy") {
+      if (walletId) {
+        const r = await fundOrder(order, buyNeed(plan));
+        if (!r.ok) return { order: r.order, plan, replayed: false };
+      }
       const res = await reserveFor(order, buyNeed(plan));
       if (!res.ok) {
         await audit({ actorType: "system", userId: ctx.userId, action: "order.rejected", target: order.id, data: { code: "INSUFFICIENT_BUYING_POWER", reason: res.reason } });
         await publish(`user:${ctx.userId}`, "order", { id: order.id, status: "rejected" });
-        return { order: await one<any>("SELECT * FROM orders WHERE id=$1", [order.id]), plan, replayed: false };
+        const o2 = await one<any>("SELECT * FROM orders WHERE id=$1", [order.id]);
+        if (walletId) await settleFunded(o2, buyNeed(plan));
+        return { order: o2, plan, replayed: false };
       }
     }
-    return { order: await route(order.id), plan, replayed: false };
+    const done = await route(order.id);
+    if (walletId) await settleFunded(done, buyNeed(plan));
+    return { order: done, plan, replayed: false };
   }
   return { order, plan, replayed: false };
+}
+
+/** Move a buy's money from its e-wallet into trading cash first; a short wallet rejects the buy (main cash isn't used). */
+async function fundOrder(order: any, need: number): Promise<{ ok: true } | { ok: false; order: any }> {
+  try {
+    const { fundBuy } = await import("../funding");
+    await fundBuy(order.user_id, order.funding_wallet_id ?? (await one<any>("SELECT funding_wallet_id FROM orders WHERE id=$1", [order.id]))!.funding_wallet_id, order.account_id, need, order.id);
+    return { ok: true };
+  } catch (e: any) {
+    const why = String(e?.message ?? e);
+    await q("UPDATE orders SET status='rejected', status_reason=$2, funding_wallet_id=NULL, updated_at=now() WHERE id=$1", [order.id, why]);
+    await publish(`user:${order.user_id}`, "order", { id: order.id, status: "rejected" });
+    return { ok: false, order: await one<any>("SELECT * FROM orders WHERE id=$1", [order.id]) };
+  }
+}
+async function settleFunded(order: any, need: number) {
+  const w = (await one<any>("SELECT funding_wallet_id FROM orders WHERE id=$1", [order.id]))?.funding_wallet_id;
+  if (!w) return;
+  const { settleBuy } = await import("../funding");
+  await settleBuy(order.user_id, w, need, await one<any>("SELECT * FROM orders WHERE id=$1", [order.id])).catch((e) => console.warn(`[funding] settle failed: ${e.message}`));
 }
 
 /** User approves a pending order: re-run the full pipeline with fresh price before routing. */
@@ -524,10 +560,16 @@ export async function approve(orderId: string, userId: string, ip?: string) {
      JSON.stringify({ mode: "user_confirmed", by: { type: "user", id: userId }, at: new Date().toISOString() })]);
   await audit({ actorType: "user", actorId: userId, userId, action: "order.approved", target: orderId, ip });
   if (o.side === "buy") {
+    if (o.funding_wallet_id && o.is_paper) {
+      const f = await fundOrder({ ...o, status: "validated" }, buyNeed(plan));
+      if (!f.ok) throw new HttpError(422, f.order.status_reason);
+    }
     const res = await reserveFor({ ...o, status: "validated" }, buyNeed(plan));
-    if (!res.ok) throw new HttpError(422, res.reason);
+    if (!res.ok) { if (o.funding_wallet_id) await settleFunded({ ...o, status: "rejected" }, buyNeed(plan)); throw new HttpError(422, res.reason); }
   }
-  return route(orderId);
+  const done = await route(orderId);
+  if (o.side === "buy" && o.funding_wallet_id && o.is_paper) await settleFunded(done, buyNeed(plan));
+  return done;
 }
 
 function orderToIntent(o: any): OrderIntent {
@@ -655,6 +697,8 @@ export async function applyFill(orderId: string, f: { quantity: number; price: n
     await audit({ actorType: "system", userId: o.user_id, action: "order.fill", target: orderId, data: { qty: f.quantity, price: f.price, fee: f.feeUsd, simulated: o.is_paper } }, c);
   });
   const o = await one<any>("SELECT o.*, a.symbol FROM orders o JOIN assets a ON a.id=o.asset_id WHERE o.id=$1", [orderId]);
+  // Coins an e-wallet paid for: their sale goes back to that e-wallet.
+  if (o?.side === "sell" && o.is_paper && o.status === "filled") { const { returnSaleToWallets } = await import("../funding"); await returnSaleToWallets(o).catch((e) => console.warn(`[funding] return failed: ${e.message}`)); }
   // Skills that resize a bot's / AI's next buy after a win or loss (e.g. "increase the next investment by 0.15% after a profit").
   if (o?.side === "sell" && (o.source === "bot" || o.source === "agent") && o.status === "filled" && Number(o.realized_pnl))
     await (await import("../skills")).applySizingSkills(o.user_id, o.source, o.source_ref, Number(o.realized_pnl), o.symbol).catch(() => null);

@@ -39,6 +39,7 @@ export type PlanCard =
   | { type: "research"; text: string }
   | { type: "jump_in"; plan: any; sessionId?: string }
   | { type: "clarify"; question: string; suggestions: string[] }
+  | { type: "wallet_pick"; scope: string; markets: ("crypto" | "stock")[]; wallets: { id: string; name: string; balance: number }[]; retry?: string }
   | { type: "app_action"; title: string; steps: ActionStep[]; link?: { href: string; label: string } }
   | { type: "mimic"; handle: string; displayName: string; roi: number; pnl: number; invested: number; trades: number; scope: MimicScope; windowLabel: string;
       settings: { percent: number; maxDailyUsd: number }; alternatives: { handle: string; roi: number; trades: number }[] };
@@ -171,6 +172,17 @@ export function fixTypos(t: string) {
     .replace(/\b(profitible|profitabel|proffitable)\b/gi, "profitable").replace(/\b(stoploss)\b/gi, "stop loss").replace(/\b(takeprofit)\b/gi, "take profit");
 }
 
+/** AllSee buys crypto and stocks: if this AllSee has no wallet picked for one of them yet, ask (buttons in the reply). */
+async function allSeeWalletAsk(userId: string, n: number): Promise<{ question: string; card: PlanCard } | null> {
+  const { choices, walletOptions } = await import("../funding");
+  const ch = await choices(userId, `allsee:${n}`).catch(() => null);
+  if (!ch) return null;
+  const missing = (["crypto", "stock"] as const).filter((m) => ch[m] === undefined);
+  if (!missing.length) return null;
+  return { question: `Which wallet should ${n > 1 ? `AllSee ${n}` : "AllSee"} use for ${missing.map((m) => (m === "crypto" ? "crypto" : "stocks")).join(" and ")}? Pick an e-wallet (or make a new one) so it doesn't take from your main cash.`,
+    card: { type: "wallet_pick", scope: `allsee:${n}`, markets: [...missing], wallets: await walletOptions(userId) } };
+}
+
 export async function handlePrompt(userId: string, input: PromptInput) {
   let text = fixTypos(input.text.trim().slice(0, 2000));
   if (input.attachmentIds?.length && input.attached === undefined) {
@@ -210,12 +222,25 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       { type: "app_action", title: "Review setting", steps: [{ op: "settings", section: "risk", values: { review_first: on }, label: `Review before anything runs: ${on ? "ON" : "OFF"}` }] } as any, "needs_approval", null);
   }
   const reviewFirst = !!(await one<any>("SELECT review_first FROM risk_settings WHERE user_id=$1", [userId]).catch(() => null))?.review_first;
+  // "Which wallet pays for crypto?", "use Savings for stock buys", "change wallet": the picker (you click; the AI doesn't switch it).
+  if (!input.part && /\b(which|what|change|switch|pick|choose|use|pay(?:s|ing)? (?:with|from)|fund(?:ed|s)? (?:with|from)|set)\b[^.?!]*\b(e-?wallets?|wallets?)\b/i.test(text)
+      && /\b(buy|buys|buying|pays?|pay for|fund|crypto|coins?|stocks?|shares?|trades?|trading wallet)\b/i.test(text) && !/\b(profits?|%|percent|move|transfer|create|make|new)\b/i.test(text)) {
+    const { walletOptions } = await import("../funding");
+    const scope = input.context === "allsee" || /^allsee/i.test(text) ? `allsee:${Number(text.match(/^allsee#(\d+)/i)?.[1] ?? input.allseeInstance ?? 1)}` : "talk";
+    const wantsC = /\b(crypto|coins?)\b/i.test(text), wantsS = /\b(stocks?|shares?)\b/i.test(text);
+    const markets: ("crypto" | "stock")[] = wantsC && !wantsS ? ["crypto"] : wantsS && !wantsC ? ["stock"] : ["crypto", "stock"];
+    return early(`Pick which wallet pays for ${markets.map((m) => (m === "crypto" ? "crypto" : "stock")).join(" and ")} buys ${scope === "talk" ? "from Talk / Merod AI" : "in this AllSee"}. Main cash is only used if you pick it.`,
+      { type: "wallet_pick", scope, markets, wallets: await walletOptions(userId) } as any, "clarify", null);
+  }
   // Typed in Merod AI on the AllSee page: AllSee's own commands first ("$100 each", "sell at 3%", "buy SOL", …).
   if (input.context === "allsee" && !input.part && !/^allsee(?:#\d+)?[:,]/i.test(text)) {
     const { allSeeCommand } = await import("../allsee-command");
     const { withAllSee } = await import("../allsee");
     const a = await withAllSee(input.allseeInstance, () => allSeeCommand(userId, text)).catch(() => null);
-    if (a && !/^I can change anything AllSee does/.test(a)) return early(`AllSee: ${a}`, { type: "executed", detail: "AllSee" } as any, "info", null);
+    if (a && !/^I can change anything AllSee does/.test(a)) {
+      const ask = await allSeeWalletAsk(userId, Number(input.allseeInstance ?? 1));
+      return early(`AllSee: ${a}${ask ? `\n\n${ask.question}` : ""}`, ask ? ask.card : { type: "executed", detail: "AllSee" } as any, "info", null);
+    }
   }
   // "allsee: …" (AllSee's prompt box, and its schedules) → AllSee's own commands.
   if (/^allsee(?:#\d+)?[:,]\s*\S/i.test(text)) {
@@ -223,7 +248,9 @@ export async function handlePrompt(userId: string, input: PromptInput) {
     const { withAllSee } = await import("../allsee");
     // "allsee#2: …" runs in AllSee 2 (schedules made in that tab); plain "allsee:" in the tab you're on.
     const n = Number(text.match(/^allsee#(\d+)/i)?.[1] ?? input.allseeInstance ?? 1);
-    return early(await withAllSee(n, () => allSeeCommand(userId, text)).catch((e: any) => `AllSee: ${e.message}`), null, "info", null);
+    const ans = await withAllSee(n, () => allSeeCommand(userId, text)).catch((e: any) => `AllSee: ${e.message}`);
+    const ask = await allSeeWalletAsk(userId, n);
+    return early(ask ? `${ans}\n\n${ask.question}` : ans, ask?.card ?? null, "info", null);
   }
   // "What coins/stocks were my profits for the past hour?" → profit per coin/stock for that window (sold only).
   if (!input.part) {
@@ -644,6 +671,16 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       }
       const r = await legAsset(leg, input.screenAssetId);
       if (!r.asset) return reply(r.error!, { type: "clarify", question: r.error!, suggestions: [] }, "clarify");
+      // Trading wallets: the first paper buy of a market from here asks which e-wallet pays (so it doesn't take main cash).
+      if (leg.side === "buy" && input.book !== "live") {
+        const { getChoice, marketOf, walletOptions, MARKET_LABEL } = await import("../funding");
+        const mk = marketOf(r.asset.asset_class);
+        if ((await getChoice(userId, "talk", mk)) === undefined) {
+          const wallets = await walletOptions(userId);
+          return reply(`Which wallet should pay for ${MARKET_LABEL[mk]} buys from here? Pick one of your e-wallets (or make a new one) so it doesn't take from your main cash. You can change it any time. Then I'll ${leg.side} ${r.asset.symbol}.`,
+            { type: "wallet_pick", scope: "talk", markets: [mk], wallets, retry: text }, "clarify");
+        }
+      }
       const intent = legToIntent(leg, r.asset.id, r.asset.last_price);
       // Real money chosen in the composer: route to your real account for this asset (the engine still requires the Real money switch + 2FA).
       if (input.book === "live") {

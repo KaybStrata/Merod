@@ -14,6 +14,8 @@ export async function newUser(opts: { mode?: "manual" | "auto_within_limits" | "
   const tag = randomUUID().slice(0, 8);
   const id = await createUser(`t_${tag}@test.local`, "correct-horse-battery", `t_${tag}`, `Test ${tag}`);
   if (opts.mode) await q("UPDATE trading_permissions SET mode=$2 WHERE user_id=$1", [id, opts.mode]);
+  // Trading wallets: tests start with "main cash" picked (tests/trading-wallets.test.ts clears it to check the question).
+  await q(`INSERT INTO trading_wallet_choice (user_id, scope, market, wallet_id) SELECT $1, s, m, NULL FROM unnest(ARRAY['talk','allsee:1']) s, unnest(ARRAY['crypto','stock']) m ON CONFLICT DO NOTHING`, [id]).catch(() => {});
   return id;
 }
 

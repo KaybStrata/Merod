@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { Badge, Button, PaperBadge, SourceBadge, cx, useToast } from "@/components/ui";
 import { price, usd, qty } from "@/lib/format";
 import { BacktestPreview } from "@/components/BacktestPreview";
+import { WalletPickCard } from "@/components/TradingWallets";
 
 const CandleChart = dynamic(() => import("@/components/terminal/charts").then((m) => m.CandleChart), { ssr: false, loading: () => <div className="h-[190px] animate-pulse rounded-lg bg-panel-2" /> });
 
@@ -112,6 +113,8 @@ export function PlanCard({ message, onDone, onChip }: { message: any; onDone?: (
       </div>
     );
   }
+
+  if (card.type === "wallet_pick") return <WalletPickCard card={card} onRetry={onChip} />;
 
   if (card.type === "clarify")
     return card.suggestions?.length ? <ClarifyChips suggestions={card.suggestions} onChip={onChip} /> : null;

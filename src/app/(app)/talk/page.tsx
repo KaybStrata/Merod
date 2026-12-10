@@ -9,6 +9,9 @@ import { Digest, type DigestT } from "@/components/talk/Digest";
 import { TalkThread } from "@/components/talk/TalkThread";
 import { TalkComposer } from "@/components/talk/TalkComposer";
 import { knownWidgets } from "@/components/talk/widgets/Widgets";
+import { TradingWallets } from "@/components/TradingWallets";
+import { Wallet } from "lucide-react";
+import { cx } from "@/components/ui";
 
 export default function TalkPage() {
   return <Suspense fallback={null}><Talk /></Suspense>;
@@ -25,6 +28,7 @@ function Talk() {
   const [title, setTitle] = useState<string | null>(null);
   const [messages, setMessages] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+  const [showWallets, setShowWallets] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [digest, setDigest] = useState<DigestT | null>(null);
   // Paper or real money for trades and bots from Talk prompts (remembered in this browser).
@@ -209,6 +213,7 @@ function Talk() {
           {!convId && !wantDigest && !messages.length && (
             <div className="pt-16 text-center"><h2 className="text-[24px] font-semibold">What should Merod <span className="serif-accent text-accent-2">do</span>?</h2><p className="mt-1 text-sm text-muted">Ask, approve and monitor, all in one conversation.</p></div>
           )}
+          {!convId && !messages.length && <TradingWallets scope="talk" title="Which wallet pays for buys from Talk" />}
           <TalkThread messages={messages} onSend={send} onDone={() => convId && loadConversation(convId)} allowed={allowed} />
           {busy && <div className="flex items-center gap-2 pl-12 text-[13px] text-muted"><span className="size-1.5 animate-pulse rounded-full bg-accent-2" /> Merod is thinking…</div>}
           <AiNote note={note} className="pl-12 text-[11.5px] text-faint" />
@@ -224,6 +229,13 @@ function Talk() {
       )}
       <div className="shrink-0 px-4 pb-4 pt-2 sm:px-6">
         <div className="mx-auto w-full max-w-[860px]">
+          <div className="mb-1.5 flex justify-end">
+            <button onClick={() => setShowWallets((v) => !v)} aria-expanded={showWallets} title="Which e-wallet pays for crypto and stock buys from Talk (not your main cash)"
+              className={cx("inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11.5px] font-semibold transition-colors", showWallets ? "border-sky-400/60 bg-sky-400/10 text-sky-300" : "border-line text-muted hover:text-text")}>
+              <Wallet className="size-3.5" />Wallets{showWallets ? " ▴" : " ▾"}
+            </button>
+          </div>
+          {showWallets && <TradingWallets scope="talk" title="Which wallet pays for buys from Talk" className="fade-up mb-2" compact />}
           <TalkComposer onSend={send} busy={busy} suggestions={suggestions} voice={!!talk?.talkPrefs.voice} book={book} onBook={setBook} ai={ai} onAi={setAi} narrate={narrate} onNarrate={setNarrate} narrScope={narrScope} onNarrScope={setNarrScope}
             placeholder={messages.length ? "Reply, or ask Merod anything…" : "Ask Merod anything, or just talk…"} />
           <p className="mt-1.5 text-center text-[10.5px] text-faint">Every plan runs through the same preview, risk checks, approval and audit log as Classic mode.</p>

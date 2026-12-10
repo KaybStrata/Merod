@@ -1,0 +1,73 @@
+import "./helpers";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { newUser, freshPrices, assetId } from "./helpers";
+import { one, q } from "@/server/db";
+import { handlePrompt } from "@/server/ai/interpret";
+import { setChoice, getChoice } from "@/server/funding";
+import { place } from "@/server/engine/engine";
+
+const cashOf = async (u: string) => Number((await one<any>("SELECT cash_balance FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!.cash_balance);
+const walletBal = async (id: string) => Number((await one<any>("SELECT balance FROM e_wallets WHERE id=$1", [id]))!.balance);
+const ctx = (u: string, scope = "talk") => ({ userId: u, source: "prompt" as const, idempotencyKey: `tw:${randomUUID()}`, actor: { type: "user" as const, id: u }, userConfirmed: true, fundingScope: scope });
+
+test("Talk asks which wallet pays for a market before the first buy; the answer is saved by you, not by the AI", async () => {
+  const me = await newUser(); await freshPrices();
+  await q("DELETE FROM trading_wallet_choice WHERE user_id=$1", [me]);
+  await q("UPDATE user_profiles SET ai_provider='merod' WHERE user_id=$1", [me]);
+  await q("UPDATE trading_permissions SET allow_ai_prompts=true, mode='manual' WHERE user_id=$1", [me]);
+  const r: any = await handlePrompt(me, { text: "Buy $100 worth of Solana" });
+  assert.equal(r.message.plan.type, "wallet_pick", r.message.content);
+  assert.deepEqual(r.message.plan.markets, ["crypto"]);
+  assert.equal(r.message.plan.retry, "Buy $100 worth of Solana");
+  assert.equal(await getChoice(me, "talk", "crypto"), undefined, "asking doesn't pick anything");
+  // Typing "use a wallet for stocks" also just shows the picker.
+  const r2: any = await handlePrompt(me, { text: "which wallet pays for my stock buys?" });
+  assert.equal(r2.message.plan.type, "wallet_pick"); assert.deepEqual(r2.message.plan.markets, ["stock"]);
+  // AllSee asks for both markets it hasn't got.
+  const r3: any = await handlePrompt(me, { text: "allsee: status", allseeInstance: 2 } as any);
+  assert.equal(r3.message.plan?.type, "wallet_pick"); assert.equal(r3.message.plan.scope, "allsee:2");
+  // Once picked, the trade goes ahead.
+  await setChoice(me, "talk", "crypto", null);
+  const r4: any = await handlePrompt(me, { text: "Buy $100 worth of Solana" });
+  assert.equal(r4.message.plan.type, "order");
+  // The prompt pipeline never writes the pick itself.
+  for (const f of ["src/server/ai/interpret.ts", "src/server/allsee-command.ts", "src/server/ewallet-prompt.ts"])
+    assert.ok(!/setChoice|INSERT INTO trading_wallet_choice|UPDATE trading_wallet_choice/.test(readFileSync(f, "utf8")), `${f} must not write the wallet pick`);
+});
+
+test("a buy paid by an e-wallet leaves main cash alone, and its sale goes back to the e-wallet", async () => {
+  const me = await newUser(); await freshPrices();
+  const sol = await assetId("SOL");
+  const w = (await one<any>("INSERT INTO e_wallets (user_id, name, balance) VALUES ($1,'Crypto pot',500) RETURNING id", [me]))!;
+  await setChoice(me, "talk", "crypto", w.id);
+  const cash0 = await cashOf(me);
+  const { order } = await place({ asset: { assetId: sol }, side: "buy", orderType: "market", notionalUsd: 200, timeInForce: "gtc" } as any, ctx(me));
+  assert.equal(order.status, "filled", order.status_reason);
+  assert.ok(Math.abs(await cashOf(me) - cash0) < 0.01, `main cash unchanged (was ${cash0}, now ${await cashOf(me)})`);
+  const cost = Number(order.filled_quantity) * Number(order.avg_fill_price) + Number(order.fees_usd) + Number(order.platform_fee_usd ?? 0);
+  assert.ok(Math.abs(await walletBal(w.id) - (500 - cost)) < 0.02, `wallet paid ${cost}: ${await walletBal(w.id)}`);
+  const lot = await one<any>("SELECT * FROM wallet_lots WHERE wallet_id=$1", [w.id]);
+  assert.ok(lot && Math.abs(Number(lot.qty) - Number(order.filled_quantity)) < 1e-9);
+  // Sell it all: the money goes back to the wallet, main cash still unchanged.
+  const s = await place({ asset: { assetId: sol }, side: "sell", orderType: "market", percentOfPosition: 100, timeInForce: "gtc" } as any, { ...ctx(me), userSell: true });
+  assert.equal(s.order.status, "filled", s.order.status_reason);
+  const net = Number(s.order.filled_quantity) * Number(s.order.avg_fill_price) - Number(s.order.fees_usd) - Number(s.order.platform_fee_usd ?? 0);
+  assert.ok(Math.abs(await cashOf(me) - cash0) < 0.02, "main cash still unchanged after the sale");
+  assert.ok(Math.abs(await walletBal(w.id) - (500 - cost + net)) < 0.02, "sale money is back in the wallet");
+  assert.equal(Number((await one<any>("SELECT qty FROM wallet_lots WHERE id=$1", [lot.id]))!.qty), 0);
+});
+
+test("a wallet that's short refuses the buy instead of using main cash", async () => {
+  const me = await newUser(); await freshPrices();
+  const sol = await assetId("SOL");
+  const w = (await one<any>("INSERT INTO e_wallets (user_id, name, balance) VALUES ($1,'Tiny',5) RETURNING id", [me]))!;
+  await setChoice(me, "allsee:1", "crypto", w.id);
+  const cash0 = await cashOf(me);
+  const { order } = await place({ asset: { assetId: sol }, side: "buy", orderType: "market", notionalUsd: 200, timeInForce: "gtc" } as any, ctx(me, "allsee:1"));
+  assert.equal(order.status, "rejected");
+  assert.match(order.status_reason, /Tiny only has \$5\.00/);
+  assert.equal(await cashOf(me), cash0); assert.equal(await walletBal(w.id), 5);
+});

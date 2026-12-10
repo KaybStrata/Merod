@@ -64,7 +64,7 @@ async function available(c: any, accountId: string) {
 }
 
 /** Move money: trading cash ⇄ e-wallet, or e-wallet → e-wallet. Paper money only (real money never leaves your broker). */
-export async function moveMoney(userId: string, o: { from: { wallet?: string; trading?: boolean }; to: { wallet?: string; trading?: boolean }; amount: number; accountId?: string | null; take?: { source: string; note: string } }) {
+export async function moveMoney(userId: string, o: { from: { wallet?: string; trading?: boolean }; to: { wallet?: string; trading?: boolean }; amount: number; accountId?: string | null; take?: { source: string; note: string }; ref?: { orderId?: string | null; note?: string } }) {
   const amt = r2(o.amount);
   if (!(amt > 0)) throw new HttpError(400, "Amount must be more than $0");
   return tx(async (c) => {
@@ -81,12 +81,12 @@ export async function moveMoney(userId: string, o: { from: { wallet?: string; tr
     }
     if (wFrom) {
       await c.query("UPDATE e_wallets SET balance=balance-$2 WHERE id=$1", [wFrom.id, amt]);
-      await c.query("INSERT INTO e_wallet_entries (user_id, wallet_id, kind, amount, note) VALUES ($1,$2,$3,$4,$5)", [userId, wFrom.id, o.to.trading ? "to_trading" : "transfer_out", -amt, o.to.trading ? "Moved to trading cash" : `Moved to ${wTo?.name}`]);
+      await c.query("INSERT INTO e_wallet_entries (user_id, wallet_id, kind, amount, note, order_id) VALUES ($1,$2,$3,$4,$5,$6)", [userId, wFrom.id, o.to.trading ? "to_trading" : "transfer_out", -amt, o.ref?.note ?? (o.to.trading ? "Moved to trading cash" : `Moved to ${wTo?.name}`), o.ref?.orderId ?? null]);
     }
     if (wTo) {
       await c.query("UPDATE e_wallets SET balance=balance+$2 WHERE id=$1", [wTo.id, amt]);
-      await c.query("INSERT INTO e_wallet_entries (user_id, wallet_id, kind, amount, note, source) VALUES ($1,$2,$3,$4,$5,$6)",
-        [userId, wTo.id, o.take && o.from.trading ? "take_profit" : o.from.trading ? "from_trading" : "transfer_in", amt, o.take && o.from.trading ? o.take.note : o.from.trading ? "Moved from trading cash" : `From ${wFrom?.name}`, o.take && o.from.trading ? o.take.source : null]);
+      await c.query("INSERT INTO e_wallet_entries (user_id, wallet_id, kind, amount, note, source, order_id) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        [userId, wTo.id, o.take && o.from.trading ? "take_profit" : o.from.trading ? "from_trading" : "transfer_in", amt, o.ref?.note ?? (o.take && o.from.trading ? o.take.note : o.from.trading ? "Moved from trading cash" : `From ${wFrom?.name}`), o.take && o.from.trading ? o.take.source : null, o.ref?.orderId ?? null]);
     }
     if (o.from.trading || o.to.trading) {
       const delta = o.to.trading ? amt : -amt;
