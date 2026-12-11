@@ -85,6 +85,13 @@ async function warnOnce(botId: string, assetId: string, message: string) {
 const fmtAge = (s: number) => s < 3600 ? `${Math.round(s / 60)} min` : s < 172_800 ? `${Math.round(s / 3600)} hours` : `${Math.round(s / 86_400)} days`;
 
 async function tickBot(b: any) {
+  // Revamped from the Bots page / Talk: forget this bot's 30-minute price pauses so it re-checks everything now.
+  if (b.state?._revampAt) {
+    for (const k of [...priceHold.keys()]) if (k.startsWith(`${b.id}:`)) priceHold.delete(k);
+    const { _revampAt, ...rest } = b.state; void _revampAt;
+    b.state = rest;
+    await q("UPDATE trading_bots SET state = state - '_revampAt' WHERE id=$1", [b.id]);
+  }
   // daily counters reset
   if (new Date(b.day_anchor).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10)) {
     await q("UPDATE trading_bots SET spent_today_usd=0, trades_today=0, day_anchor=CURRENT_DATE WHERE id=$1", [b.id]);
@@ -330,6 +337,37 @@ async function monitorVolume(b: any) {
 }
 
 /* ───────── Control ───────── */
+/**
+ * Revamp bots: re-run every running bot now with its current settings, and un-stick it.
+ *  • retry counters, old "waiting" notes and 30-minute price pauses are cleared;
+ *  • a loop that finished its cycles starts again if its new settings allow more (repeat on, max cycles raised or blank);
+ *  • bots stopped on an error are started again (they stop again if the error is still there);
+ *  • holdings keep their buy price and now sell at the new targets. Nothing is sold just because of the revamp.
+ */
+export async function revampBots(userId: string, botIds?: string[]) {
+  const bots = await q<any>(`SELECT * FROM trading_bots WHERE user_id=$1 AND status IN ('running','error') ${botIds?.length ? "AND id = ANY($2::uuid[])" : ""}`, botIds?.length ? [userId, botIds] : [userId]);
+  let restarted = 0, reopened = 0;
+  const fresh = (st: any, p: any) => {
+    if (!st || typeof st !== "object") return st;
+    const n: any = { ...st }; delete n.fails; delete n.waitNote;
+    const more = p?.repeat !== false && (p?.max_cycles == null || p?.max_cycles === "" || Number(n.cycles ?? 0) < Number(p.max_cycles));
+    if (n.phase === "done" && more) { n.phase = "waiting_dip"; n.ref = null; n.pendingOrderId = null; reopened++; }
+    return n;
+  };
+  for (const b of bots) {
+    const multi = (b.asset_ids ?? []).length > 1;
+    let state = b.state ?? {};
+    if (b.strategy_id === "dip_rebound_loop") state = multi ? Object.fromEntries(Object.entries(state).map(([k, v]) => [k, fresh(v, b.params)])) : fresh(state, b.params);
+    state = { ...state, _revampAt: new Date().toISOString() };
+    if (b.status === "error") restarted++;
+    await q("UPDATE trading_bots SET state=$2, status='running', last_tick_at=NULL, updated_at=now() WHERE id=$1", [b.id, JSON.stringify(state)]);
+    await log(b.id, "control", `Revamped: re-checking everything now with the current settings${b.status === "error" ? " (restarted after an error)" : ""}`);
+  }
+  return { bots: bots.length, restarted, reopened,
+    line: bots.length ? `Revamped ${bots.length} bot${bots.length === 1 ? "" : "s"}: each re-checks everything right now with its current settings (retry pauses cleared)${restarted ? `, ${restarted} restarted after an error` : ""}${reopened ? `, ${reopened} finished loop${reopened === 1 ? "" : "s"} started again` : ""}. Holdings keep their buy price and sell at the new targets; nothing is sold just because of the revamp.`
+      : "No running bots to revamp (paused and stopped bots are left as they are)." };
+}
+
 export async function setBotStatus(userId: string, botId: string, action: "start" | "pause" | "resume" | "stop", actor: "user" | "ai" = "user") {
   const b = await one<any>("SELECT * FROM trading_bots WHERE id=$1 AND user_id=$2", [botId, userId]);
   if (!b) throw new Error("Bot not found");

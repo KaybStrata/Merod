@@ -12,6 +12,7 @@ import { usd, ago, tone } from "@/lib/format";
 import { AutoModesBar } from "@/components/AutoModesBar";
 import { BotTradingSwitch } from "@/components/BotTradingSwitch";
 import { TakeProfit } from "@/components/TakeProfit";
+import { RevampBotsButton } from "@/components/RevampAll";
 
 const SCHEDULES = [["every_15s", "15 seconds"], ["every_1m", "1 minute"], ["every_5m", "5 minutes"], ["every_15m", "15 minutes"], ["every_1h", "1 hour"]];
 
@@ -61,6 +62,7 @@ export default function BotsPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <BotTradingSwitch />
+          <RevampBotsButton onDone={() => refresh?.()} />
           <Button onClick={() => emergency("pause_all")} loading={busy === "pause_all"}><PauseCircle className="size-4" /> Pause all</Button>
           <Button variant="danger" onClick={() => emergency("stop")} loading={busy === "stop"}><OctagonX className="size-4" /> Emergency stop</Button>
           <Button variant="outline" onClick={() => setPromptOpen(true)}><Sparkles className="size-4" /> Create with prompt</Button>

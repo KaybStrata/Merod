@@ -6,7 +6,7 @@ import { q } from "./db";
  *  • every AllSee tab that's on: re-pick its Top list, re-size loops, re-check every holding against the new targets;
  *  • auto trading (if on): one round now with its current settings (open trades checked against the new targets);
  *  • Auton (if on): its next round runs right away;
- *  • bots: running bots already use their latest settings on every tick, so they're just counted.
+ *  • bots: every running bot re-checks everything now with its current settings (see revampBots).
  * Nothing is sold at a loss (profit-only rule still applies everywhere).
  */
 export async function revampEverything(userId: string) {
@@ -27,7 +27,8 @@ export async function revampEverything(userId: string) {
   }
   const au = await q<any>("UPDATE auton_settings SET next_run_at=now() WHERE user_id=$1 AND active RETURNING user_id", [userId]).catch(() => []);
   if (au.length) lines.push("Auton: its next round runs right away.");
-  const bots = await q<any>("SELECT count(*)::int AS n FROM trading_bots WHERE user_id=$1 AND status='running'", [userId]).catch(() => [{ n: 0 }]);
-  if (bots[0]?.n) lines.push(`Bots: ${bots[0].n} running, already using their latest settings.`);
+  const { revampBots } = await import("./bots/runner");
+  const rb = await revampBots(userId).catch(() => null);
+  if (rb?.bots) lines.push(`Bots: ${rb.line}`);
   return `Revamped everything that's on with your current settings:\n• ${lines.join("\n• ")}\nNothing was sold at a loss.`;
 }

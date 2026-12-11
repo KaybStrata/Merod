@@ -3,6 +3,7 @@ import { SkillsInEffect } from "@/components/SkillsInEffect";
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { RevampBotsButton } from "@/components/RevampAll";
 import { ArrowLeft, PlayCircle, PauseCircle, Square, Activity, LineChart, Settings2, FlaskConical, AlertTriangle, Trash2 } from "lucide-react";
 import { api, useApi } from "@/lib/api";
 import { Badge, Button, Card, Input, PaperBadge, Pills, Select, SourceBadge, Stat, StatusPill, Toggle, cx, useToast } from "@/components/ui";
@@ -79,6 +80,7 @@ export default function BotDetail({ params }: { params: Promise<{ id: string }> 
           ) : (
             <Button variant="success" onClick={() => control(bot.status === "paused" ? "resume" : "start")} loading={busy === "start" || busy === "resume"}><PlayCircle className="size-4" /> {bot.status === "paused" ? "Resume" : "Start"}</Button>
           )}
+          {["running", "error"].includes(bot.status) && <RevampBotsButton botIds={[bot.id]} />}
           {!["stopped", "draft"].includes(bot.status) && <Button variant="danger" onClick={() => control("stop")} loading={busy === "stop"}><Square className="size-4" /> Terminate</Button>}
           {bot.status !== "running" && <Button variant="ghost" onClick={remove}><Trash2 className="size-4" /></Button>}
         </div>

@@ -37,3 +37,26 @@ test("prompts: 'delete bot <name>' deletes just that bot (even while running); o
   assert.equal(await one("SELECT 1 FROM trading_bots WHERE id=$1", [a.id]), null);
   assert.ok(await one("SELECT 1 FROM trading_bots WHERE id=$1", [b.id]));
 });
+
+test("Revamp bots: running and errored bots re-check now, finished loops restart if allowed, holdings are kept, paused bots are left alone", async () => {
+  const { revampBots } = await import("@/server/bots/runner");
+  const u = await newUser();
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [u]))!;
+  const mk = async (name: string, status: string, state: any, params: any = { amount_usd: 10 }) =>
+    (await one<any>("INSERT INTO trading_bots (user_id, name, strategy_id, account_id, status, params, state, last_tick_at) VALUES ($1,$2,'dip_rebound_loop',$3,$4,$5,$6, now()) RETURNING id", [u, name, acct.id, status, JSON.stringify(params), JSON.stringify(state)]))!.id;
+  const done = await mk("Done", "running", { phase: "done", cycles: 3, fails: 2 }, { amount_usd: 10, repeat: true, max_cycles: 5 });
+  const hold = await mk("Hold", "running", { phase: "holding", entry: 1.5, qty: 4, fails: 4, waitNote: "old" });
+  const err = await mk("Err", "error", { phase: "waiting_dip", ref: 2 });
+  const paused = await mk("Paused", "paused", { phase: "holding", entry: 1, qty: 1, fails: 1 });
+  const r = await revampBots(u);
+  assert.equal(r.bots, 3); assert.equal(r.restarted, 1); assert.equal(r.reopened, 1);
+  const get = async (id: string) => (await one<any>("SELECT status, state, last_tick_at FROM trading_bots WHERE id=$1", [id]))!;
+  const d = await get(done); assert.equal(d.state.phase, "waiting_dip"); assert.equal(d.state.fails, undefined); assert.equal(d.last_tick_at, null);
+  const h = await get(hold); assert.equal(h.state.phase, "holding"); assert.equal(h.state.entry, 1.5); assert.equal(h.state.qty, 4); assert.equal(h.state.waitNote, undefined);
+  assert.equal((await get(err)).status, "running");
+  const p = await get(paused); assert.equal(p.status, "paused"); assert.equal(p.state.fails, 1, "paused bots untouched");
+  // A loop that used up its cycles stays done.
+  const capped = await mk("Capped", "running", { phase: "done", cycles: 5 }, { amount_usd: 10, max_cycles: 5 });
+  await revampBots(u, [capped]);
+  assert.equal((await get(capped)).state.phase, "done");
+});
