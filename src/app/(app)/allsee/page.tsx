@@ -172,7 +172,7 @@ export default function AllSeePage() {
       </div>
       </>}
 
-      {tab === "top" && <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} pctOf={pctOf} win={win} onPick={pickWin} />}
+      {tab === "top" && <Top20 s={s} open={data.open.filter((t: any) => t.kind === "top20")} busy={!!busy} onPatch={patch} pctOf={pctOf} win={win} onPick={pickWin} onView={(v) => setData(v)} />}
 
       {tab === "sees" && <div className="space-y-4">
         <div className="rounded-xl border border-line bg-panel p-3">
@@ -237,12 +237,39 @@ export default function AllSeePage() {
       {tab === "wallets" && <><TradingWallets key={`tw2-${inst}`} scope={`allsee:${inst}`} /><AllSeeTakeProfit /></>}
 
       <MasterSwitches s={s} open={data.open} onDone={(v) => setData(v)} />
+      <RevampButton onView={(v) => setData(v)} className="items-start" />
     </div>
   );
 }
 
 /** Top 20 loop: every N hours the top 10 Solana meme coins + top 10 stocks; $X each, sold at +Y%, bought again. */
-function Top20({ s, open, busy, onPatch, pctOf, win, onPick }: { s: any; open: any[]; busy: boolean; onPatch: (b: any, msg?: string) => void; pctOf: (id: string, f: number | null) => number | null; win: number; onPick: (w: number) => void }) {
+/** Revamp: save any changes not saved yet, then apply the settings to everything AllSee already holds and run it all again now. */
+function RevampButton({ pending, onView, onSaved, className }: { pending?: Record<string, any>; onView: (v: any) => void; onSaved?: () => void; className?: string }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [line, setLine] = useState<string | null>(null);
+  async function go() {
+    if (!confirm("Revamp AllSee with your current settings?\n\n• Unsaved changes are saved first\n• The Top loop list is picked again now and missing ones are bought at the new amount\n• Every holding is checked against the new sell targets now\n• Looping holdings re-buy at the new amount\n\nNothing is sold at a loss (your profit-only rule still applies).")) return;
+    setBusy(true);
+    try {
+      if (pending && Object.keys(pending).length) { const v = await api(A("/api/allsee"), { method: "PATCH", json: pending }); onView(v); onSaved?.(); }
+      const r: any = await api(A("/api/allsee"), { method: "POST", json: { revamp: true } });
+      if (r.view) onView(r.view);
+      setLine(r.line); toast("Revamped with the new settings", "up");
+    } catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
+  }
+  return (
+    <div className={cx("flex flex-col gap-1", className)}>
+      <button onClick={go} disabled={busy} title="Apply your new settings to everything AllSee is doing and run it all again now"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-accent/60 bg-accent/10 px-3 py-1.5 text-[12.5px] font-semibold text-accent-2 transition hover:bg-accent/20 active:scale-[0.98] disabled:opacity-60">
+        {busy ? <Loader2 className="size-3.5 animate-spin" /> : <span aria-hidden>⟳</span>}{busy ? "Revamping…" : "Revamp"}
+      </button>
+      {line && <p className="fade-up max-w-[640px] text-[11px] text-muted">{line}</p>}
+    </div>
+  );
+}
+
+function Top20({ s, open, busy, onPatch, pctOf, win, onPick, onView }: { s: any; open: any[]; busy: boolean; onPatch: (b: any, msg?: string) => void; pctOf: (id: string, f: number | null) => number | null; win: number; onPick: (w: number) => void; onView: (v: any) => void }) {
   const [v, setV] = useState<Record<string, string>>({});
   const basket: any[] = Array.isArray(s.top20_basket) ? s.top20_basket : [];
   const nC = Number(s.top_coins ?? 10), nS = Number(s.top_stocks ?? 10);
@@ -270,6 +297,7 @@ function Top20({ s, open, busy, onPatch, pctOf, win, onPick }: { s: any; open: a
         {inp("top20Usd", "Each buy", s.top20_usd, "$")}
         {inp("top20TpPct", "Sell at", s.top20_tp_pct, "%")}
         {Object.keys(v).length > 0 && <button onClick={() => { onPatch(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "topCoins" || k === "topStocks" ? Math.min(50, Math.round(Number(x))) : Number(x)])), "Saved"); setV({}); }} disabled={busy} className="rounded-lg bg-grad px-3 py-1.5 text-[12.5px] font-semibold text-bg">Save</button>}
+        <RevampButton pending={Object.keys(v).length ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "topCoins" || k === "topStocks" ? Math.min(50, Math.round(Number(x))) : Number(x)])) : undefined} onView={onView} onSaved={() => setV({})} />
         <span className="text-[11px] text-faint">{s.top20_refreshed_at ? `picked ${ago(s.top20_refreshed_at)}${next ? ` · next pick ${next.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}` : "not picked yet"}</span>
       </div>
       {basket.length > 0 && <div className="mt-2"><WindowPicker win={win} onPick={onPick} /></div>}
@@ -706,7 +734,7 @@ function SellHoldingsButton({ open, onView }: { open: any[]; onView: (v: any) =>
         Sell holdings · {rows.length}<ChevronDown className={cx("size-3.5 transition-transform", show && "rotate-180")} />
       </button>
       {show && (
-        <div className="absolute right-0 top-full z-20 mt-1 w-[360px] max-w-[90vw] rounded-xl border border-line bg-panel p-2.5 shadow-xl">
+        <div className="absolute left-0 top-full z-40 mt-1 w-[380px] max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-panel p-2.5 shadow-xl">
           <div className="mb-1.5 flex items-center justify-between text-[12px]"><span className="font-semibold">Your AllSee holdings</span><span className="num text-muted">worth ${total.toFixed(2)}</span></div>
           {!rows.length ? <div className="text-[11.5px] text-faint">AllSee isn't holding anything.</div> : (
             <ol className="max-h-[280px] divide-y divide-line/60 overflow-y-auto text-[11.5px]">

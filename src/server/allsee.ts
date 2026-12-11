@@ -388,6 +388,38 @@ export async function priceChanges(assetIds: string[], secs: number) {
 }
 
 /** Rescan now: refresh what AllSee sees (every profitable / strong stock and coin) without buying anything. */
+/**
+ * Revamp: apply the settings you just changed to everything AllSee is already doing, and run it all again now.
+ *  • loop holdings from the scan re-buy at the new "each buy" amount;
+ *  • the Top loop list is picked again now (new counts / refresh window), and anything missing is bought at the new amount;
+ *  • every holding is checked against the new sell targets right away (your profit-only rule still applies);
+ *  • Top loop holdings that dropped off the new list still sell at their target, then aren't bought again.
+ * Nothing is sold at a loss to make this happen.
+ */
+export async function revampAllSee(userId: string) {
+  const s = await getAllSee(userId);
+  const resized = await q<any>(`UPDATE allsee_trades SET size_usd=$2 WHERE user_id=$1 AND instance=${I()} AND status='open' AND kind <> 'top20' AND loop AND COALESCE(size_usd,0) <> $2 RETURNING id`, [userId, Number(s.trade_usd)]);
+  const before = new Set((Array.isArray(s.top20_basket) ? s.top20_basket : []).map((b: any) => b.assetId));
+  await q(`UPDATE allsee_settings SET top20_refreshed_at=NULL, next_run_at=now() WHERE user_id=$1 AND instance=${I()}`, [userId]);
+  const run: any = await runAllSee(userId);
+  const after = await getAllSee(userId);
+  const basket: any[] = Array.isArray(after.top20_basket) ? after.top20_basket : [];
+  const now = new Set(basket.map((b) => b.assetId));
+  const dropped = (await q<any>(`SELECT symbol, asset_id FROM allsee_trades WHERE user_id=$1 AND instance=${I()} AND status='open' AND kind='top20'`, [userId])).filter((t) => s.top20_active && !now.has(t.asset_id));
+  const notes: string[] = run?.notes ?? [];
+  const bought = notes.filter((n) => /Bought|bought \$/.test(n)).length, sold = notes.filter((n) => /\b[Ss]old\b/.test(n) && !/Couldn't/.test(n)).length;
+  const added = basket.filter((b) => !before.has(b.assetId)).length;
+  const parts = [
+    `Revamped with your new settings and ran it all again now.`,
+    s.top20_active ? `Top loop: picked ${basket.length} again (${added} new) at $${Number(s.top20_usd)} each, selling at +${Number(s.top20_tp_pct)}%.` : "Top loop is off, so its list wasn't re-picked.",
+    `Scan: ${s.active ? `on, $${Number(s.trade_usd)} each, selling at +${Number(s.take_profit_pct)}%` : "off"}${resized.length ? `; ${resized.length} looping holding${resized.length === 1 ? "" : "s"} will re-buy at $${Number(s.trade_usd)}` : ""}.`,
+    `This round: ${bought} bought, ${sold} sold.`,
+    dropped.length ? `${dropped.length} Top loop holding${dropped.length === 1 ? "" : "s"} (${dropped.slice(0, 6).map((d) => d.symbol).join(", ")}${dropped.length > 6 ? "…" : ""}) dropped off the new list: they still sell at their target, then aren't bought again.` : "",
+    "Nothing was sold at a loss to do this.",
+  ].filter(Boolean);
+  return parts.join(" ");
+}
+
 export async function rescanOnly(userId: string) {
   const cands = await scan(userId);
   const prev = (await getAllSee(userId)).last_scan ?? {};

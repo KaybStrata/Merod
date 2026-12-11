@@ -2,7 +2,7 @@ import "./helpers";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { newUser, freshPrices } from "./helpers";
+import { newUser, freshPrices, assetId } from "./helpers";
 import { one, q } from "@/server/db";
 
 test("AllSee: scans signals, buys what 2+ agree on, sells at take-profit and learns which signals paid", async () => {
@@ -500,4 +500,22 @@ test("Sell everything: sells holdings at a loss too (only when you press it); th
   assert.equal((await one<any>("SELECT status FROM allsee_trades WHERE id=$1", [lot.id]))!.status, "open", "the automatic sell waits for profit");
   assert.match(await sellEverything(u), /^Sold 1: SOL −\$/);
   assert.equal((await one<any>("SELECT status FROM allsee_trades WHERE id=$1", [lot.id]))!.status, "closed");
+});
+
+test("Revamp: looping holdings re-buy at the new amount, the Top list is re-picked, and nothing is sold at a loss", async () => {
+  const { revampAllSee, setAllSee, withAllSee } = await import("@/server/allsee");
+  const me = await newUser(); await freshPrices();
+  const sol = await assetId("SOL");
+  await withAllSee(1, async () => {
+    await setAllSee(me, { tradeUsd: 25, top20Active: false });
+    const t = (await one<any>(`INSERT INTO allsee_trades (user_id, instance, asset_id, symbol, kind, score, signals, status, entry_px, qty, size_usd, loop)
+       SELECT $1, 1, $2, 'SOL', 'scan', 1, '[]', 'open', last_price * 2, 0.1, 10, true FROM assets WHERE id=$2 RETURNING id`, [me, sol]))!;
+    await q("UPDATE allsee_settings SET top20_refreshed_at=now() WHERE user_id=$1 AND instance=1", [me]);
+    const line = await revampAllSee(me);
+    assert.match(line, /Revamped/); assert.match(line, /re-buy at \$25/); assert.match(line, /Nothing was sold at a loss/);
+    const row = (await one<any>("SELECT size_usd, status FROM allsee_trades WHERE id=$1", [t.id]))!;
+    assert.equal(Number(row.size_usd), 25);
+    assert.equal(row.status, "open", "a holding at a loss isn't sold by a revamp");
+    assert.equal((await one<any>("SELECT top20_refreshed_at FROM allsee_settings WHERE user_id=$1 AND instance=1", [me]))!.top20_refreshed_at, null, "Top list is re-picked on the next round (it's off here)");
+  });
 });

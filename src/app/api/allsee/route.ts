@@ -28,6 +28,7 @@ const postImpl = async (req: Request) => {
   if (body?.tradeId && body.targetPct !== undefined && body.targetUsd === undefined && body.loop === undefined && body.loopMinutes === undefined) { const line = await setTargetPct(u.id, Number(body.tradeId), body.targetPct === null || body.targetPct === "" ? null : Number(body.targetPct)); return ok({ line, view: await allSeeView(u.id) }); }
   if (body?.sellEverything === true) { const { sellEverything } = await import("@/server/allsee-command"); const reply = await sellEverything(u.id); return ok({ reply, view: await allSeeView(u.id) }); }
   if (Array.isArray(body?.sellTradeIds)) { const { sellPicked } = await import("@/server/allsee-command"); const reply = await sellPicked(u.id, body.sellTradeIds); return ok({ reply, view: await allSeeView(u.id) }); }
+  if (body?.revamp === true) { const { revampAllSee } = await import("@/server/allsee"); const line = await revampAllSee(u.id); return ok({ line, view: await allSeeView(u.id) }); }
   if (body?.rescan) { const n = await rescanOnly(u.id); return ok({ line: `Rescanned: ${n} coins & stocks seen (nothing bought)`, view: await allSeeView(u.id) }); }
   if (body?.master === "automate" || body?.master === "loop") { const line = await masterSwitch(u.id, body.master, !!body.on); return ok({ line, view: await allSeeView(u.id) }); }
   if (body?.command) { const { allSeeCommand } = await import("@/server/allsee-command"); const reply = await allSeeCommand(u.id, String(body.command).slice(0, 500)); return ok({ reply, view: await allSeeView(u.id) }); }
