@@ -519,3 +519,21 @@ test("Revamp: looping holdings re-buy at the new amount, the Top list is re-pick
     assert.equal((await one<any>("SELECT top20_refreshed_at FROM allsee_settings WHERE user_id=$1 AND instance=1", [me]))!.top20_refreshed_at, null, "Top list is re-picked on the next round (it's off here)");
   });
 });
+
+test("Talk Revamp: revamps every AllSee tab that's on (and says what it did); typing “revamp” does the same", async () => {
+  const { revampEverything } = await import("@/server/revamp");
+  const { handlePrompt } = await import("@/server/ai/interpret");
+  const { setAllSee, withAllSee } = await import("@/server/allsee");
+  const me = await newUser(); await freshPrices();
+  const sol = await assetId("SOL");
+  await withAllSee(1, () => setAllSee(me, { tradeUsd: 30, active: true, autoBuy: false }));
+  const t = (await one<any>(`INSERT INTO allsee_trades (user_id, instance, asset_id, symbol, kind, score, signals, status, entry_px, qty, size_usd, loop)
+     SELECT $1, 1, $2, 'SOL', 'scan', 1, '[]', 'open', last_price * 2, 0.1, 10, true FROM assets WHERE id=$2 RETURNING id`, [me, sol]))!;
+  const r = await revampEverything(me);
+  assert.match(r, /Revamped everything/); assert.match(r, /AllSee: /); assert.match(r, /Nothing was sold at a loss/);
+  assert.equal(Number((await one<any>("SELECT size_usd FROM allsee_trades WHERE id=$1", [t.id]))!.size_usd), 30);
+  await q("UPDATE user_profiles SET ai_provider='merod' WHERE user_id=$1", [me]);
+  await q("UPDATE trading_permissions SET allow_ai_prompts=true WHERE user_id=$1", [me]);
+  const p: any = await handlePrompt(me, { text: "revamp everything" });
+  assert.match(p.message.content, /Revamped everything/);
+});

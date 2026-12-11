@@ -222,6 +222,15 @@ export async function handlePrompt(userId: string, input: PromptInput) {
       { type: "app_action", title: "Review setting", steps: [{ op: "settings", section: "risk", values: { review_first: on }, label: `Review before anything runs: ${on ? "ON" : "OFF"}` }] } as any, "needs_approval", null);
   }
   const reviewFirst = !!(await one<any>("SELECT review_first FROM risk_settings WHERE user_id=$1", [userId]).catch(() => null))?.review_first;
+  // "revamp" / "revamp everything": apply current settings to everything that's on and run it now (same as the Revamp button).
+  if (!input.part && /^(?:please\s+)?(?:re-?vamp|redo|refresh)(?:\s+(?:it\s+)?(?:all|everything|the trading|my trading|trading))?(?:\s+(?:with|using)\s+(?:the\s+)?new\s+(?:changes|settings))?(?:\s+now)?[.!]*$/i.test(text)) {
+    if (input.context === "allsee") {
+      const { withAllSee, revampAllSee } = await import("../allsee");
+      return early(await withAllSee(Number(input.allseeInstance ?? 1), () => revampAllSee(userId)), null, "info", null);
+    }
+    const { revampEverything } = await import("../revamp");
+    return early(await revampEverything(userId), null, "info", null);
+  }
   // "Which wallet pays for crypto?", "use Savings for stock buys", "change wallet": the picker (you click; the AI doesn't switch it).
   if (!input.part && /\b(which|what|change|switch|pick|choose|use|pay(?:s|ing)? (?:with|from)|fund(?:ed|s)? (?:with|from)|set)\b[^.?!]*\b(e-?wallets?|wallets?)\b/i.test(text)
       && /\b(buy|buys|buying|pays?|pay for|fund|crypto|coins?|stocks?|shares?|trades?|trading wallet)\b/i.test(text) && !/\b(profits?|%|percent|move|transfer|create|make|new)\b/i.test(text)) {

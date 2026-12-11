@@ -19,6 +19,7 @@ import { SummaryPanel } from "./SummaryPanel";
 import { ProfitMapButton } from "@/components/ProfitMap";
 import { AccountCard } from "@/components/shell/ProfileSwitcher";
 import { StylesButton } from "@/components/TradingStyles";
+import { RevampAllButton } from "@/components/RevampAll";
 
 type Conv = { id: string; title: string | null; created_at: string; last_at: string | null };
 const GROUPS = ["Today", "Yesterday", "This week", "Earlier"] as const;
@@ -151,6 +152,7 @@ function TalkTopBar({ onMenu }: { onMenu: () => void }) {
         {title?.section && <span className="text-faint"> · {title.section}</span>}
       </div>
       <StylesButton />
+      <RevampAllButton />
       <TalkActivity />
       <button onClick={() => openFloat("train")} title="Tomo: train Merod with links and files, see what Tomo is doing live, and its tips"
         className="hidden h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[12.5px] text-muted hover:border-accent/50 hover:text-text sm:flex">
