@@ -1,4 +1,5 @@
 "use client";
+import { EditableName } from "@/components/EditableName";
 import Link from "next/link";
 import { useState } from "react";
 import { Check, Plus, Users } from "lucide-react";
@@ -26,12 +27,12 @@ export function ProfileSwitcher({ onDone }: { onDone?: () => void }) {
     <div className="border-b border-line py-1">
       <div className="flex items-center gap-1.5 px-4 py-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-faint"><Users className="size-3" />Accounts</div>
       {list.map((p) => (
-        <button key={p.id} onClick={() => !p.current && go(p.id)} disabled={!!busy}
-          className={cx("flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm hover:bg-panel-2", p.current && "font-semibold")}>
+        <div key={p.id} role="button" tabIndex={0} onClick={() => !p.current && !busy && go(p.id)} onKeyDown={(e) => { if (e.key === "Enter" && !p.current && !busy) go(p.id); }}
+          className={cx("flex w-full cursor-pointer items-center gap-2 px-4 py-1.5 text-left text-sm hover:bg-panel-2", p.current && "font-semibold")}>
           <span className="flex size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold text-bg" style={{ background: p.color }}>{String(p.name).slice(0, 1).toUpperCase()}</span>
-          <span className="min-w-0 flex-1 truncate">{p.name}{p.main && <span className="ml-1 text-[10px] font-normal text-faint">main</span>}</span>
+          <span className="flex min-w-0 flex-1 items-center"><EditableName kind="profile" id={p.id} name={p.name} maxLength={30} onSaved={() => refresh()} className="min-w-0" />{p.main && <span className="ml-1 shrink-0 text-[10px] font-normal text-faint">main</span>}</span>
           {busy === p.id ? <span className="text-[11px] text-faint">…</span> : p.current ? <Check className="size-3.5 text-up" /> : null}
-        </button>
+        </div>
       ))}
       <button onClick={add} className="flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm text-accent-2 hover:bg-panel-2"><Plus className="size-4" />Add sub-account</button>
       <Link href="/profiles" onClick={onDone} className="block px-4 py-1.5 text-[12px] text-muted hover:bg-panel-2 hover:text-text">Manage sub-accounts</Link>

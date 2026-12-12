@@ -1,4 +1,5 @@
 "use client";
+import { EditableName } from "@/components/EditableName";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -237,7 +238,7 @@ export default function StrategyBuilder() {
       )}
       {tab === "versions" && (
         <section className="surface rounded-2xl p-4">
-          {(saved.data?.strategies ?? []).map((st: any) => <div key={st.id} className="mb-3"><div className="text-[13px] font-semibold">{st.name}</div>{(st.versions ?? []).map((v: any) => <button key={v.version} onClick={() => { setName(st.name); setCfg({ ...DEFAULT, ...v.config }); backtest({ ...DEFAULT, ...v.config }); setTab("build"); }} className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-[12.5px] hover:bg-panel-2"><Clock className="size-3.5 text-faint" /><span className="font-medium">v{v.version}</span><span className="text-[11px] text-muted">{v.note ?? ""}</span><span className={cx("num ml-auto", toneOf(Number(v.ret)))}>{v.ret != null ? fmtPct(Number(v.ret)) : "—"}</span><span className="text-[11px] text-muted">{v.win != null ? `${Number(v.win).toFixed(1)}% WR` : ""}</span><span className="w-16 text-right text-[11px] text-faint">{ago(v.created_at)}</span></button>)}</div>)}
+          {(saved.data?.strategies ?? []).map((st: any) => <div key={st.id} className="mb-3"><div className="text-[13px] font-semibold"><EditableName kind="builder_strategy" id={st.id} name={st.name} onSaved={(n) => { if (name === st.name) setName(n); saved.refresh(); }} /></div>{(st.versions ?? []).map((v: any) => <button key={v.version} onClick={() => { setName(st.name); setCfg({ ...DEFAULT, ...v.config }); backtest({ ...DEFAULT, ...v.config }); setTab("build"); }} className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-[12.5px] hover:bg-panel-2"><Clock className="size-3.5 text-faint" /><span className="font-medium">v{v.version}</span><span className="text-[11px] text-muted">{v.note ?? ""}</span><span className={cx("num ml-auto", toneOf(Number(v.ret)))}>{v.ret != null ? fmtPct(Number(v.ret)) : "—"}</span><span className="text-[11px] text-muted">{v.win != null ? `${Number(v.win).toFixed(1)}% WR` : ""}</span><span className="w-16 text-right text-[11px] text-faint">{ago(v.created_at)}</span></button>)}</div>)}
           {!(saved.data?.strategies ?? []).length && <p className="text-[13px] text-muted">No saved strategies yet. Save a version to keep its backtest evidence.</p>}
         </section>
       )}

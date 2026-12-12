@@ -1,4 +1,5 @@
 "use client";
+import { EditableName } from "@/components/EditableName";
 import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Plus, X, MessageSquare } from "lucide-react";
@@ -49,8 +50,9 @@ export function TalkTabs() {
         <div key={id} role="tab" aria-selected={id === cur}
           className={cx("group flex max-w-[220px] shrink-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-[12px]", id === cur ? "border-line bg-bg text-text" : "border-transparent text-muted hover:bg-panel-2 hover:text-text")}>
           <button onClick={() => router.push(`/talk?c=${id}`)} className="flex min-w-0 items-center gap-1.5" title={titles.get(id) ?? "Conversation"}>
-            <MessageSquare className="size-3 shrink-0" /><span className="truncate">{titles.get(id) ?? "Conversation"}</span>
+            <MessageSquare className="size-3 shrink-0" />{id !== cur && <span className="truncate">{titles.get(id) ?? "Conversation"}</span>}
           </button>
+          {id === cur && <EditableName kind="conversation" id={id} name={titles.get(id) ?? "Conversation"} onSaved={() => convs.refresh()} className="min-w-0" />}
           <button onClick={() => close(id)} className="rounded p-0.5 text-faint opacity-60 hover:bg-panel-2 hover:text-text group-hover:opacity-100" aria-label="Close tab"><X className="size-3" /></button>
         </div>
       ))}

@@ -1,4 +1,5 @@
 "use client";
+import { EditableName } from "@/components/EditableName";
 import { useState } from "react";
 import { PiggyBank, Plus, ArrowRightLeft, Trash2, Loader2 } from "lucide-react";
 import { api, useApi } from "@/lib/api";
@@ -76,7 +77,7 @@ function WalletCard({ w, wallets, sources, busy, act }: { w: any; wallets: any[]
       <div className="flex items-start gap-2">
         <PiggyBank className="mt-0.5 size-5 text-accent-2" />
         <div className="min-w-0 flex-1">
-          <div className="text-[15px] font-semibold">{w.name}</div>
+          <div className="text-[15px] font-semibold"><EditableName kind="ewallet" id={w.id} name={w.name} maxLength={40} /></div>
           <div className="num text-[1.35rem] font-semibold">{money(w.balance)}</div>
           {w.earmarked > 0 && <div className="text-[11.5px] text-muted">+ {money(w.earmarked)} real-money profit set aside</div>}
         </div>

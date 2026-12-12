@@ -1,4 +1,5 @@
 "use client";
+import { EditableName } from "@/components/EditableName";
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { Users, Zap, BarChart3, Target, Layers, Info, ArrowRight, Bell, CheckCircle2, AlertTriangle, Play, Pause, Check, Copy, Rocket, Grid2x2, List, ChevronDown, PlayCircle, Activity } from "lucide-react";
@@ -129,7 +130,7 @@ export default function CommandCenter() {
               <h3 className="text-[15px] font-semibold">Fleets</h3>
               <ul className="mt-2 space-y-1.5">
                 {(fleets.data?.fleets ?? []).slice(0, 6).map((f: any) => (
-                  <li key={f.id}><Link href={`/agents/fleets/${f.id}`} className="flex items-center justify-between gap-2 rounded-lg px-1 py-1.5 text-[12.5px] hover:bg-panel-2"><span className="truncate font-medium">{f.name}</span><span className={cx("shrink-0 text-[11px]", f.status === "running" ? "text-up" : f.status === "risk_blocked" ? "text-down" : "text-muted")}>{f.status.replace("_", " ")} · {f.agents}</span></Link></li>
+                  <li key={f.id}><Link href={`/agents/fleets/${f.id}`} className="flex items-center justify-between gap-2 rounded-lg px-1 py-1.5 text-[12.5px] hover:bg-panel-2"><EditableName kind="fleet" id={f.id} name={f.name} className="font-medium" /><span className={cx("shrink-0 text-[11px]", f.status === "running" ? "text-up" : f.status === "risk_blocked" ? "text-down" : "text-muted")}>{f.status.replace("_", " ")} · {f.agents}</span></Link></li>
                 ))}
                 {!(fleets.data?.fleets ?? []).length && <li className="text-[12px] text-muted">One prompt can create a whole fleet. Try the examples under the {"</>"} button.</li>}
               </ul>

@@ -1,4 +1,5 @@
 "use client";
+import { EditableName } from "@/components/EditableName";
 import Link from "next/link";
 import { TradingModeSwitch } from "@/components/shell/TradingModeSwitch";
 import { JumpInButton } from "@/components/JumpInButton";
@@ -97,10 +98,9 @@ function Rail({ onNavigate }: { onNavigate?: () => void }) {
           <div key={g} className="mb-3">
             <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-faint">{g}</div>
             {groups[g].map((c) => (
-              <Link key={c.id} href={`/talk?c=${c.id}`} onClick={onNavigate}
-                className={cx("block truncate rounded-lg px-2 py-1.5 text-[13.5px]", active === c.id ? "border border-accent/40 bg-accent-soft/50 text-text" : "text-muted hover:bg-panel-2 hover:text-text")}>
-                {c.title || "Untitled"}
-              </Link>
+              <div key={c.id} className={cx("flex rounded-lg px-2 py-1.5 text-[13.5px]", active === c.id ? "border border-accent/40 bg-accent-soft/50 text-text" : "text-muted hover:bg-panel-2 hover:text-text")}>
+                <EditableName kind="conversation" id={c.id} name={c.title || "Untitled"} href={`/talk?c=${c.id}`} onOpen={onNavigate} className="w-full" nameClassName="flex-1" />
+              </div>
             ))}
           </div>
         ))}

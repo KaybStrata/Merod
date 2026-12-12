@@ -1,4 +1,5 @@
 "use client";
+import { EditableName } from "@/components/EditableName";
 import { SkillsInEffect } from "@/components/SkillsInEffect";
 import Link from "next/link";
 import { use, useEffect, useState } from "react";
@@ -39,7 +40,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
       <div className="flex flex-wrap items-center gap-4">
         <AgentAvatar agent={{ ...a, symbols: data.assets.map((x: any) => x.symbol) }} size={40} />
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2"><h2 className="text-[1.15rem] font-semibold tracking-tight">{a.name}</h2><StatusDot status={a.status} /><span className="rounded-md border border-warn/30 bg-warn-soft px-1.5 py-0.5 text-[10px] font-semibold text-warn">PAPER</span><AgreementBadge agentId={id} name={a.name} /></div>
+          <div className="flex flex-wrap items-center gap-2"><h2 className="text-[1.15rem] font-semibold tracking-tight"><EditableName kind="agent" id={id} name={a.name} /></h2><StatusDot status={a.status} /><span className="rounded-md border border-warn/30 bg-warn-soft px-1.5 py-0.5 text-[10px] font-semibold text-warn">PAPER</span><AgreementBadge agentId={id} name={a.name} /></div>
           <div className="mt-1.5"><AutoModesBar scope="agent" scopeRef={id} compact /></div>
           <ScopePnlCard scope="bot" refId={id} title="This AI bot" className="mt-2 max-w-[520px] rounded-lg border border-line bg-bg-2/40 p-3" />
           <div className="mt-2 max-w-[520px]"><SkillsInEffect source="agent" id={id} /></div>

@@ -1,4 +1,5 @@
 "use client";
+import { EditableName } from "@/components/EditableName";
 import { SectionTabs } from "@/components/SectionTabs";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -92,7 +93,7 @@ export default function BotsPage() {
               <tbody>
                 {bots.map((b) => (
                   <tr key={b.id} className="border-b border-line/60 hover:bg-panel-2/40">
-                    <td className="max-w-[220px] px-3 py-2.5"><Link href={`/bots/${b.id}`} className="line-clamp-2 font-medium hover:text-accent-2">{b.name}</Link><div className="mt-0.5 flex items-center gap-1"><Badge>bot</Badge><PaperBadge paper={b.is_paper} /></div>{b.last_log && <div className="mt-0.5 truncate text-[11px] text-faint xl:hidden" title={b.last_log.message}>{ago(b.last_log.created_at)} · {b.last_log.message}</div>}</td>
+                    <td className="max-w-[220px] px-3 py-2.5"><EditableName kind="bot" id={b.id} name={b.name} href={`/bots/${b.id}`} className="max-w-full font-medium" nameClassName="hover:text-accent-2" /><div className="mt-0.5 flex items-center gap-1"><Badge>bot</Badge><PaperBadge paper={b.is_paper} /></div>{b.last_log && <div className="mt-0.5 truncate text-[11px] text-faint xl:hidden" title={b.last_log.message}>{ago(b.last_log.created_at)} · {b.last_log.message}</div>}</td>
                     <td className="hidden px-3 text-muted xl:table-cell">{b.strategy_name}</td>
                     <td className="max-w-[160px] px-2 text-[12.5px]" title={(b.symbols ?? []).join(", ")}>{fewSymbols(b.symbols) || <span className="text-faint">{b.strategy_id === "watchlist_monitor" ? "Watchlist" : b.strategy_id === "meme_discovery" ? "New launches" : "—"}</span>}</td>
                     <td className="px-2"><StatusPill status={b.status} /></td>
@@ -110,7 +111,7 @@ export default function BotsPage() {
                 ))}
                 {agents.map((a) => (
                   <tr key={a.id} className="border-b border-line/60 hover:bg-panel-2/40">
-                    <td className="max-w-[220px] px-3 py-2.5"><Link href={`/agents/${a.id}`} className="line-clamp-2 font-medium hover:text-accent-2">{a.name}</Link><div className="mt-0.5 flex items-center gap-1"><Badge>AI bot</Badge>{a.fleet_name && <span className="text-[11px] text-faint">{a.fleet_name}</span>}</div></td>
+                    <td className="max-w-[220px] px-3 py-2.5"><EditableName kind="agent" id={a.id} name={a.name} href={`/agents/${a.id}`} className="max-w-full font-medium" nameClassName="hover:text-accent-2" /><div className="mt-0.5 flex items-center gap-1"><Badge>AI bot</Badge>{a.fleet_name && <span className="text-[11px] text-faint">{a.fleet_name}</span>}</div></td>
                     <td className="hidden px-3 text-muted xl:table-cell">{a.roleName}</td>
                     <td className="max-w-[160px] px-2 text-[12.5px]" title={(a.symbols ?? []).join(", ")}>{fewSymbols(a.symbols) || <span className="text-faint">—</span>}</td>
                     <td className="px-2"><StatusPill status={a.status} /></td>

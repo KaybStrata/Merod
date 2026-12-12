@@ -1,4 +1,5 @@
 "use client";
+import { EditableName } from "@/components/EditableName";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { MicButton } from "@/components/shell/MicButton";
 import Link from "next/link";
@@ -115,10 +116,10 @@ function AIPage() {
             <div key={label} className="mb-2">
               <div className="px-2 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">{label}</div>
               {items.map((c: any) => (
-                <button key={c.id} onClick={() => router.replace(`/ai?c=${c.id}`)} className={cx("block w-full rounded-lg px-2.5 py-2 text-left", c.id === cid ? "nav-active" : "hover:bg-panel-2")}>
-                  <div className="truncate text-[12.5px] font-medium">{c.title}</div>
+                <div key={c.id} role="button" tabIndex={0} onClick={() => router.replace(`/ai?c=${c.id}`)} onKeyDown={(e) => { if (e.key === "Enter") router.replace(`/ai?c=${c.id}`); }} className={cx("block w-full cursor-pointer rounded-lg px-2.5 py-2 text-left", c.id === cid ? "nav-active" : "hover:bg-panel-2")}>
+                  <EditableName kind="conversation" id={c.id} name={c.title || "Untitled"} className="w-full text-[12.5px] font-medium" />
                   <div className="text-[10.5px] text-faint">{ago(c.last_at ?? c.created_at)}</div>
-                </button>
+                </div>
               ))}
             </div>
           ))}
