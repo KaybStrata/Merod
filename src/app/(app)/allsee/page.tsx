@@ -153,7 +153,7 @@ export default function AllSeePage() {
       </div>
       <AllSeeActivity data={data} />
       <TradingWallets key={`tw-${inst}`} scope={`allsee:${inst}`} title={`Which wallet pays for ${list.find((t) => t.instance === inst)?.name ?? "AllSee"}'s buys`} />
-      <AllSeeTakeProfit />
+      <AllSeeTakeProfit key={`tp-${inst}`} inst={inst} />
       <AllSeeBox onView={(v) => setData(v)} />
       </>}
 
@@ -234,7 +234,7 @@ export default function AllSeePage() {
           </div>
       </>}
 
-      {tab === "wallets" && <><TradingWallets key={`tw2-${inst}`} scope={`allsee:${inst}`} /><AllSeeTakeProfit /></>}
+      {tab === "wallets" && <><TradingWallets key={`tw2-${inst}`} scope={`allsee:${inst}`} /><AllSeeTakeProfit key={`tp2-${inst}`} inst={inst} /></>}
 
       <MasterSwitches s={s} open={data.open} onDone={(v) => setData(v)} />
       <RevampButton onView={(v) => setData(v)} className="items-start" />
@@ -766,7 +766,7 @@ function SellHoldingsButton({ open, onView }: { open: any[]; onView: (v: any) =>
 }
 
 /** AllSee's e-wallets: take AllSee profit as cash, see which e-wallets get AllSee money, create one, and add an AllSee profit rule. */
-function AllSeeTakeProfit() {
+function AllSeeTakeProfit({ inst }: { inst: number }) {
   const toast = useToast();
   const ew = useApi<any>("/api/e-wallets", { refreshMs: 30_000 });
   const wallets: any[] = ew.data?.wallets ?? [];
@@ -780,7 +780,7 @@ function AllSeeTakeProfit() {
   }
   return (
     <div className="grid gap-3 lg:grid-cols-2">
-      <TakeProfit wallets={wallets} only="allsee" compact onDone={() => ew.refresh()} />
+      <TakeProfit wallets={wallets} allsee={inst} compact onDone={() => ew.refresh()} />
       <section className="rounded-xl border border-line bg-panel p-3">
         <div className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold">AllSee e-wallets <Link href="/e-wallets" className="ml-auto text-[11px] font-normal text-accent-2 hover:underline">All e-wallets →</Link></div>
         {!ew.data ? <div className="text-[12px] text-faint">Loading…</div> : !mine.length ? (

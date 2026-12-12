@@ -105,3 +105,26 @@ test("AllSee leaves out coins with a broken price (e.g. 249× below their typica
   assert.equal(set.has(ok), false);
   assert.equal(set.has(bad), px < 0.1, `TWO at $${px} is left out`);
 });
+
+test("Profit to take on an AllSee tab counts only that tab's sales (matches the tab's P&L), and taking it is tracked per tab", async () => {
+  const { takeableProfit, takeProfit } = await import("@/server/ewallets");
+  const me = await newUser(); await freshPrices();
+  const sol = await assetId("SOL");
+  const acct = (await one<any>("SELECT id FROM trading_accounts WHERE user_id=$1 AND kind='paper'", [me]))!;
+  const sale = async (inst: number, pnl: number) => {
+    const t = (await one<any>(`INSERT INTO allsee_trades (user_id, instance, asset_id, symbol, kind, score, signals, status) VALUES ($1,$2,$3,'SOL','scan',1,'[]','closed') RETURNING id`, [me, inst, sol]))!;
+    await q(`INSERT INTO orders (user_id, account_id, asset_id, provider_id, idempotency_key, source, source_ref, side, order_type, quantity, is_paper, status, filled_quantity, avg_fill_price, realized_pnl)
+             VALUES ($1,$2,$3,'paper',$4,'allsee',$5,'sell','market',1,true,'filled',1,100,$6)`, [me, acct.id, sol, randomUUID(), String(t.id), pnl]);
+  };
+  await sale(1, 4000); await sale(2, 4.07);
+  const t2 = await takeableProfit(me, { allsee: 2 });
+  const tab2 = t2.sources.find((x) => x.source === "allsee:2")!;
+  assert.equal(tab2.realized, 4.07); assert.equal(tab2.realized24h, 4.07);
+  assert.equal(t2.sources.find((x) => x.source === "allsee")!.realized, 4004.07, "the all-AllSee row still adds up every tab");
+  const w = (await one<any>("INSERT INTO e_wallets (user_id, name) VALUES ($1,'Tab2 pot') RETURNING id", [me]))!;
+  const r = await takeProfit(me, { walletId: w.id, source: "allsee:2" });
+  assert.equal(r.amount, 4.07);
+  assert.equal((await takeableProfit(me, { allsee: 2 })).sources.find((x) => x.source === "allsee:2")!.canTake, 0);
+  assert.equal((await takeableProfit(me, { allsee: 1 })).sources.find((x) => x.source === "allsee:1")!.canTake, 4000, "tab 1 untouched");
+  assert.equal((await takeableProfit(me)).sources.find((x) => x.source === "allsee")!.taken, 4.07, "counted in the overall AllSee row too");
+});

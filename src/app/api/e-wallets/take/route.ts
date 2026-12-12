@@ -4,9 +4,10 @@ import { ok, parse, rateLimit, route } from "@/server/http";
 import { takeableProfit, takeProfit } from "@/server/ewallets";
 
 /** GET → profit you can take as cash, per kind of trading. POST { walletId, source?, amount? } → take it into an e-wallet. */
-export const GET = route(async () => {
+export const GET = route(async (req) => {
   const u = await requireUser();
-  return ok(await takeableProfit(u.id));
+  const n = Number(new URL(req.url).searchParams.get("allsee") ?? 0);
+  return ok(await takeableProfit(u.id, Number.isInteger(n) && n >= 1 && n <= 1000 ? { allsee: n } : undefined));
 });
 export const POST = route(async (req) => {
   const u = await requireUser();

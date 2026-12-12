@@ -161,14 +161,14 @@ export const sourceLabel = (s: string) => SOURCE_LABEL[s] ?? (s ? s[0].toUpperCa
  * minus what already went into e-wallets from it (profit rules + "take profit"). Capped overall by free trading cash.
  * Real-money profit stays at your broker, so it isn't counted here.
  */
-export async function takeableProfit(userId: string) {
+export async function takeableProfit(userId: string, o?: { allsee?: number | null }) {
   const rows = await q<any>(
     `WITH made AS (
         SELECT o.source, SUM(o.realized_pnl) AS realized, count(*)::int AS sells
           FROM orders o WHERE o.user_id=$1 AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.is_paper AND o.realized_pnl IS NOT NULL
          GROUP BY o.source),
       taken AS (
-        SELECT COALESCE(e.source, o.source) AS source, SUM(e.amount) AS amt
+        SELECT CASE WHEN COALESCE(e.source, o.source) LIKE 'allsee:%' THEN 'allsee' ELSE COALESCE(e.source, o.source) END AS source, SUM(e.amount) AS amt
           FROM e_wallet_entries e LEFT JOIN orders o ON o.id = e.order_id
          WHERE e.user_id=$1 AND e.is_paper AND (e.kind='take_profit' OR (e.kind='profit' AND e.order_id IS NOT NULL))
          GROUP BY 1)
@@ -176,15 +176,30 @@ export async function takeableProfit(userId: string) {
   const acct = await one<any>("SELECT id, cash_balance FROM trading_accounts WHERE user_id=$1 AND kind='paper' ORDER BY created_at LIMIT 1", [userId]);
   const { reservedCash } = await import("./engine/engine");
   const freeCash = acct ? r2(Math.max(0, Number(acct.cash_balance) - await reservedCash(acct.id))) : 0;
-  const sources = rows.map((r) => ({ source: String(r.source), label: sourceLabel(String(r.source)), realized: r2(Number(r.realized)), taken: r2(Number(r.taken)), sells: Number(r.sells), canTake: r2(Math.max(0, Number(r.realized) - Number(r.taken))) }));
-  const total = r2(sources.reduce((a, x) => a + x.canTake, 0));
+  const sources: { source: string; label: string; realized: number; taken: number; sells: number; canTake: number; realized24h?: number }[] =
+    rows.map((r) => ({ source: String(r.source), label: sourceLabel(String(r.source)), realized: r2(Number(r.realized)), taken: r2(Number(r.taken)), sells: Number(r.sells), canTake: r2(Math.max(0, Number(r.realized) - Number(r.taken))) }));
+  // One AllSee tab on its own ("allsee:N"): only that tab's sales, and only what was taken from that tab.
+  if (o?.allsee && o.allsee >= 1) {
+    const n = Math.round(o.allsee);
+    const m = await one<any>(`SELECT COALESCE(SUM(o.realized_pnl),0) AS realized, COALESCE(SUM(o.realized_pnl) FILTER (WHERE o.updated_at > now() - interval '24 hours'),0) AS r24, count(*)::int AS sells
+        FROM orders o JOIN allsee_trades t ON t.id::text = o.source_ref
+       WHERE o.user_id=$1 AND o.source='allsee' AND t.instance=$2 AND o.side='sell' AND o.status IN ('filled','partially_filled') AND o.is_paper AND o.realized_pnl IS NOT NULL`, [userId, n]);
+    const tk = await one<any>(`SELECT COALESCE(SUM(e.amount),0) AS amt FROM e_wallet_entries e
+        LEFT JOIN orders o ON o.id=e.order_id LEFT JOIN allsee_trades t ON o.source='allsee' AND t.id::text=o.source_ref
+       WHERE e.user_id=$1 AND e.is_paper AND ((e.kind='take_profit' AND (e.source=$3 OR ($2=1 AND e.source='allsee'))) OR (e.kind='profit' AND t.instance=$2))`, [userId, n, `allsee:${n}`]);
+    const name = (await one<any>(`SELECT name FROM allsee_settings WHERE user_id=$1 AND instance=$2`, [userId, n]).catch(() => null))?.name || (n === 1 ? "AllSee" : `AllSee ${n}`);
+    const realized = r2(Number(m?.realized ?? 0)), taken = r2(Number(tk?.amt ?? 0));
+    sources.push({ source: `allsee:${n}`, label: name, realized, taken, sells: Number(m?.sells ?? 0), canTake: r2(Math.max(0, realized - taken)), realized24h: r2(Number(m?.r24 ?? 0)) });
+  }
+  const total = r2(sources.filter((x) => !x.source.startsWith("allsee:")).reduce((a, x) => a + x.canTake, 0));
   return { sources, total, freeCash, canTakeNow: r2(Math.min(total, freeCash)) };
 }
 
 /** Take profit as cash: move realized profit (from one kind of trading, or all) out of trading cash into an e-wallet. */
 export async function takeProfit(userId: string, o: { walletId: string; source?: string | null; amount?: number | null }) {
-  const t = await takeableProfit(userId);
-  const pool = o.source && o.source !== "all" ? t.sources.filter((x) => x.source === o.source) : t.sources;
+  const tab = o.source?.match(/^allsee:(\d+)$/);
+  const t = await takeableProfit(userId, tab ? { allsee: Number(tab[1]) } : undefined);
+  const pool = o.source && o.source !== "all" ? t.sources.filter((x) => x.source === o.source) : t.sources.filter((x) => !x.source.startsWith("allsee:"));
   const avail = r2(Math.min(pool.reduce((a, x) => a + x.canTake, 0), t.freeCash));
   const want = o.amount != null && o.amount > 0 ? Math.min(o.amount, avail) : avail;
   if (!(want >= 0.01)) {

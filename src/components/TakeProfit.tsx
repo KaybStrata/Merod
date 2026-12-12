@@ -14,10 +14,13 @@ const LABEL: Record<string, string> = { allsee: "AllSee", copy: "Mimic", auto: "
  * e-wallets, capped at free trading cash, with a Take button into any e-wallet. `only` limits it to one kind of trading
  * (allsee, copy, bot, auton…). `variant`: "full" (with the per-source table), "compact" (a card) or "slim" (a side-panel row).
  */
-export function TakeProfit({ wallets: given, onDone, only, compact, variant, className }: { wallets?: any[]; onDone?: () => void; only?: string; compact?: boolean; variant?: "full" | "compact" | "slim"; className?: string }) {
+export function TakeProfit({ wallets: given, onDone, only: only0, compact, variant, className, allsee }: { wallets?: any[]; onDone?: () => void; only?: string; compact?: boolean; variant?: "full" | "compact" | "slim"; className?: string;
+  /** On an AllSee tab: only that tab's sales (so it matches the tab's P&L card). */
+  allsee?: number }) {
+  const only = allsee ? `allsee:${allsee}` : only0;
   const toast = useToast();
   const v = variant ?? (compact ? "compact" : "full");
-  const { data, refresh } = useApi<any>("/api/e-wallets/take", { refreshMs: 20_000 });
+  const { data, refresh } = useApi<any>(allsee ? `/api/e-wallets/take?allsee=${allsee}` : "/api/e-wallets/take", { refreshMs: 20_000 });
   const ew = useApi<any>(given ? null : "/api/e-wallets", { refreshMs: 60_000 });
   const wallets: any[] = given ?? ew.data?.wallets ?? [];
   const [wallet, setWallet] = useState(""), [amount, setAmount] = useState(""), [busy, setBusy] = useState<string | null>(null);
@@ -25,7 +28,7 @@ export function TakeProfit({ wallets: given, onDone, only, compact, variant, cla
   const sum = rows.reduce((a, x) => a + x.canTake, 0);
   const can = Math.min(sum, data?.freeCash ?? 0);
   const w = wallet || wallets[0]?.id || "";
-  const what = only ? `${LABEL[only] ?? only} profit` : "Profit";
+  const what = only ? `${rows[0]?.label ?? LABEL[only] ?? only} profit` : "Profit";
   const foldKey = `merod-take-fold-${only ?? "all"}-${v}`;
   const [folded, setFolded] = useState<boolean>(() => { try { const v = localStorage.getItem(foldKey); return v === null ? window.innerWidth < 640 && v !== "0" : v === "1"; } catch { return false; } });
   const fold = () => { const n = !folded; setFolded(n); try { localStorage.setItem(foldKey, n ? "1" : "0"); } catch { /* ignore */ } };
@@ -119,7 +122,7 @@ function Why({ rows, can, sum, freeCash }: { rows: any[]; can: number; sum: numb
   if (!rows.some((x) => x.realized > 0)) return <div className="text-[11px] text-muted">Sales so far are at a net loss, so there's no profit to take yet.</div>;
   return (
     <div className="text-[11px] text-muted">
-      made <span className="text-up">+{money(made)}</span> from sales{pos.length ? ` (${pos.map((x) => x.label).join(", ")})` : ""} · <span className="text-sky-300">{money(taken)}</span> already taken
+      made <span className="text-up">+{money(made)}</span> from sales{pos.length ? ` (${pos.map((x) => x.label).join(", ")})` : ""}, all time{rows.length === 1 && rows[0].realized24h != null ? <> (last 24h <span className={rows[0].realized24h >= 0 ? "text-up" : "text-down"}>{rows[0].realized24h >= 0 ? "+" : "−"}{money(Math.abs(rows[0].realized24h))}</span>)</> : null} · <span className="text-sky-300">{money(taken)}</span> already taken
       {losing.length > 0 && <> · {losing.join(", ")} {losing.length === 1 ? "is" : "are"} at a net loss, so nothing to take there</>}
       {can < 0.01 && taken > 0 && made > 0 && taken >= made - 0.01 ? <> · all of it was already moved by your e-wallet profit rules (see E-wallets)</> : null}
       {can < sum - 0.01 ? <> · capped at your free trading cash ({money(freeCash)})</> : null}
