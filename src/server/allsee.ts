@@ -86,6 +86,24 @@ async function weights(userId: string): Promise<Record<string, number>> {
 }
 
 /** Everything AllSee looks at, merged per coin/stock. */
+/**
+ * Coins/stocks whose price right now looks broken, by the same rules the order engine uses to refuse a buy
+ * (crypto 200×+ away from its 24h typical price; stocks 20×+ away from last week's). AllSee leaves them out and
+ * buys the next good one instead of trying (and failing) the same broken one again and again.
+ */
+export async function brokenPrices(assetIds: string[]): Promise<Set<string>> {
+  if (!assetIds.length) return new Set();
+  const rows = await q<any>(`SELECT a.id FROM assets a
+      LEFT JOIN LATERAL (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY close) AS m, count(*)::int AS n FROM price_bars b
+                          WHERE b.asset_id=a.id AND b.timeframe='5m' AND b.ts > now() - interval '24 hours' AND b.ts < now() - interval '10 minutes') d ON a.asset_class='crypto'
+      LEFT JOIN LATERAL (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY close) AS m FROM price_bars b
+                          WHERE b.asset_id=a.id AND b.timeframe='1h' AND b.ts > now() - interval '7 days' AND b.ts < now() - interval '1 day') w ON a.asset_class IN ('stock','etf')
+     WHERE a.id = ANY($1::uuid[]) AND a.last_price > 0 AND (
+       (d.n >= 6 AND d.m > 0 AND (a.last_price / d.m > 200 OR a.last_price / d.m < 0.005)) OR
+       (w.m > 0 AND (a.last_price / w.m >= 20 OR a.last_price / w.m <= 0.05)))`, [assetIds]).catch(() => []);
+  return new Set(rows.map((r) => r.id));
+}
+
 export async function scan(userId: string): Promise<Cand[]> {
   const by = new Map<string, Cand>();
   const add = (a: any, s: Sig) => {
@@ -136,7 +154,8 @@ export async function scan(userId: string): Promise<Cand[]> {
   const st = await getAllSee(userId);
   const want = (c: Cand) => !isLookalike(c.symbol) && (st.markets === "crypto" ? c.assetClass === "crypto" : st.markets === "stocks" ? c.assetClass !== "crypto" : true);
   const out = [...by.values()].filter(want).map((c) => ({ ...c, score: +c.signals.reduce((s, x) => s + (w[x.key] ?? 1) * x.strength, 0).toFixed(3) }));
-  return out.sort((a, b) => b.score! - a.score!);
+  const broken = await brokenPrices(out.map((c) => c.assetId));
+  return out.filter((c) => !broken.has(c.assetId)).sort((a, b) => b.score! - a.score!);
 }
 
 /** After a trade closes: every signal that picked it learns from the result. */
@@ -156,10 +175,14 @@ async function learn(userId: string, signals: Sig[], retPct: number) {
 /** The top 10 Solana meme coins and top 10 stocks right now: biggest 24h gainers with real volume (wild 100%+ pumps skipped: they usually fall back). */
 export async function pickTop20(coins = 10, stocks = 10) {
   const base = "a.last_price > 0 AND a.price_updated_at > now() - interval '30 minutes' AND NOT ('demo_data' = ANY(a.risk_flags)) AND a.change_24h IS NOT NULL AND a.change_24h > 0 AND a.change_24h < 100";
-  const memes = await q<any>(`SELECT a.id, a.symbol, a.asset_class, a.change_24h FROM assets a WHERE ${base} AND a.venue='solana' AND 'meme' = ANY(a.categories) AND COALESCE(a.volume_24h,0) >= 100000
-      ORDER BY a.change_24h DESC LIMIT $1`, [Math.max(0, coins)]).catch(() => []);
-  const stocksR = await q<any>(`SELECT a.id, a.symbol, a.asset_class, a.change_24h FROM assets a WHERE ${base} AND a.asset_class IN ('stock','etf') AND COALESCE(a.volume_24h,0) >= 1000000
-      ORDER BY a.change_24h DESC LIMIT $1`, [Math.max(0, stocks)]).catch(() => []);
+  const memes0 = await q<any>(`SELECT a.id, a.symbol, a.asset_class, a.change_24h FROM assets a WHERE ${base} AND a.venue='solana' AND 'meme' = ANY(a.categories) AND COALESCE(a.volume_24h,0) >= 100000
+      ORDER BY a.change_24h DESC LIMIT $1`, [Math.max(0, coins) * 2 + 5]).catch(() => []);
+  const stocksR0 = await q<any>(`SELECT a.id, a.symbol, a.asset_class, a.change_24h FROM assets a WHERE ${base} AND a.asset_class IN ('stock','etf') AND COALESCE(a.volume_24h,0) >= 1000000
+      ORDER BY a.change_24h DESC LIMIT $1`, [Math.max(0, stocks) * 2 + 5]).catch(() => []);
+  // Leave out ones with a broken price right now and take the next ones, so the list is always full of buyable picks.
+  const broken = await brokenPrices([...memes0.map((a: any) => a.id), ...stocksR0.map((a: any) => a.id)]);
+  const memes = memes0.filter((a: any) => !broken.has(a.id)).slice(0, Math.max(0, coins));
+  const stocksR = stocksR0.filter((a: any) => !broken.has(a.id)).slice(0, Math.max(0, stocks));
   return [...memes.map((a) => ({ assetId: a.id, symbol: a.symbol, group: "meme", change24h: Number(a.change_24h) })), ...stocksR.map((a) => ({ assetId: a.id, symbol: a.symbol, group: "stock", change24h: Number(a.change_24h) }))];
 }
 
@@ -202,7 +225,7 @@ export async function placeAllSeeBuy(userId: string, s: any, assetId: string, us
   const intent = (accountId: string) => ({ asset: { assetId }, side: "buy", orderType: "market", notionalUsd: +usd.toFixed(2), timeInForce: "gtc", accountId } as any);
   const filled = async (order: any, note: string | null) => {
     await q("UPDATE allsee_trades SET buy_order_id=$2, entry_px=$3, qty=$4, note=$5 WHERE id=$1", [tradeId, order.id, Number(order.avg_fill_price), Number(order.filled_quantity), note]);
-    return { ok: true as const, id: tradeId, paper: !!note, note };
+    return { ok: true as const, id: tradeId, paper: !!note && /^paper:/.test(note), note };
   };
   let realWhy: string | null = null;
   try {
@@ -225,8 +248,23 @@ export async function placeAllSeeBuy(userId: string, s: any, assetId: string, us
     }
     const paper = await accountFor(userId);
     if (!paper) throw new Error("No paper account");
-    const { order } = await place(intent(paper.id), ctx(`allsee:${tradeId}:buy${realWhy ? ":paper" : ""}`, false));
-    if (["filled", "partially_filled"].includes(order.status)) return await filled(order, realWhy ? `paper: real money couldn't buy (${realWhy.slice(0, 120)})` : null);
+    // No skipping because of the wallet: a wallet that can't cover the whole buy pays for a smaller one; a (nearly) empty
+    // one (less than $5 or a quarter of the buy) lets main cash pay this time. Either way it's written in the trade's note.
+    let payUsd = usd, walletNote: string | null = null, useWallet = true;
+    {
+      const { getChoice, marketOf } = await import("./funding");
+      const cls = (await one<any>("SELECT asset_class FROM assets WHERE id=$1", [assetId]))?.asset_class ?? "crypto";
+      const ch = await getChoice(userId, `allsee:${I()}`, marketOf(cls)).catch(() => undefined);
+      if (ch && ch.balance < usd * 1.03 + 0.5) {
+        const fit = Math.floor((ch.balance / 1.03 - 0.25) * 100) / 100;
+        if (fit >= Math.min(5, usd) && fit >= usd * 0.25) { payUsd = fit; walletNote = `smaller buy: ${ch.name} had $${ch.balance.toFixed(2)}`; }
+        else { useWallet = false; walletNote = `paid from main cash: ${ch.name} was empty ($${ch.balance.toFixed(2)} left)`; }
+      }
+    }
+    const pctx = { ...ctx(`allsee:${tradeId}:buy${realWhy ? ":paper" : ""}`, false), ...(useWallet ? {} : { fundingScope: "none" }) };
+    const { order } = await place({ ...intent(paper.id), notionalUsd: +payUsd.toFixed(2) }, pctx);
+    const notes = [realWhy ? `paper: real money couldn't buy (${realWhy.slice(0, 120)})` : null, walletNote].filter(Boolean).join("; ");
+    if (["filled", "partially_filled"].includes(order.status)) return await filled(order, notes || null);
     const why = String(order.status_reason ?? order.status);
     await q("UPDATE allsee_trades SET status='failed', close_reason=$2, closed_at=now() WHERE id=$1", [tradeId, why.slice(0, 200)]);
     return { ok: false as const, why };

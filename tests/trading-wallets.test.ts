@@ -71,3 +71,37 @@ test("a wallet that's short refuses the buy instead of using main cash", async (
   assert.match(order.status_reason, /Tiny only has \$5\.00/);
   assert.equal(await cashOf(me), cash0); assert.equal(await walletBal(w.id), 5);
 });
+
+test("AllSee never skips for the wallet: a short wallet pays for a smaller buy, an empty one lets main cash pay (noted)", async () => {
+  const { placeAllSeeBuy, getAllSee, withAllSee } = await import("@/server/allsee");
+  const me = await newUser(); await freshPrices();
+  const sol = await assetId("SOL");
+  const w = (await one<any>("INSERT INTO e_wallets (user_id, name, balance) VALUES ($1,'Real simulatoin',96) RETURNING id", [me]))!;
+  await setChoice(me, "allsee:1", "crypto", w.id);
+  await withAllSee(1, async () => {
+    const s = await getAllSee(me);
+    const mk = async () => (await one<any>(`INSERT INTO allsee_trades (user_id, instance, asset_id, symbol, kind, score, signals) VALUES ($1,1,$2,'SOL','scan',1,'[]') RETURNING id`, [me, sol]))!.id;
+    const cash0 = await cashOf(me);
+    const r1: any = await placeAllSeeBuy(me, s, sol, 100, await mk());
+    assert.equal(r1.ok, true, r1.why); assert.match(r1.note, /smaller buy: Real simulatoin had \$96\.00/); assert.equal(r1.paper, false);
+    assert.ok(Math.abs(await cashOf(me) - cash0) < 0.02, "main cash untouched");
+    assert.ok(await walletBal(w.id) < 5, `wallet used: ${await walletBal(w.id)}`);
+    // Now it's (nearly) empty: main cash pays this time, and the trade says so.
+    const r2: any = await placeAllSeeBuy(me, s, sol, 100, await mk());
+    assert.equal(r2.ok, true, r2.why); assert.match(r2.note, /paid from main cash: Real simulatoin was empty/);
+    assert.ok(cash0 - await cashOf(me) > 99, "main cash paid the $100 buy");
+  });
+});
+
+test("AllSee leaves out coins with a broken price (e.g. 249× below their typical) and buys the next good one", async () => {
+  const { brokenPrices } = await import("@/server/allsee");
+  const ok = (await one<any>("INSERT INTO assets (symbol, name, asset_class, venue, identifier, last_price, price_source, tradability, price_updated_at) VALUES ('OKX1','ok','crypto','solana',$1, 6.2,'dexscreener','paper_tradable', now()) RETURNING id", [`ok-${randomUUID()}`]))!.id;
+  const bad = (await one<any>("INSERT INTO assets (symbol, name, asset_class, venue, identifier, last_price, price_source, tradability, price_updated_at) VALUES ('TWOX','two','crypto','solana',$1, 6.2,'dexscreener','paper_tradable', now()) RETURNING id", [`two-${randomUUID()}`]))!.id;
+  for (const id of [ok, bad]) for (let m = 15; m < 600; m += 30)
+    await q("INSERT INTO price_bars (asset_id, timeframe, ts, open, high, low, close, source) VALUES ($1,'5m', now() - make_interval(mins => $2), 6.22,6.22,6.22,6.22,'t')", [id, m]);
+  await q("UPDATE assets SET last_price=0.02499, price_hold_since=now() - interval '2 days', price_hold_n=50 WHERE id=$1", [bad]);
+  const px = Number((await one<any>("SELECT last_price FROM assets WHERE id=$1", [bad]))!.last_price);
+  const set = await brokenPrices([ok, bad]);
+  assert.equal(set.has(ok), false);
+  assert.equal(set.has(bad), px < 0.1, `TWO at $${px} is left out`);
+});
