@@ -36,7 +36,7 @@ export default function AllSeePage() {
   const chg = useApi<any>(win !== 86400 && ids ? `/api/allsee/changes?secs=${win}&ids=${ids}` : null, { refreshMs: 30_000 }).data?.changes ?? null;
   const pctOf = (id: string, fallback24: number | null) => (win === 86400 ? fallback24 : chg ? chg[id] ?? null : null);
   // Tabs (remembered per browser).
-  const TABS = [["overview", "Overview"], ["buying", "Buying & selling"], ["top", "Top loop"], ["sees", "What it sees"], ["trades", "Trades"], ["learned", "Learned"], ["wallets", "E-wallets"]] as const;
+  const TABS = [["overview", "Overview"], ["sees", "What it sees"], ["buying", "Buying & selling"], ["top", "Top loop"], ["trades", "Trades"], ["learned", "Learned"], ["wallets", "E-wallets"]] as const;
   type Tab = (typeof TABS)[number][0];
   // Tabs = separate AllSees (each its own settings, holdings, loop and P&L). Remembered in this browser.
   const [inst, setInst] = useState<number>(() => { try { return Number(localStorage.getItem("merod-allsee-inst")) || 1; } catch { return 1; } });
@@ -141,7 +141,8 @@ export default function AllSeePage() {
         </div>
       </div>
 
-      {tab === "overview" && <>
+      {tab === "overview" && <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="min-w-0 space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
         {data.frames.map((f: any) => (
           <div key={f.label} className="rounded-xl border border-line bg-panel p-3">
@@ -155,7 +156,9 @@ export default function AllSeePage() {
       <TradingWallets key={`tw-${inst}`} scope={`allsee:${inst}`} title={`Which wallet pays for ${list.find((t) => t.instance === inst)?.name ?? "AllSee"}'s buys`} />
       <AllSeeTakeProfit key={`tp-${inst}`} inst={inst} />
       <AllSeeBox onView={(v) => setData(v)} />
-      </>}
+      </div>
+      <SeesSide scan={scan} s={s} data={data} pctOf={pctOf} win={win} onMore={() => setView("sees")} onView={(v) => setData(v)} />
+      </div>}
 
       {tab === "buying" && <>
       <AllSeeBox onView={(v) => setData(v)} />
@@ -243,6 +246,50 @@ export default function AllSeePage() {
 }
 
 /** Top 20 loop: every N hours the top 10 Solana meme coins + top 10 stocks; $X each, sold at +Y%, bought again. */
+/** Overview's side panel: what AllSee is watching right now (top candidates, score, held or watching), live. */
+function SeesSide({ scan, s, data, pctOf, win, onMore, onView }: { scan: any; s: any; data: any; pctOf: (id: string, f: number | null) => number | null; win: number; onMore: () => void; onView: (v: any) => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const top: any[] = (scan?.top ?? []).slice(0, 10);
+  const held = (id: string) => data.open.filter((t: any) => t.asset_id === id).length;
+  const ok = (c: any) => c.score >= Number(s.min_score) && (c.signals?.length ?? 0) >= 2;
+  async function rescan() {
+    setBusy(true);
+    try { const r: any = await api(A("/api/allsee"), { method: "POST", json: { rescan: true } }); if (r.view) onView(r.view); toast(r.line ?? "Rescanned", "up"); }
+    catch (e: any) { toast(e.message, "down"); } finally { setBusy(false); }
+  }
+  return (
+    <aside className="rounded-xl border border-line bg-panel p-3 xl:sticky xl:top-3">
+      <div className="mb-1 flex items-center gap-1.5 text-[13px] font-semibold"><Eye className="size-3.5 text-accent-2" />What it sees
+        <span className="ml-1 text-[10.5px] font-normal text-faint">{scan?.at ? `scanned ${ago(scan.at)} · ${scan.seen ?? 0} looked at` : "not scanned yet"}</span></div>
+      <p className="mb-2 text-[10.5px] text-faint">{s.auto_buy === false ? "Auto-buy is off: these are only watched." : `Buys at score ≥ ${Number(s.min_score)} with 2+ signals agreeing.`}</p>
+      {!top.length ? <div className="text-[12px] text-faint">Nothing yet. Press Scan now.</div> : (
+        <ol className="divide-y divide-line/60 text-[12px]">
+          {top.map((c: any) => {
+            const v = pctOf(c.assetId, c.change24h), h = held(c.assetId);
+            return (
+              <li key={c.assetId} className="py-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="max-w-[90px] truncate font-semibold">{c.symbol}</span>
+                  {v != null && <span className={cx("text-[11px]", v >= 0 ? "text-up" : "text-down")}>{v >= 0 ? "+" : ""}{Number(v).toFixed(1)}%</span>}
+                  <span className={cx("ml-auto num rounded px-1.5 text-[11px] font-semibold", ok(c) ? "bg-up/15 text-up" : "bg-panel-2 text-muted")} title={ok(c) ? "Strong enough to buy" : "Watching: not strong enough yet"}>{Number(c.score).toFixed(1)}</span>
+                  <span className={cx("w-[58px] text-right text-[10.5px]", h ? "font-semibold text-up" : "text-faint")}>{h ? `Holding${h > 1 ? ` ×${h}` : ""}` : "Watching"}</span>
+                </div>
+                {(c.signals?.length ?? 0) > 0 && <div className="mt-0.5 truncate text-[10.5px] text-accent-2/90">{c.signals.map((g: any) => data.labels[g.key] ?? g.key).join(" · ")}</div>}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <div className="mt-2 flex items-center gap-2">
+        <button onClick={rescan} disabled={busy} className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[11.5px] font-semibold text-muted hover:text-text disabled:opacity-60">{busy ? <Loader2 className="size-3 animate-spin" /> : <Eye className="size-3" />}Scan now</button>
+        <button onClick={onMore} className="ml-auto text-[11.5px] text-accent-2 hover:underline">All of it, with Buy →</button>
+      </div>
+      <p className="mt-1 text-[10px] text-faint">Change over {winLabel(win)}. Scan now only looks; it doesn&apos;t buy.</p>
+    </aside>
+  );
+}
+
 /** Revamp: save any changes not saved yet, then apply the settings to everything AllSee already holds and run it all again now. */
 function RevampButton({ pending, onView, onSaved, className }: { pending?: Record<string, any>; onView: (v: any) => void; onSaved?: () => void; className?: string }) {
   const toast = useToast();
