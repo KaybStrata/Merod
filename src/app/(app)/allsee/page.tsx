@@ -10,6 +10,7 @@ import { ScopePnlCard } from "@/components/ScopePnl";
 import { SkillsMenu } from "@/components/shell/SkillsMenu";
 import { TakeProfit } from "@/components/TakeProfit";
 import { TradingWallets } from "@/components/TradingWallets";
+import { AllSeeChatMobile } from "@/components/allsee/AllSeeChatMobile";
 import Link from "next/link";
 
 /** The AllSee (tab) this page is showing; every request carries it (?i=2). */
@@ -240,6 +241,7 @@ export default function AllSeePage() {
       {tab === "wallets" && <><TradingWallets key={`tw2-${inst}`} scope={`allsee:${inst}`} /><AllSeeTakeProfit key={`tp2-${inst}`} inst={inst} /></>}
 
       <MasterSwitches s={s} open={data.open} onDone={(v) => setData(v)} />
+      <AllSeeChatMobile key={`chat-${inst}`} inst={inst} name={list.find((t) => t.instance === inst)?.name ?? "AllSee"} onChanged={() => { refresh(); insts.refresh(); }} />
       <RevampButton onView={(v) => setData(v)} className="items-start" />
     </div>
   );
